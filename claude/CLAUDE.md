@@ -16,8 +16,9 @@ layout, per-stack conventions) and load on their own.
   gate (tests after the last code edit before stopping), design check (first UI edit per
   session), pre-commit lint/tests, format on save. A hook `ask` is a stop sign; a `deny`
   means fix the cause.
-- **Feature-sized work follows the SDLC chain** in `rules/docs.md`: `/intent` → `/spec` →
-  plan mode → build → verify → `/pr`. Fixes and chores skip the artifacts.
+- **Feature-sized work starts with `/feature`** (rule: `rules/docs.md`): one conversation, one
+  approval, then intent, spec, plan and rulings are written together. Build, verify, `/pr`.
+  `/intent`, `/spec` and plan mode stay for use by hand. Fixes and chores skip the artifacts.
 - **Skills are meant to fire:** `/code-review`, `/simplify`, `/security-review` on diffs;
   `emil-design-eng` / `impeccable` before UI work; `/pr` for every PR; `/adr` for
   decisions a future reader would question.

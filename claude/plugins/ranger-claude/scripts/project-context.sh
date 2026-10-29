@@ -10,7 +10,7 @@ ROOT=$(git -C "$MK_CWD" rev-parse --show-toplevel 2>/dev/null)
 MSG=""
 
 if [ -f "$ROOT/docs/overview.md" ]; then
-  MSG="📁 Project docs live in the repo: read docs/overview.md first. Specs: docs/specs/<feature>/{intent,spec,plan}.md · Decisions (ADRs): docs/decisions/ · Review policy: docs/review.md · Plans from plan mode: docs/plans/. Feature-sized work starts with /intent and /spec; fixes and chores need no artifacts."
+  MSG="📁 Project docs live in the repo: read docs/overview.md first. Specs: docs/specs/<feature>/{intent,spec,plan,rulings}.md · Decisions (ADRs): docs/decisions/ · Review policy: docs/review.md · Plans from plan mode: docs/plans/. Feature-sized work starts with /feature (one conversation, one approval); fixes and chores need no artifacts."
 else
   MSG="📁 This repo has no docs/ yet. Before the first feature-sized change, scaffold it from kitsune/claude/repo-template/docs (overview, architecture, decisions, specs, review policy). Decisions and specs belong in the repo, not outside it."
 fi

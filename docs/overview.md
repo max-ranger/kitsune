@@ -1,7 +1,7 @@
 # Kitsune, overview
 
 **What:** Max Ranger's personal agent OS for Claude Code. The `ranger-claude` plugin (deterministic gates, SDLC skills, the verifier agent), the global `CLAUDE.md` and rules, the repo template for new projects, and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
-**State:** 2026-10-29: repo created, the Claude tooling moved here from dotfiles (plugin 2.1.1, ADRs 0001 to 0023). The agent OS is specified in [specs/agent-os/](specs/agent-os/) and not yet built. Build order: cut the stops without new code, then the unattended loop (orchestrator skill plus agents), then the mod (command, policy, pane, queue).
+**State:** 2026-10-29: repo created, the Claude tooling moved here from dotfiles (plugin 2.1.1, ADRs 0001 to 0023). The agent OS is specified in [specs/agent-os/](specs/agent-os/). Step 1 is built (both spikes answered yes, the verifier runs on `sonnet`, the allowlist covers the runners, `/feature` is the entry point, plugin 2.2.0) and its measurement on Argos `sign-names` is next. Then the unattended loop (orchestrator skill plus agents), then the mod (command, policy, pane, queue).
 **Stack:** bash and jq hooks, markdown skills and rules, JSON manifests, later one TypeScript mod. No build step. Runs inside Claude Code (desktop app and CLI) on the Max subscription. No API key, no server, no cron.
 **Load:** one person, one machine, up to three sessions at once, one per app.
 

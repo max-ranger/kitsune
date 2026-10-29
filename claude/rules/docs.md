@@ -7,7 +7,7 @@ docs/
   overview.md            hub: what, for whom, state of play, where things are
   architecture.md        the non-obvious structure (entry points, boundaries, data flow)
   decisions/NNNN-slug.md ADRs, numbered, immutable once accepted (supersede, don't edit)
-  specs/<feature>/       intent.md → spec.md → plan.md   (slug names, no dates)
+  specs/<feature>/       intent.md, spec.md, plan.md, rulings.md   (slug names, no dates)
   plans/                 plan-mode drafts (`plansDirectory`), gitignored scratch; the accepted plan is copied to specs/<feature>/plan.md
   review.md              the review policy /code-review and the verifier follow
 ```
@@ -16,7 +16,7 @@ The agent guide sits in the repo root and is committed: `AGENTS.md` holds it, `C
 
 Scale by change size:
 - **Fix / chore / tiny change**: no artifacts. Commit message + PR carry the record.
-- **Feature-sized change** (more than ~half a day or touches a boundary): `/intent` → `/spec` → plan mode → build → verify → `/pr`. The spec is approved before code; if the implementation departs from the plan, the plan is updated in the same commit.
+- **Feature-sized change** (more than ~half a day or touches a boundary): `/feature`, one conversation with one round of decisions and one "go", writes intent, spec, plan and rulings together. Then build, verify, `/pr`. `/intent`, `/spec` and plan mode remain for use by hand. The spec is approved before code; if the implementation departs from the spec or the plan, the file is updated in the same commit. `rulings.md` holds every decision made without Max: decision, why, cost if wrong.
 - **A decision that would surprise a future reader** (technology, boundary, trade-off): `/adr`.
 
 Topical docs sit next to these when a repo needs them: `tech-stack.md`, `product-brief.md`, `design/`, `architecture/<component>.md`, `runbooks/`.

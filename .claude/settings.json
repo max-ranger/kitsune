@@ -5,7 +5,17 @@
   },
   "extraKnownMarketplaces": {
     "ranger": {
-      "source": { "source": "github", "repo": "max-ranger/kitsune" }
+      "source": {
+        "source": "github",
+        "repo": "max-ranger/kitsune"
+      }
     }
+  },
+  "permissions": {
+    "allow": [
+      "Bash(bash test.sh)",
+      "Bash(bash claude/plugins/ranger-claude/tests/*)",
+      "Bash(claude plugin validate *)"
+    ]
   }
 }

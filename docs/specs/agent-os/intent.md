@@ -1,6 +1,6 @@
 # Intent: Kitsune, the agent OS
 
-Status: draft
+Status: ready
 Author: Maximilian Ranger
 
 ## Problem
@@ -39,5 +39,5 @@ With three apps in development (Argos, Cerberus, Manticore), the dog club and a 
 
 ## Open questions
 
-- [ ] Does the review gate's marker get written when a subagent runs `/code-review`? Needed before the unattended loop is built.
+- [x] Does the review gate's marker get written when a subagent runs `/code-review`? Yes, measured 2026-10-29.
 - [ ] Rename the plugin from `ranger-claude` to `kitsune`? Needed by the mod step, not before.

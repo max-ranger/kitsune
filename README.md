@@ -84,14 +84,14 @@ claude plugin update ranger-claude@ranger
 
 All PreToolUse decisions are JSON on stdout with `exit 0`. An `exit 2` would discard the JSON and turn every ask into a silent block. The git gates parse the whole command with [`scripts/_git-cmd.sh`](claude/plugins/ranger-claude/scripts/_git-cmd.sh) and judge each git invocation in the repo it targets (ADR [0018](docs/decisions/0018-git-gates-parse-the-command.md)). No gate accepts a bypass or evidence the agent can produce on its own (ADR [0019](docs/decisions/0019-gates-ignore-evidence-the-agent-forges.md)).
 
-**Skills** (`skills/`): `intent` (`/intent` writes `docs/specs/<feature>/intent.md`), `spec` (`/spec`, one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (`/adr` writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (`/pr`, opens a published PR), `emil-design-eng` (vendored, see credits).
+**Skills** (`skills/`): `feature` (`/feature`, one shaping conversation, one approval, then intent, spec, plan and rulings are written together), `intent` (`/intent` writes `docs/specs/<feature>/intent.md`), `spec` (`/spec`, one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (`/adr` writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (`/pr`, opens a published PR), `emil-design-eng` (vendored, see credits).
 **Agent** (`agents/verifier.md`): fresh-context verifier. Proves the spec's acceptance section with real command output, never edits.
 **References** (`references/`): vendored, pinned material the skills cite (see credits).
 
 ## How a change flows
 
 Fix or chore: just do it. Commit (review gate), stop (verify gate), `/pr`.
-Feature-sized: `/intent`, `/spec` (one grill round, then approve), plan mode (drafts into `docs/plans/`, the accepted plan copied to `specs/<feature>/plan.md`), build, verifier agent, `/code-review`, `/pr`.
+Feature-sized: `/feature` (reads the repo, asks the decisions in one round, writes intent, spec, plan and rulings on "go"), build, verifier agent, `/code-review`, `/pr`. By hand, the long form still works: `/intent`, `/spec` (one grill round, then approve), plan mode (drafts into `docs/plans/`, the accepted plan copied to `specs/<feature>/plan.md`).
 Beside the chain: `/grill` before a plan or stack choice costs anything, `diagnosing-bugs` when something is broken and the cause is not obvious, `/adr` for decisions a future reader would question. Full rule: [`claude/rules/docs.md`](claude/rules/docs.md).
 
 The agent OS collapses the feature chain into one shaping conversation and an unattended run that ends in a runnable PR. Spec: [docs/specs/agent-os/spec.md](docs/specs/agent-os/spec.md).
