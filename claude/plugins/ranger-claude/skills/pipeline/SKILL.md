@@ -10,13 +10,14 @@ From an approved spec and plan to a published PR with nobody waiting on Max. You
 ## Before the first stage
 
 1. `docs/specs/<feature>/spec.md` and `plan.md` both say `Status: approved`. Otherwise stop and say which is missing: that is `/feature`'s job.
-2. The working tree is clean and the suite is green on the base branch (`develop` where it exists, else `main`). A red suite before the first edit is a blocker that ends the run: report it, build nothing on it.
+2. The working tree is clean apart from `docs/specs/<feature>/` (the files `/feature` just wrote ride along and the shipper commits them), and the suite is green on the base branch (`develop` where it exists, else `main`). A red suite before the first edit is a blocker that ends the run: report it, build nothing on it.
 3. Create `feat/<feature>` from the base branch. If it exists, continue on it.
 4. Make sure `docs/specs/<feature>/rulings.md` exists with the table header and a `## Blockers` heading.
+5. Write the run state the Kitsune pane reads, and keep it current at every stage change: `$(git rev-parse --absolute-git-dir)/ranger/pipeline.json` (in a worktree `.git` is a file, so never spell the path by hand; the folder is never committed), one JSON object `{"feature", "stage", "started", "fixRounds", "blockers", "pr"}` with `stage` one of `build`, `review`, `fix`, `verify`, `ship`, `done`, `stopped`, `started` as an ISO timestamp, `blockers` a count, `pr` the URL once it exists. `jq -n` writes it; the mod is optional and the file costs nothing without it.
 
 ## Stages
 
-Spawn each as the named agent type with the Agent tool, in the foreground, with the feature slug and the file paths in the prompt. Models come from `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`; pass `model` on the call only to override the agent file (the bounded fix).
+Spawn each as the named agent type with the Agent tool, in the foreground, with the feature slug and the file paths in the prompt. Before each stage, set `stage` in that file. Models come from `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`; pass `model` on the call only to override the agent file (the bounded fix).
 
 1. **Build**: `ranger-claude:builder`. Its report names steps not done and blockers; they go into the final report as they are.
 2. **Review**: `ranger-claude:reviewer`. Its last line is `blocking: N`.
@@ -34,4 +35,4 @@ Spawn each as the named agent type with the Agent tool, in the foreground, with 
 
 ## The report
 
-One message, in this order: the PR URL (or the bound that stopped the run), the rulings added during the run, the blockers as one batched question, what was not verified and why, and the stage reports under one heading each. Then stop. Max reads the PR, runs it, and merges or sends it back with a comment, which starts a new run with the comment as the brief.
+Set `stage` to `done` (or `stopped`) and `pr` in that file. Then one message, in this order: the PR URL (or the bound that stopped the run), the rulings added during the run, the blockers as one batched question, what was not verified and why, and the stage reports under one heading each. Then stop. Max reads the PR, runs it, and merges or sends it back with a comment, which starts a new run with the comment as the brief.
