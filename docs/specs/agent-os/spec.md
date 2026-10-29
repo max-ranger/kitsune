@@ -1,6 +1,6 @@
 # Spec: Kitsune, the agent OS
 
-Status: draft
+Status: approved
 Intent: ./intent.md
 
 ## Requirements
@@ -37,7 +37,7 @@ Pipeline per feature:
 5. Ship: `/pr` with the record of R8.
 6. Max: run it, merge or send back.
 
-Where state lives: the feature's four files in the target repo, gate markers in `.git/ranger/`, mod state in the mod's store. The reference feature for measurements is one small Argos feature chosen at step 1.
+Where state lives: the feature's four files in the target repo, gate markers in `.git/ranger/`, mod state in the mod's store. The reference feature for measurements is Argos `sign-names`: its spec is approved and nothing is built, so it runs from plan to PR.
 
 ## Constraint mapping
 

@@ -1,6 +1,6 @@
 # Intent: Kitsune, the agent OS
 
-Status: draft
+Status: ready
 Author: Maximilian Ranger
 
 ## Problem
