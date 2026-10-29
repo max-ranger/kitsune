@@ -1,6 +1,6 @@
 # Plan: Kitsune, the agent OS
 
-Status: draft
+Status: approved
 Spec: ./spec.md
 
 Three steps, each landing as its own PR. Step 1 is planned in full. Steps 2 and 3 are outlined and get their detail when the step before them is merged, because their shape depends on what the spikes in step 1 find.

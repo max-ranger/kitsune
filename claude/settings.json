@@ -61,7 +61,31 @@
       "Bash(infra/bin/provision.sh *)",
       "Bash(docker push ghcr.io/max-ranger/*)",
       "Bash(docker --context ranger run *)",
-      "Bash(docker --context ranger exec ranger-postgres psql *)"
+      "Bash(docker --context ranger exec ranger-postgres psql *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git fetch *)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run lint)",
+      "Bash(npm run build)",
+      "Bash(npm test)",
+      "Bash(npm test *)",
+      "Bash(pnpm run typecheck)",
+      "Bash(npx vitest run *)",
+      "Bash(npx playwright test *)",
+      "Bash(dotnet build *)",
+      "Bash(dotnet test *)",
+      "Bash(flutter analyze)",
+      "Bash(flutter analyze *)",
+      "Bash(flutter test)",
+      "Bash(flutter test *)",
+      "Bash(gh run watch *)",
+      "Bash(gh secret list)",
+      "Bash(gh secret list *)",
+      "Bash(zero list)",
+      "Bash(zero list *)",
+      "Bash(mkdir -p *)",
+      "Bash(shellcheck *)"
     ]
   }
 }

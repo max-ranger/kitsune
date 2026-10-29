@@ -24,7 +24,7 @@ Intent: ./intent.md
 
 Three layers, each working without the one above it (see `docs/architecture.md`):
 
-1. **Gates**: the existing classic hooks, with every `ask` path given a deterministic answer in unattended mode (R4). Interactive sessions keep today's behaviour.
+1. **Gates**: the existing classic hooks, unchanged. In unattended mode `permissionMode: dontAsk` turns every `ask` into a deny that carries the hook's reason (R4, measured 2026-10-29, see `rulings.md`). Interactive sessions keep today's behaviour.
 2. **Skills and agents**: one shaping skill replaces `/intent`, `/spec` and plan mode as the entry point (the three skills stay for use by hand). An orchestrator skill runs the pipeline. Agent files `builder`, `reviewer`, `verifier`, `shipper` carry model, effort, tools and permission mode in their frontmatter. The verifier gains a boot-and-smoke step that uses the project's run instructions from `AGENTS.md`.
 3. **The mod**: command, policy, pane, queue. Reads and writes the same files as layer 2, adds nothing layer 2 depends on.
 
@@ -62,7 +62,7 @@ Where state lives: the feature's four files in the target repo, gate markers in 
 
 ## Areas of concern
 
-- **Subagent markers.** The review gate reads markers that `track-skills.sh` writes on the Skill PostToolUse event. Whether a subagent's `/code-review` writes the same marker for the same repo is unverified. Checked first in step 2, before the loop is built. If not, the orchestrator runs the review in the main session.
+- **Subagent markers.** Settled: a subagent's `/code-review` writes the review marker for the repo and session (spike B, 2026-10-29).
 - **Denials that the agent cannot route around** turn into hangs. R5's bound and R6's batching are the mitigation. The first runs are watched.
 - **Usage limits.** Three parallel sessions plus subagents draw on one Max pool. Measured in step 1 on the reference feature. Model tiering (R9) is the lever.
 - **Mods are early access.** The API can change between releases. Layer 3 stays small, tested, and optional.
@@ -72,7 +72,7 @@ Where state lives: the feature's four files in the target repo, gate markers in 
 
 ## Open questions
 
-- [ ] Subagent review markers (above). Blocking for step 2? yes.
+- [x] Subagent review markers: yes, a subagent's review writes the marker (measured 2026-10-29, see `rulings.md`).
 - [ ] Plugin rename to `kitsune`. Blocking? no.
 
 ## Acceptance
