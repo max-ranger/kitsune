@@ -32,7 +32,7 @@ Step 1, no new agents, no mod:
    - Consumes: the three templates under `claude/repo-template/docs/specs/_template/`, the grill round format, the interview method's builder check.
    - Produces: the entry point the step 2 orchestrator starts from.
 7. Rules and `CLAUDE.md` updated, README updated, version bumped, `claude plugin update ranger-claude@ranger`, live copies refreshed.
-8. Measure: Argos `sign-names` built with the current interactive chain from plan mode to PR, counting prompts and asks.
+8. Measure: Argos `client-update-nudges` built with the current interactive chain from its existing plan to the PR, counting human turns and question calls. Before any such run, `git log --all --grep=<slug>` and the plan's "As built" section are checked, because `sign-names` turned out to be built and merged.
    - Produces: the after number for R11. Target: under half the baseline.
 9. `/pr` for step 1.
 
