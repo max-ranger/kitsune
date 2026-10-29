@@ -1,0 +1,92 @@
+# Spec: Kitsune, the agent OS
+
+Status: draft
+Intent: ./intent.md
+
+## Requirements
+
+- R1 **One approval before code.** A shaping skill takes a vague request, reads the repo, asks every decision-changing question in one round with a recommended answer each, and on "go" writes `intent.md`, `spec.md` and `plan.md` in one pass. Every choice it made alone is listed as a ruling. Nothing else asks Max before the pull request.
+- R2 **Unattended pipeline.** From "go", an orchestrator runs build, review, fix, verify and ship as subagents. No permission prompt reaches Max during a run.
+- R3 **Deterministic policy for unattended agents.** Subagents run with `permissionMode: dontAsk` behind a policy that allows reads, writes inside the target repo, test, lint, build and type-check commands, and git except push, force, branch deletion and anything that touches `main`. It denies destructive commands, secrets, production targets and network writes. Every denial carries a reason the agent can act on.
+- R4 **Asks become decisions.** In an unattended run every `ask` a gate would raise is answered deterministically: commit hygiene denies, config protection denies unless a marker comment names the reason, the security gate's ask paths deny. Each answer is logged with the gate's reason.
+- R5 **Bounded loops.** Every stage has a signal (test suite, lint, type-check, reviewer verdict, verifier verdict, smoke run) and a bound. Three failed fixes on one signal end the run with a report. A run never hangs and never asks mid-way.
+- R6 **Blockers are batched.** An agent that cannot proceed records the blocker in `rulings.md`, finishes everything that does not depend on it, and the run ends with one question that lists all blockers.
+- R7 **The PR is runnable.** The pull request opens only when build, lint, type-check and tests are green, the fresh-context reviewer has no blocking finding, the verifier verdict is pass, and the app was started and the feature's acceptance path exercised live (browser pane for web, simulator for Flutter, the CLI for tools) with screenshots or output captured.
+- R8 **The PR carries the record.** It is opened through `/pr`, published, and its body holds the rulings, a summary of the green outputs, the screenshots, and what was not verified. "Send back" with a comment starts a new run with the comment as input.
+- R9 **Model and effort per stage, by alias.** Shape: `fable`, xhigh. Build: `opus`, medium. Bounded fix (one signal names one cause and the files it names): `sonnet`. Review: `opus`, high. Verify, smoke and ship: `sonnet`. Classification inside the mod: `haiku`. The table lives in one file.
+- R10 **Rulings.** Every decision made without Max is appended to `docs/specs/<feature>/rulings.md` in the target repo as decision, why, and cost if wrong, and summarised in the PR body.
+- R11 **Fewer prompts in interactive sessions too.** The global allowlist covers the read-only and repo-local calls the transcripts show. Measured as permission prompts per feature on the same reference feature before and after.
+- R12 **The mod.** A `/feature` command that starts the pipeline, the policy of R3 and R4 at `tool.check` with a log, a pane that lists each pipeline with its stage, model, usage and blockers, and a queue so one session works through several features. Its tests run with `claude plugin test`. With the mod disabled, R1 to R11 still hold.
+- R13 **Survives model changes.** Agent files use aliases only. When a new generation lands, the pipeline reruns on the reference feature and the R9 table is re-checked.
+- R14 **Subscription only.** Nothing runs on cron, on a server or against the API. Every model call is a Claude Code session, subagent, workflow or mod call on the Max plan.
+
+## Design
+
+Three layers, each working without the one above it (see `docs/architecture.md`):
+
+1. **Gates**: the existing classic hooks, with every `ask` path given a deterministic answer in unattended mode (R4). Interactive sessions keep today's behaviour.
+2. **Skills and agents**: one shaping skill replaces `/intent`, `/spec` and plan mode as the entry point (the three skills stay for use by hand). An orchestrator skill runs the pipeline. Agent files `builder`, `reviewer`, `verifier`, `shipper` carry model, effort, tools and permission mode in their frontmatter. The verifier gains a boot-and-smoke step that uses the project's run instructions from `AGENTS.md`.
+3. **The mod**: command, policy, pane, queue. Reads and writes the same files as layer 2, adds nothing layer 2 depends on.
+
+Pipeline per feature:
+
+1. Shape, in Max's session: questions in one round, "go", files written.
+2. Build, fresh context, plan only: the builder implements, running the inner test loop.
+3. Review, fresh context: `/code-review`, `/simplify`, `/security-review` on the diff. Blocking findings go back to the builder (bounded fix on `sonnet` when one signal names one cause, else `opus`).
+4. Verify, fresh context: the verifier runs the suite, the gates' evidence checks, and the boot-and-smoke step.
+5. Ship: `/pr` with the record of R8.
+6. Max: run it, merge or send back.
+
+Where state lives: the feature's four files in the target repo, gate markers in `.git/ranger/`, mod state in the mod's store. The reference feature for measurements is one small Argos feature chosen at step 1.
+
+## Constraint mapping
+
+| Constraint (from intent) | How the design satisfies it |
+|---|---|
+| Subscription only | R14. Subagents, workflows and mod calls use the session's credentials. The Agent SDK is not used. |
+| Gates stay deterministic hooks, nothing approves past a deny | Layer 1 unchanged in kind. The policy answers asks (R4) and never a deny. Review policy blocks a mod hook that does. |
+| Signal and bound on every loop | R5. |
+| Blockers never interrupt | R6. |
+| Irreversible actions stay with Max | R3 denies push to `main`, force, delete, deploy. Merge is Max's in R8. |
+| Survives Claude Code updates | Layer 3 is optional (R12). The mod's tests are the canary. |
+| Taste lives in the rules | Agents read the global rules and the repo's `AGENTS.md`. Rulings (R10) show where a rule is missing. |
+| Models by alias | R9, R13. |
+
+## Out of scope
+
+- A hosted or multi-user version.
+- Renaming the plugin.
+- The deployment and database platform (the Vercel-and-Supabase replacement). It is this system's first customer, not part of it.
+- Adopting OpenSpec or another spec format. The existing templates stay.
+- Cross-session queues before the mod step.
+
+## Areas of concern
+
+- **Subagent markers.** The review gate reads markers that `track-skills.sh` writes on the Skill PostToolUse event. Whether a subagent's `/code-review` writes the same marker for the same repo is unverified. Checked first in step 2, before the loop is built. If not, the orchestrator runs the review in the main session.
+- **Denials that the agent cannot route around** turn into hangs. R5's bound and R6's batching are the mitigation. The first runs are watched.
+- **Usage limits.** Three parallel sessions plus subagents draw on one Max pool. Measured in step 1 on the reference feature. Model tiering (R9) is the lever.
+- **Mods are early access.** The API can change between releases. Layer 3 stays small, tested, and optional.
+- **Benchmarks are Anthropic's own.** The R9 table is a starting point, re-checked per R13.
+- **Boot-and-smoke needs per-repo run instructions.** Where `AGENTS.md` has none, the verifier records a blocker instead of guessing.
+- **A mod can approve past `ask` rules and `PreToolUse` hooks** when no managed settings are in place. The policy therefore logs every answer, and the review policy blocks a mod hook that approves past a deny.
+
+## Open questions
+
+- [ ] Subagent review markers (above). Blocking for step 2? yes.
+- [ ] Plugin rename to `kitsune`. Blocking? no.
+
+## Acceptance
+
+Proven on the reference feature in Argos, by the verifier agent with real output:
+
+- R1: one `/feature` run, exactly one approval prompt before code, the three files exist, the rulings list is non-empty.
+- R2, R3, R4: a full run's transcript shows zero permission prompts. The gate tests in `tests/` cover each former `ask` path and expect a deny with a reason.
+- R5: a fixture repo with a test the builder cannot make pass ends after three attempts with a report, not a fourth attempt.
+- R6: a fixture with a missing environment variable produces a run that finishes the unrelated steps and ends with one batched question that names the variable.
+- R7: the PR body carries screenshots and green outputs. A fixture whose feature flag is left off makes the smoke step fail and no PR opens.
+- R8: `gh pr view` shows a published PR with rulings, outputs, screenshots and the not-verified list. A send-back comment starts a new run.
+- R9, R13: the agent files carry aliases only. The transcript names the model per stage.
+- R10: `rulings.md` exists in the target repo and matches the PR body.
+- R11: permission prompts per feature, counted on the same reference feature before and after step 1, go down. The before count is taken first.
+- R12: `claude plugin test` is green. With the mod disabled the same reference run completes through the skill.
+- R14: no `ANTHROPIC_API_KEY` in the environment, no cron entry, no server. Checked by command.

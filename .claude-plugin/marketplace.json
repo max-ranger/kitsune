@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "ranger",
+  "description": "Kitsune: Max Ranger's personal agent OS for Claude Code. Deterministic gates, SDLC skills, verifier agent, and the autonomous pipeline.",
+  "owner": { "name": "Maximilian Ranger", "url": "https://github.com/max-ranger" },
+  "plugins": [
+    {
+      "name": "ranger-claude",
+      "source": "./claude/plugins/ranger-claude",
+      "description": "Hooks (security, commit, review and verify gates, design pre-trigger, config protection, project context), SDLC skills (intent, spec, grill, adr, diagnosing-bugs, pr, emil-design-eng), verifier agent.",
+      "category": "workflow",
+      "tags": ["hooks", "sdlc", "gates", "agent-os"]
+    }
+  ]
+}

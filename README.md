@@ -1,0 +1,144 @@
+<p align="center"><img src="assets/brand/icon.webp" width="160" alt="Kitsune"></p>
+
+# Kitsune
+
+> Max Ranger's personal agent OS for [Claude Code](https://claude.com/claude-code): the `ranger-claude`
+> plugin (deterministic gates, SDLC skills, the verifier agent), the global rules, the repo template,
+> and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
+
+One user, one machine, the Max subscription. Nothing hosted, no API key, no cron.
+What is true now: [docs/overview.md](docs/overview.md). What is being built: [docs/specs/agent-os/](docs/specs/agent-os/).
+
+## Contents
+
+1. [Install](#install)
+2. [The `ranger-claude` plugin](#the-ranger-claude-plugin)
+3. [How a change flows](#how-a-change-flows)
+4. [Per-project template](#per-project-template)
+5. [Cowork template](#cowork-template)
+6. [Third-party plugins in use](#third-party-plugins-in-use)
+7. [Maintaining this repo](#maintaining-this-repo)
+8. [Credits](#credits)
+
+## Install
+
+Install Claude Code, then copy the global config into place. Nothing is symlinked: the repo is the record, the live copy is yours to keep in sync.
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash       # macOS / Linux
+```
+```powershell
+irm https://claude.ai/install.ps1 | iex              # Windows
+```
+
+```bash
+# macOS / Linux
+mkdir -p ~/.claude/rules ~/.claude/docs
+cp    claude/CLAUDE.md      ~/.claude/CLAUDE.md
+cp    claude/settings.json  ~/.claude/settings.json
+cp -R claude/rules/.        ~/.claude/rules/
+cp -R claude/docs/.         ~/.claude/docs/
+```
+```powershell
+# Windows
+"rules", "docs" | ForEach-Object { New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\$_" | Out-Null }
+Copy-Item claude\CLAUDE.md     "$env:USERPROFILE\.claude\CLAUDE.md"
+Copy-Item claude\settings.json "$env:USERPROFILE\.claude\settings.json"
+Copy-Item -Recurse -Force claude\rules\* "$env:USERPROFILE\.claude\rules\"
+Copy-Item -Recurse -Force claude\docs\*  "$env:USERPROFILE\.claude\docs\"
+```
+
+- [`claude/CLAUDE.md`](claude/CLAUDE.md): global instructions, about 30 lines. Everything detailed is a rule.
+- [`claude/rules/`](claude/rules): always-on `output.md`, `simplicity.md`, `git.md`, `docs.md`, `testing.md`, `writing.md`. Path-scoped, loaded only when matching files are touched: `csharp.md`, `dart.md`, `flutter-ui.md`, `typescript.md`, `vue.md`, `web-interface.md`.
+- [`claude/settings.json`](claude/settings.json): model, output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
+- [`claude/docs/loop-engineering.md`](claude/docs/loop-engineering.md): the rule for unattended loops. [`claude/prompts/`](claude/prompts): paste-in prompt snippets.
+
+## The `ranger-claude` plugin
+
+[`claude/plugins/ranger-claude/`](claude/plugins/ranger-claude), published by [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) at the repo root as marketplace `ranger`. `settings.json` declares the marketplace and enables the plugin, so Claude Code installs it on startup. To force it:
+
+```bash
+claude plugin marketplace add max-ranger/kitsune      # GitHub (new machines, cloud sessions)
+claude plugin install ranger-claude@ranger
+# dev machine: point the marketplace at the checkout instead, no push needed to test
+claude plugin marketplace add ~/Code/kitsune
+# after editing the plugin: bump "version" in .claude-plugin/plugin.json, then
+claude plugin update ranger-claude@ranger
+```
+
+**Hooks** (`hooks/hooks.json` to `scripts/*.sh`, bash and jq, tested with synthetic input):
+
+| Gate | Event | What it does |
+|---|---|---|
+| `security-gate` | PreToolUse Bash | deny or ask on force-push, `rm -rf ~`, DROP TABLE, publish, pipe-to-shell. A push to `main` is denied in repos with a `develop` branch, asked elsewhere and when a variable or `cd -` hides the repo |
+| `secure-commits` | PreToolUse `git commit` | deny `.env` and key files, ask on secret-looking diffs |
+| `commit-hygiene` | PreToolUse `git commit` | ask when junk (`.DS_Store`, logs, scratch) is staged |
+| `review-gate` | PreToolUse `git commit` | **deny until `/code-review` ran since the last commit** in the committed repo. Docs-only commits are exempt, shell and PowerShell scripts count as source. Bypass only by launching Claude Code with `RANGER_SKIP_REVIEW=1`, never from a command or a settings file |
+| `pre-commit-checks` | PreToolUse `git commit` | eslint and tests (JS), `flutter analyze` and tests (Dart), `dotnet test` in the solution above each staged C# file (.NET), in the session's repo. Failures block |
+| `design-pretrigger` | PreToolUse Edit/Write | once per session, the first UI-file edit is denied with "decide whether `emil-design-eng` or `impeccable` runs first" |
+| `config-protection` | PreToolUse Edit/Write | **ask before an edit to an existing lint, format or analyzer config** (ESLint, Prettier, Stylelint, Biome, `analysis_options.yaml`, `.editorconfig`, rulesets, Ruff, their ignore files). tsconfigs and `Directory.Build.props` ask only when a check setting changes. Also asks when a code edit adds an inline suppression |
+| `format-on-save` | PostToolUse Edit/Write | prettier, rustfmt, gofmt, dart format, `dotnet format whitespace` |
+| `track-edits`, `track-skills`, `track-tests` | PostToolUse, PreToolUse Bash | markers under `.git/ranger/` for the gates |
+| `verify-gate` | Stop | **block (at most twice) when code was edited and no test ran after the last edit**. A run counts only when a runner ran as a command whose failure would have failed the whole command, after the edit, in the edited file's repo |
+| `project-context` | SessionStart | points at the repo's `docs/overview.md` and at the handbook repo |
+
+All PreToolUse decisions are JSON on stdout with `exit 0`. An `exit 2` would discard the JSON and turn every ask into a silent block. The git gates parse the whole command with [`scripts/_git-cmd.sh`](claude/plugins/ranger-claude/scripts/_git-cmd.sh) and judge each git invocation in the repo it targets (ADR [0018](docs/decisions/0018-git-gates-parse-the-command.md)). No gate accepts a bypass or evidence the agent can produce on its own (ADR [0019](docs/decisions/0019-gates-ignore-evidence-the-agent-forges.md)).
+
+**Skills** (`skills/`): `intent` (`/intent` writes `docs/specs/<feature>/intent.md`), `spec` (`/spec`, one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (`/adr` writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (`/pr`, opens a published PR), `emil-design-eng` (vendored, see credits).
+**Agent** (`agents/verifier.md`): fresh-context verifier. Proves the spec's acceptance section with real command output, never edits.
+**References** (`references/`): vendored, pinned material the skills cite (see credits).
+
+## How a change flows
+
+Fix or chore: just do it. Commit (review gate), stop (verify gate), `/pr`.
+Feature-sized: `/intent`, `/spec` (one grill round, then approve), plan mode (drafts into `docs/plans/`, the accepted plan copied to `specs/<feature>/plan.md`), build, verifier agent, `/code-review`, `/pr`.
+Beside the chain: `/grill` before a plan or stack choice costs anything, `diagnosing-bugs` when something is broken and the cause is not obvious, `/adr` for decisions a future reader would question. Full rule: [`claude/rules/docs.md`](claude/rules/docs.md).
+
+The agent OS collapses the feature chain into one shaping conversation and an unattended run that ends in a runnable PR. Spec: [docs/specs/agent-os/spec.md](docs/specs/agent-os/spec.md).
+
+## Per-project template
+
+[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `ranger-claude@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md`, `architecture.md`, `review.md`, `decisions/0001`, `specs/_template/`). The template carries no `.gitignore`: copy the one from dotfiles first.
+
+```bash
+cp -R ~/Code/kitsune/claude/repo-template/. .     # inside the new repo
+```
+
+Knowledge rule: describes one repo, that repo's `docs/`. Spans repos or has no repo, the `handbook` repo. No external memory tool.
+
+## Cowork template
+
+[`claude/cowork-template/project-instructions.md`](claude/cowork-template/project-instructions.md): for a Cowork project whose folder is the repo. Sparring-partner role, Cowork never writes code, and what it writes under `docs/`. The handoff to Claude Code is the spec file.
+
+## Third-party plugins in use
+
+From `claude-plugins-official`: `frontend-design`, `claude-md-management`, `claude-code-setup`, `context7`, `typescript-lsp`. Marketplace `impeccable` ([pbakaus/impeccable](https://github.com/pbakaus/impeccable)). Marketplace `dart-flutter` ([flutter/agent-plugins](https://github.com/flutter/agent-plugins)): the Dart MCP server plus Flutter and Dart skills, whose stack defaults `rules/dart.md` overrides. Marketplace `vue-skills` ([vuejs-ai/skills](https://github.com/vuejs-ai/skills)): `vue-best-practices`, `vue-pinia-best-practices`, `vue-router-best-practices`, `vue-testing-best-practices`, `vue-debug-guides`, `create-adaptable-composable`. Per project, not global: Supabase's `supabase` and `postgres-best-practices` in Pegasus only.
+
+Reviewed and not installed: see ADRs [0003](docs/decisions/0003-own-the-tooling-as-the-ranger-claude-plugin.md), [0016](docs/decisions/0016-second-review-cherry-pick-text-install-nothing.md) and [0021](docs/decisions/0021-third-review-round-ponytail-5.md).
+
+## Maintaining this repo
+
+1. Make the change in the live location or here.
+2. Copy it the other way so both match.
+3. Run `bash test.sh`, commit, push.
+4. Plugin changes: bump `version` in the plugin manifest and run `claude plugin update ranger-claude@ranger`. Other machines run the same after `git pull`.
+5. Skill changes: check them against [`references/writing-for-baseline-delta.md`](claude/plugins/ranger-claude/references/writing-for-baseline-delta.md) first. The description decides whether a skill ever loads.
+
+Not tracked here, on purpose: `~/.claude/projects/`, `~/.claude/plugins/` (restored via `enabledPlugins`), `.git/ranger/` in every repo (gate markers), caches and session state.
+
+## Credits
+
+Pinned copies inside the plugin. Re-sync deliberately against a re-reviewed commit, never auto-fetch.
+
+- `skills/emil-design-eng`: [emilkowalski/skill](https://github.com/emilkowalski/skill). Local patch: our own `description` and the course-promo block removed.
+- `claude/rules/web-interface.md`: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (`command.md`, MIT, pinned `e3d624b`, brand-voice rules pruned).
+- `references/`: [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, pinned `1401c8b`): definition of done, spec and plan skeletons, interview method, fresh-context review.
+- `skills/grill`, `skills/diagnosing-bugs`, `rules/testing.md`, the module tests in `rules/simplicity.md`, the merge-danger section of the PR templates: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, pinned `49dd158`), distilled.
+- `references/writing-good-tests.md`, the claims-and-evidence table, the plan additions, the builder check, two verifier clauses: [obra/superpowers](https://github.com/obra/superpowers) (MIT, pinned `bb92a77`), distilled.
+- `references/writing-for-baseline-delta.md`: [dotnet/skills](https://github.com/dotnet/skills) (MIT, pinned `10d85e2`), verbatim.
+- `rules/simplicity.md`: ladder idea from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT), rewritten. The scope paragraph, the marker form and the load pass in the repo template's review policy from Ponytail 5 (pinned `09c434a`), distilled.
+- `rules/output.md`: ideas from [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT), rewritten. The not-checked line from Ponytail 5, distilled.
+- `rules/writing.md`: patterns from [blader/humanizer](https://github.com/blader/humanizer) (MIT), rewritten.
+- `rules/flutter-ui.md`: [expo/skills](https://github.com/expo/skills) (MIT, pinned `7ddc1f5`), rewritten for Flutter.
+- `scripts/config-protection.sh`: idea from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT), rewritten in bash.
+- Brand art: Max's own.
