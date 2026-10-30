@@ -116,7 +116,6 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await findGitDir($)
     await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: pipelines, queue, run log' })
-    await $.command.register({ name: 'kitsune-queue', description: 'Queue a feature for the pipeline: /kitsune-queue <feature>' })
     stopPolling?.()
     stopPolling = $.clock.every(POLL_MS, () => sync($)).cancel
     await sync($)
@@ -128,11 +127,11 @@ export const register: Register = on => {
     return { text: 'Kitsune pane opened.' }
   })
 
-  on('command.run', { command: 'kitsune-queue' }, async ($, e) => {
+  on('command.run', { command: 'kitsune:queue' }, async ($, e) => {
     const feature = e.args.trim().split(/\s+/)[0] ?? ''
     if (!feature) {
       const list = await read($, queue)
-      return { text: list.length ? `Queued: ${list.join(', ')}` : 'Queue is empty. /kitsune-queue <feature> adds one.' }
+      return { text: list.length ? `Queued: ${list.join(', ')}` : 'Queue is empty. /kitsune:queue <feature> adds one.' }
     }
     await update($, queue, list => (list.includes(feature) ? list : [...list, feature]))
     const active = activeRun(await read($, runs), await $.clock.now())
@@ -191,7 +190,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {recent.length === 0 && (
-          <Text dimColor>No pipeline has run in this session. /kitsune:feature or /kitsune:pipeline starts one, /kitsune-queue lines them up.</Text>
+          <Text dimColor>No pipeline has run in this session. /kitsune:feature or /kitsune:pipeline starts one, /kitsune:queue lines them up.</Text>
         )}
         {recent.map(run => (
           <Text dimColor={!isActive(run, now)}>
