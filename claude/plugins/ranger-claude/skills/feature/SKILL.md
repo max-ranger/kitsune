@@ -5,7 +5,7 @@ description: Use when Max describes something to build that is bigger than half 
 
 # Feature
 
-One shaping conversation replaces `/intent`, `/spec` and plan mode as the entry point. Max says what he wants. This skill finds out what it has to know, asks the decisions in one round, and on "go" writes the files. Before "go" nothing is written. After "go" nothing is asked.
+One shaping conversation replaces `/intent`, `/spec` and plan mode as the entry point. Max says what he wants. This skill finds out what it has to know, asks the decisions in one round, and on "go" writes the files and hands them to the pipeline. Before "go" nothing is written. After "go" nothing is asked, and the next thing Max sees is the PR.
 
 The failure this skill exists to remove is five stops before the first line of code. A question per turn is that failure in a new coat.
 
@@ -29,7 +29,7 @@ The failure this skill exists to remove is five stops before the first line of c
    - `docs/specs/<feature>/plan.md`, `Status: approved`. Implementable by someone who never saw the conversation: files to change, order with what each step consumes and produces, tests per requirement, review focus, risks.
    - `docs/specs/<feature>/rulings.md`: every decision this conversation made without Max, as a table of date, decision, why, cost if wrong. "Whatever you think" is an answer, and it goes here as a ruling.
    Then run the builder check from `${CLAUDE_PLUGIN_ROOT}/references/interview-method.md` with a fresh subagent on the spec and the plan, and fold what it finds into the files or into the rulings. It does not go back to Max.
-6. End with what a reviewer needs on one screen: the requirements, the rulings, what is out of scope, and the branch name the build will use. Then stop. The build starts on Max's word, or the pipeline takes it from here once it exists.
+6. Show what a reviewer needs on one screen: the requirements, the rulings, what is out of scope, and the branch name the build will use. Then, in the same turn, run the `pipeline` skill for the feature (`${CLAUDE_PLUGIN_ROOT}/skills/pipeline/SKILL.md`): build, review, fix, verify and ship without a further word from Max, ending in the PR. If Max said "shape only", stop before the pipeline instead.
 
 ## Rules
 

@@ -53,6 +53,10 @@ Copy-Item -Recurse -Force claude\docs\*  "$env:USERPROFILE\.claude\docs\"
 - [`claude/settings.json`](claude/settings.json): model, output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
 - [`claude/docs/loop-engineering.md`](claude/docs/loop-engineering.md): the rule for unattended loops. [`claude/prompts/`](claude/prompts): paste-in prompt snippets.
 
+## The `kitsune` mod
+
+[`claude/plugins/kitsune/`](claude/plugins/kitsune): a second plugin in the same marketplace, a mod that runs inside Claude Code. `/kitsune` opens a pane with each pipeline run of the session (feature, stage, minutes, tokens, fix rounds, blockers, PR), the queue and the last denials. `/queue <feature>` lines features up and the mod starts the next pipeline when the session is idle. Every denial during a run is appended to `docs/specs/<feature>/run.log`. The status line shows the active run. It decides no permission, and the pipeline runs the same with it disabled. Install: `/plugin install kitsune@ranger`. Tests: `claude plugin test claude/plugins/kitsune`.
+
 ## The `ranger-claude` plugin
 
 [`claude/plugins/ranger-claude/`](claude/plugins/ranger-claude), published by [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) at the repo root as marketplace `ranger`. `settings.json` declares the marketplace and enables the plugin, so Claude Code installs it on startup. To force it:
@@ -94,7 +98,7 @@ Fix or chore: just do it. Commit (review gate), stop (verify gate), `/pr`.
 Feature-sized: `/feature` (reads the repo, asks the decisions in one round, writes intent, spec, plan and rulings on "go"), build, verifier agent, `/code-review`, `/pr`. By hand, the long form still works: `/intent`, `/spec` (one grill round, then approve), plan mode (drafts into `docs/plans/`, the accepted plan copied to `specs/<feature>/plan.md`).
 Beside the chain: `/grill` before a plan or stack choice costs anything, `diagnosing-bugs` when something is broken and the cause is not obvious, `/adr` for decisions a future reader would question. Full rule: [`claude/rules/docs.md`](claude/rules/docs.md).
 
-Unattended: `/feature` to shape, `/pipeline <feature>` to build, review, verify and ship without a question to Max, then Max reads the PR, runs it, and merges or sends it back. Spec: [docs/specs/agent-os/spec.md](docs/specs/agent-os/spec.md).
+Unattended: `/feature` shapes and, on "go", runs the pipeline in the same turn: build, review, verify and ship without a question to Max, then Max reads the PR, runs it, and merges or sends it back. `/pipeline <feature>` runs it for a feature that already has its spec, `/queue <feature>` lines several up. Spec: [docs/specs/agent-os/spec.md](docs/specs/agent-os/spec.md).
 
 ## Per-project template
 

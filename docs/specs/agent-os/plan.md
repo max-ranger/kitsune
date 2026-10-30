@@ -53,11 +53,18 @@ Step 2, the unattended loop (step 1 is merged):
 6. README, plugin 2.3.0, `claude plugin validate`, `bash test.sh`.
 7. Proven on Argos `client-update-nudges` with `/pipeline client-update-nudges` in an Argos session: the PR opens with no question to Max during the run. Human turns and question calls are counted from that transcript against the baseline (R11), and the verifier's verdict on it is compared once against a Fable run (the step 1 risk).
 
-Step 3, the mod, detailed once step 2 holds:
+Step 3, the mod and the single command (step 2 is on its PR):
 
-- `/feature` becomes a command that runs the shaping skill and then the pipeline.
-- The policy of R3 at `tool.check`, every answer logged. A pane per pipeline. A queue per session.
-- `claude plugin test` suite. Proven to be optional: the step 2 run repeats with the mod disabled.
+1. `/feature` ends by running `/pipeline` on "go" in the same session, so one command carries a feature from the ask to the PR. Skill change only.
+2. A second plugin in the marketplace, `kitsune`, holding the mod, so it can be disabled on its own and the harness keeps working without it (R12). Developed in the session's mods folder with hot reload and `claude plugin test`, then copied into `claude/plugins/kitsune/`.
+3. The mod's four pieces:
+   - A run log: a `tool.call` hook that appends every denial and every hook decision of a pipeline run to `docs/specs/<feature>/run.log` in the target repo, so a stalled run can be read without the transcript.
+   - A pane (`Kitsune`) that lists each pipeline of the session with its feature, stage, model, elapsed time, usage and blockers, drawn from state the pipeline skill writes (a small JSON file under `.git/ranger/pipeline.json`, never committed) and kept in `$.state`.
+   - A queue: `/queue <feature>` adds a feature; when the session is idle the mod submits `/pipeline <feature>` for the next one through `$.prompt.submit`, so one session works through several features while Max is away.
+   - A status line entry while a pipeline runs: feature and stage.
+4. Tests: `*.test.ts` for the log hook, the pane's render on terminal and desktop, and the queue's hand-off, run by `claude plugin test`. `claude plugin validate` for the new plugin and the marketplace.
+5. README, marketplace, plugin `kitsune` 0.1.0, `ranger-claude` 2.4.0 for the skill change.
+6. Proof, once, for all three steps: `/feature` on a new Argos ask, or `/pipeline client-update-nudges` for a feature that already has its spec, in an Argos session with the mod on. Then the same pipeline once with the mod disabled (R12). Human turns and question calls counted against the baseline (R11).
 
 ## Tests
 

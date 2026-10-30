@@ -1,0 +1,12 @@
+{
+  "name": "kitsune",
+  "version": "0.1.0",
+  "description": "The Kitsune pane, run log, queue and status line for the ranger-claude pipeline. Shows and logs; decides nothing.",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "Maximilian Ranger",
+    "url": "https://github.com/max-ranger"
+  },
+  "repository": "https://github.com/max-ranger/kitsune"
+}
