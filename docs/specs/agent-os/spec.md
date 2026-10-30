@@ -11,8 +11,8 @@ Intent: ./intent.md
 - R4 **Asks become decisions.** In an unattended run every `ask` a gate would raise is answered deterministically: commit hygiene denies, config protection denies unless a marker comment names the reason, the security gate's ask paths deny. Each answer is logged with the gate's reason.
 - R5 **Bounded loops.** Every stage has a signal (test suite, lint, type-check, reviewer verdict, verifier verdict, smoke run) and a bound. Three failed fixes on one signal end the run with a report. A run never hangs and never asks mid-way.
 - R6 **Blockers are batched.** An agent that cannot proceed records the blocker in `rulings.md`, finishes everything that does not depend on it, and the run ends with one question that lists all blockers.
-- R7 **The PR is runnable.** The pull request opens only when build, lint, type-check and tests are green, the fresh-context reviewer has no blocking finding, the verifier verdict is pass, and the app was started and the feature's acceptance path exercised live (browser pane for web, simulator for Flutter, the CLI for tools) with screenshots or output captured.
-- R8 **The PR carries the record.** It is opened through `/pr`, published, and its body holds the rulings, a summary of the green outputs, the screenshots, and what was not verified. "Send back" with a comment starts a new run with the comment as input.
+- R7 **The PR is runnable.** The pull request opens only when build, lint, type-check and tests are green, the fresh-context reviewer has no blocking finding, the verifier verdict is pass on the state that ships (`partial` counts when nothing is blocking and the gaps go into the not-verified list, and a fix after a verify run is followed by a new verify run inside the fix bound, with the final report naming the run that passed), and the app was started and the feature's acceptance path exercised live (browser pane for web, simulator for Flutter, the CLI for tools) with screenshots or output captured. The captures go into the repo, `docs/specs/<feature>/evidence/`, only when the repo is private. For a public repo they stay in the session scratchpad and the verifier's report says in words what each proves.
+- R8 **The PR carries the record.** It is opened through `/pr`, published, and its body holds the rulings, a summary of the green outputs, the evidence (the screenshots and captures for a private repo, the verifier's text summary of them for a public one, never a path outside the repo), and what was not verified. "Send back" with a comment starts a new run with the comment as input.
 - R9 **Model and effort per stage, by alias.** Shape: `fable`, xhigh. Build: `opus`, medium. Bounded fix (one signal names one cause and the files it names): `sonnet`. Review: `opus`, high. Verify, smoke and ship: `sonnet`. Classification inside the mod: `haiku`. The table lives in one file.
 - R10 **Rulings.** Every decision made without Max is appended to `docs/specs/<feature>/rulings.md` in the target repo as decision, why, and cost if wrong, and summarised in the PR body.
 - R11 **Fewer prompts in interactive sessions too.** The global allowlist covers the read-only and repo-local calls the transcripts show. Measured as permission prompts per feature on the same reference feature before and after.
@@ -33,7 +33,7 @@ Pipeline per feature:
 1. Shape, in Max's session: questions in one round, "go", files written.
 2. Build, fresh context, plan only: the builder implements, running the inner test loop.
 3. Review, fresh context: `/code-review`, `/simplify`, `/security-review` on the diff. Blocking findings go back to the builder (bounded fix on `sonnet` when one signal names one cause, else `opus`).
-4. Verify, fresh context: the verifier runs the suite, the gates' evidence checks, and the boot-and-smoke step.
+4. Verify, fresh context: the verifier runs the suite, the gates' evidence checks, and the boot-and-smoke step. A fix that follows it ends in a new verify run.
 5. Ship: `/pr` with the record of R8.
 6. Max: run it, merge or send back.
 
@@ -83,8 +83,8 @@ Proven on the reference feature in Argos, by the verifier agent with real output
 - R2, R3, R4: a full run's transcript shows zero permission prompts. The gate tests in `tests/` cover each former `ask` path and expect a deny with a reason.
 - R5: a fixture repo with a test the builder cannot make pass ends after three attempts with a report, not a fourth attempt.
 - R6: a fixture with a missing environment variable produces a run that finishes the unrelated steps and ends with one batched question that names the variable.
-- R7: the PR body carries screenshots and green outputs. A fixture whose feature flag is left off makes the smoke step fail and no PR opens.
-- R8: `gh pr view` shows a published PR with rulings, outputs, screenshots and the not-verified list. A send-back comment starts a new run.
+- R7: the PR body carries the evidence (files for a private repo, text for a public one) and green outputs. A fixture whose feature flag is left off makes the smoke step fail and no PR opens. A fix after the verify stage is followed by a second verify run before ship, and the report names the run that passed.
+- R8: `gh pr view` shows a published PR with rulings, outputs, the evidence in the form the repo's visibility allows, and the not-verified list. A public repo's PR carries no screenshot files and no path outside the repo. A send-back comment starts a new run.
 - R9, R13: the agent files carry aliases only. The transcript names the model per stage.
 - R10: `rulings.md` exists in the target repo and matches the PR body.
 - R11: permission prompts per feature, counted on the same reference feature before and after step 1, go down. The before count is taken first.

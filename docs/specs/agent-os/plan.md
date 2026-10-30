@@ -66,6 +66,15 @@ Step 3, the mod and the single command (step 2 is on its PR):
 5. README, marketplace, plugin `kitsune` 0.1.0, `ranger-claude` 2.4.0 for the skill change.
 6. Proof, once, for all three steps: `/feature` on a new Argos ask, or `/pipeline client-update-nudges` for a feature that already has its spec, in an Argos session with the mod on. Then the same pipeline once with the mod disabled (R12). Human turns and question calls counted against the baseline (R11).
 
+Step 4, the two gaps from the first real run (homepage PR 7, the two rulings of 2026-10-30 in `rulings.md`):
+
+1. `agents/verifier.md`: where the evidence goes is decided by the repo's visibility, `gh repo view --json visibility`. Private: `docs/specs/<feature>/evidence/` as before. Public, or no answer: the session scratchpad, and the report gains a `Smoke` section that says in words what each file proves.
+2. `agents/shipper.md`: the PR body carries the `Smoke` text from the verify report in its brief, and the files only when they are in the repo. No scratchpad path and no local URL in a public repo's PR.
+3. `skills/pipeline/SKILL.md`: a fix round that follows the verify stage is builder, review and verify, inside the bound of three. Ship only after a verify run whose verdict is pass, or partial with nothing blocking, on the state that ships. Out of rounds before that means no PR. The ship brief carries that verify report, and the final report names the run.
+4. `spec.md` R7 and R8 with their acceptance lines, the README, plugin `kitsune` 3.1.0, `bash test.sh`, `/code-review`, the `pr` skill.
+
+No gate changes, so no gate test changes. The proof is the next pipeline run: a public repo's PR carries text and no files, and a run with a fix after verify shows two verify runs in its report and names the one that passed.
+
 ## Tests
 
 - Spikes A and B are the tests of R4 and of the open question. Their outputs are quoted in `rulings.md`.
