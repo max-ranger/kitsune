@@ -21,18 +21,18 @@ Spawn each as the named agent type with the Agent tool, in the foreground, with 
 
 1. **Build**: `kitsune:builder`. Its report names steps not done and blockers; they go into the final report as they are.
 2. **Review**: `kitsune:reviewer`. Its last line is `blocking: N`.
-3. **Fix**, while `N > 0` and fewer than three fix rounds have run: `kitsune:builder` with the blocking findings as the whole brief, `model: sonnet` when every finding is bounded, else the file's model. Then review again. The third round's result stands: remaining findings go to the report, the run continues.
-4. **Verify**: `kitsune:verifier`. A failed verdict with bounded findings uses a fix round if one is left; otherwise the findings go to the report.
-5. **Ship**: `kitsune:shipper`. It commits, pushes and opens the PR. A review-gate deny from it means the reviewer's marker is stale (a commit landed in between): run the reviewer once more, then ship again.
+3. **Fix**, while `N > 0` and a fix round is left: `kitsune:builder` with the blocking findings as the whole brief, `model: sonnet` when every finding is bounded, else the file's model. Then review again. The third round's result stands: remaining findings go to the report, the run continues.
+4. **Verify**: `kitsune:verifier`. A verdict of `pass`, or `partial` with nothing under `Blocking`, goes to ship, and that report is the record the PR carries (its gaps are the "Not verified" list). Anything else, with a fix round left: a fix round as in 3 (builder, then review, and a blocking finding from that review takes the next round if one is left, else goes to the report), then verify again. What ships is the state the last verify run saw: a fix round that follows a verify is never followed by ship without a new verify, however small the fix. These rounds count against the same bound of three. Out of rounds before a verdict that ships: the run stops with no PR (R7), and the report names the findings that stopped it.
+5. **Ship**: `kitsune:shipper`, with the verify report the shipped state passed in its brief. It commits, pushes and opens the PR. A review-gate deny from it means the reviewer's marker is stale (a commit landed in between): run the reviewer once more, then ship again.
 
 ## Rules that hold the whole run
 
 - Nobody asks Max. A stage that needs a decision takes the recommended answer and records a ruling. A stage that cannot proceed records a blocker and continues with what does not depend on it.
-- Three fix rounds for the whole run, not per stage. The fourth problem is reported, not fixed.
+- Three fix rounds for the whole run, not per stage. The fourth problem is reported, not fixed. A fix round before verify is builder and review. After verify it is builder, review and verify, and it ends with the verify.
 - A denied command is a reason to read, never to retry the same command. Report the ones that stopped work.
 - Nothing is pushed to `main` or `develop`, nothing is merged, nothing is deployed. Those stay with Max.
 - Every stage's report is kept verbatim for the final report; you summarise, you do not reinterpret.
 
 ## The report
 
-Set `stage` to `done` (or `stopped`) and `pr` in that file. Then one message, in this order: the PR URL (or the bound that stopped the run), the rulings added during the run, the blockers as one batched question, what was not verified and why, and the stage reports under one heading each. Then stop. Max reads the PR, runs it, and merges or sends it back with a comment, which starts a new run with the comment as the brief.
+Set `stage` to `done` (or `stopped`) and `pr` in that file. Then one message, in this order: the PR URL (or the bound that stopped the run), the verify run the shipped state passed (which of the run's verify runs, counted from one, and its verdict, or "none" for a stopped run), the rulings added during the run, the blockers as one batched question, what was not verified and why, and the stage reports under one heading each. Then stop. Max reads the PR, runs it, and merges or sends it back with a comment, which starts a new run with the comment as the brief.
