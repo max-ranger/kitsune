@@ -1,7 +1,7 @@
 {
   "plansDirectory": "./docs/plans",
   "enabledPlugins": {
-    "ranger-claude@ranger": true
+    "kitsune@ranger": true
   },
   "extraKnownMarketplaces": {
     "ranger": {

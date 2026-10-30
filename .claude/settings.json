@@ -1,7 +1,7 @@
 {
   "plansDirectory": "./docs/plans",
   "enabledPlugins": {
-    "ranger-claude@ranger": true
+    "kitsune@ranger": true
   },
   "extraKnownMarketplaces": {
     "ranger": {
@@ -14,7 +14,7 @@
   "permissions": {
     "allow": [
       "Bash(bash test.sh)",
-      "Bash(bash claude/plugins/ranger-claude/tests/*)",
+      "Bash(bash claude/plugins/kitsune/tests/*)",
       "Bash(claude plugin validate *)"
     ]
   }

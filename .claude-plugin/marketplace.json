@@ -1,35 +1,28 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "ranger",
-  "description": "Kitsune: Max Ranger's personal agent OS for Claude Code. The ranger-claude plugin (deterministic gates, SDLC skills, the pipeline agents) and the kitsune mod (pane, queue, run log).",
+  "description": "Kitsune: Max Ranger's personal agent OS for Claude Code. One plugin: deterministic gates, SDLC skills, the pipeline agents and the mod (pane, queue, run log).",
   "owner": {
     "name": "Maximilian Ranger",
     "url": "https://github.com/max-ranger"
   },
   "plugins": [
     {
-      "name": "ranger-claude",
-      "source": "./claude/plugins/ranger-claude",
-      "description": "Hooks (security, commit, review and verify gates, design pre-trigger, config protection, project context), SDLC skills (intent, spec, grill, adr, diagnosing-bugs, pr, emil-design-eng), verifier agent.",
+      "name": "kitsune",
+      "source": "./claude/plugins/kitsune",
+      "description": "Hooks (security, commit, review and verify gates, design pre-trigger, config protection, project context), the feature and pipeline skills, the pipeline agents, and the mod: a pane for the runs, a queue of features, a run log of every denial, a status line entry.",
       "category": "workflow",
       "tags": [
         "hooks",
         "sdlc",
         "gates",
-        "agent-os"
-      ]
-    },
-    {
-      "name": "kitsune",
-      "source": "./claude/plugins/kitsune",
-      "description": "The Kitsune mod: a pane for the pipeline's runs, a queue of features, a run log of every denial, a status line entry. Shows and logs, decides nothing. Optional: the pipeline runs the same without it.",
-      "category": "workflow",
-      "tags": [
         "mod",
-        "pane",
         "pipeline",
         "agent-os"
       ]
     }
-  ]
+  ],
+  "renames": {
+    "ranger-claude": "kitsune"
+  }
 }

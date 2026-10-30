@@ -2,10 +2,10 @@
 
 ## Entry points
 
-- `claude/plugins/ranger-claude/hooks/hooks.json` wires Claude Code events to `scripts/*.sh`. Every PreToolUse script prints a JSON decision on stdout and exits 0.
-- `claude/plugins/ranger-claude/skills/*/SKILL.md` are the slash commands and the on-demand instructions (`/intent`, `/spec`, `/grill`, `/adr`, `/pr`, `diagnosing-bugs`, `emil-design-eng`).
-- `claude/plugins/ranger-claude/agents/*.md` are the subagent definitions. Frontmatter sets `model`, `effort`, `tools` and `permissionMode`.
-- `.claude-plugin/marketplace.json` at the repo root publishes the plugin as `ranger-claude@ranger`.
+- `claude/plugins/kitsune/hooks/hooks.json` wires Claude Code events to `scripts/*.sh` and names the mod's module, `hooks/register.tsx`. Every PreToolUse script prints a JSON decision on stdout and exits 0.
+- `claude/plugins/kitsune/skills/*/SKILL.md` are the on-demand instructions. `feature` and `pipeline` are on the menu as `/kitsune:feature` and `/kitsune:pipeline`. `intent`, `spec`, `grill`, `adr`, `pr`, `diagnosing-bugs` and `emil-design-eng` set `user-invocable: false`, so the model and the agents call them and the menu stays short (ADR 0025).
+- `claude/plugins/kitsune/agents/*.md` are the subagent definitions. Frontmatter sets `model`, `effort`, `tools` and `permissionMode`.
+- `.claude-plugin/marketplace.json` at the repo root publishes the plugin as `kitsune@ranger`. Its `renames` map carries installs of the old name `ranger-claude` over.
 - `claude/CLAUDE.md` and `claude/rules/` are the global instructions, copied to `~/.claude`.
 
 ## Module boundaries
@@ -14,7 +14,7 @@ Three layers, each working without the one above it:
 
 1. **Gates** (classic settings hooks, stable API). Security, secret and hygiene checks on commits, the review gate, pre-commit lint and tests, the design pre-trigger, config protection, the verify gate on Stop. They are deterministic and never trust evidence the agent can forge (ADR 0019).
 2. **Skills and agents** (markdown). The shaping skill, the orchestrator, builder, reviewer, verifier and shipper agents. This layer carries judgment and runs the pipeline as subagents.
-3. **The mod** (TypeScript, early-access API). A `/feature` command, the permission policy at `tool.check`, the pipeline pane, the feature queue. If it fails to load after a Claude Code update, layers 1 and 2 still work as today.
+3. **The mod** (TypeScript, early-access API). The pipeline pane, the feature queue, the run log, the status line. It ships in the same plugin as layers 1 and 2. If its module fails to load after a Claude Code update, layers 1 and 2 still work (ADR 0025).
 
 ## Data flow
 

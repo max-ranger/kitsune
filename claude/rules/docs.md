@@ -16,8 +16,8 @@ The agent guide sits in the repo root and is committed: `AGENTS.md` holds it, `C
 
 Scale by change size:
 - **Fix / chore / tiny change**: no artifacts. Commit message + PR carry the record.
-- **Feature-sized change** (more than ~half a day or touches a boundary): `/feature`, one conversation with one round of decisions and one "go", writes intent, spec, plan and rulings together. Then build, verify, `/pr`. `/intent`, `/spec` and plan mode remain for use by hand. The spec is approved before code; if the implementation departs from the spec or the plan, the file is updated in the same commit. `rulings.md` holds every decision made without Max: decision, why, cost if wrong.
-- **A decision that would surprise a future reader** (technology, boundary, trade-off): `/adr`.
+- **Feature-sized change** (more than ~half a day or touches a boundary): `/kitsune:feature`, one conversation with one round of decisions and one "go", writes intent, spec, plan and rulings together. Then build, verify, PR. The `intent` and `spec` skills stay for the model and the agents, off the menu. The spec is approved before code; if the implementation departs from the spec or the plan, the file is updated in the same commit. `rulings.md` holds every decision made without Max: decision, why, cost if wrong.
+- **A decision that would surprise a future reader** (technology, boundary, trade-off): the `adr` skill.
 
 Topical docs sit next to these when a repo needs them: `tech-stack.md`, `product-brief.md`, `design/`, `architecture/<component>.md`, `runbooks/`.
 
