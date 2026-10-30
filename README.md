@@ -2,8 +2,8 @@
 
 # Kitsune
 
-> Max Ranger's personal agent OS for [Claude Code](https://claude.com/claude-code): the `ranger-claude`
-> plugin (deterministic gates, SDLC skills, the verifier agent), the global rules, the repo template,
+> Max Ranger's personal agent OS for [Claude Code](https://claude.com/claude-code): the `kitsune`
+> plugin (deterministic gates, SDLC skills, the pipeline agents, the mod), the global rules, the repo template,
 > and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
 
 One user, one machine, the Max subscription. Nothing hosted, no API key, no cron.
@@ -12,7 +12,7 @@ What is true now: [docs/overview.md](docs/overview.md). What is being built: [do
 ## Contents
 
 1. [Install](#install)
-2. [The `ranger-claude` plugin](#the-ranger-claude-plugin)
+2. [The `kitsune` plugin](#the-kitsune-plugin)
 3. [How a change flows](#how-a-change-flows)
 4. [Per-project template](#per-project-template)
 5. [Cowork template](#cowork-template)
@@ -53,21 +53,17 @@ Copy-Item -Recurse -Force claude\docs\*  "$env:USERPROFILE\.claude\docs\"
 - [`claude/settings.json`](claude/settings.json): model, output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
 - [`claude/docs/loop-engineering.md`](claude/docs/loop-engineering.md): the rule for unattended loops. [`claude/prompts/`](claude/prompts): paste-in prompt snippets.
 
-## The `kitsune` mod
+## The `kitsune` plugin
 
-[`claude/plugins/kitsune/`](claude/plugins/kitsune): a second plugin in the same marketplace, a mod that runs inside Claude Code. `/kitsune` opens a pane with each pipeline run of the session (feature, stage, minutes, tokens, fix rounds, blockers, PR), the queue and the last denials. `/queue <feature>` lines features up and the mod starts the next pipeline when the session is idle. Every denial during a run is appended to `docs/specs/<feature>/run.log`. The status line shows the active run. It decides no permission, and the pipeline runs the same with it disabled. Install: `/plugin install kitsune@ranger`. Tests: `claude plugin test claude/plugins/kitsune`.
-
-## The `ranger-claude` plugin
-
-[`claude/plugins/ranger-claude/`](claude/plugins/ranger-claude), published by [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) at the repo root as marketplace `ranger`. `settings.json` declares the marketplace and enables the plugin, so Claude Code installs it on startup. To force it:
+[`claude/plugins/kitsune/`](claude/plugins/kitsune), published by [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) at the repo root as marketplace `ranger`. `settings.json` declares the marketplace and enables the plugin, so Claude Code installs it on startup. To force it:
 
 ```bash
 claude plugin marketplace add max-ranger/kitsune      # GitHub (new machines, cloud sessions)
-claude plugin install ranger-claude@ranger
+claude plugin install kitsune@ranger
 # dev machine: point the marketplace at the checkout instead, no push needed to test
 claude plugin marketplace add ~/Code/kitsune
 # after editing the plugin: bump "version" in .claude-plugin/plugin.json, then
-claude plugin update ranger-claude@ranger
+claude plugin update kitsune@ranger
 ```
 
 **Hooks** (`hooks/hooks.json` to `scripts/*.sh`, bash and jq, tested with synthetic input):
@@ -86,23 +82,26 @@ claude plugin update ranger-claude@ranger
 | `verify-gate` | Stop | **block (at most twice) when code was edited and no test ran after the last edit**. A run counts only when a runner ran as a command whose failure would have failed the whole command, after the edit, in the edited file's repo |
 | `project-context` | SessionStart | points at the repo's `docs/overview.md` and at the handbook repo |
 
-All PreToolUse decisions are JSON on stdout with `exit 0`. An `exit 2` would discard the JSON and turn every ask into a silent block. The git gates parse the whole command with [`scripts/_git-cmd.sh`](claude/plugins/ranger-claude/scripts/_git-cmd.sh) and judge each git invocation in the repo it targets (ADR [0018](docs/decisions/0018-git-gates-parse-the-command.md)). No gate accepts a bypass or evidence the agent can produce on its own (ADR [0019](docs/decisions/0019-gates-ignore-evidence-the-agent-forges.md)).
+All PreToolUse decisions are JSON on stdout with `exit 0`. An `exit 2` would discard the JSON and turn every ask into a silent block. The git gates parse the whole command with [`scripts/_git-cmd.sh`](claude/plugins/kitsune/scripts/_git-cmd.sh) and judge each git invocation in the repo it targets (ADR [0018](docs/decisions/0018-git-gates-parse-the-command.md)). No gate accepts a bypass or evidence the agent can produce on its own (ADR [0019](docs/decisions/0019-gates-ignore-evidence-the-agent-forges.md)).
 
-**Skills** (`skills/`): `feature` (`/feature`, one shaping conversation, one approval, then intent, spec, plan and rulings are written together), `pipeline` (`/pipeline <feature>`, build, review, fix, verify and ship as subagents with three fix rounds in all, ends in a published PR or a report), `intent` (`/intent` writes `docs/specs/<feature>/intent.md`), `spec` (`/spec`, one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (`/adr` writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (`/pr`, opens a published PR), `emil-design-eng` (vendored, see credits).
-**Agents** (`agents/`): `builder` (implements the plan with the inner test loop, never commits), `reviewer` (`/code-review` and `/security-review` on the diff, returns blocking findings), `verifier` (proves the spec's acceptance section with real command output, boots the app and leaves evidence under `docs/specs/<feature>/evidence/`, never edits code), `shipper` (one semantic commit, push, `/pr`). All four run in permission mode `auto` behind the gates. Model per stage: [`references/model-routing.md`](claude/plugins/ranger-claude/references/model-routing.md).
+**On the menu:** `/kitsune:feature`, `/kitsune:pipeline <feature>`, `/kitsune` and `/kitsune-queue <feature>`. Bare `/feature` and `/pipeline` also run while no other command has the name. Every other skill sets `user-invocable: false`: the model and the agents call it, and asking in words works, such as "open a PR" ([ADR 0025](docs/decisions/0025-one-kitsune-plugin-with-a-short-menu.md)).
+
+**Skills** (`skills/`): `feature` (`/kitsune:feature`, one shaping conversation, one approval, then intent, spec, plan and rulings are written together), `pipeline` (`/kitsune:pipeline <feature>`, build, review, fix, verify and ship as subagents with three fix rounds in all, ends in a published PR or a report), `intent` (writes `docs/specs/<feature>/intent.md`), `spec` (one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (opens a published PR), `emil-design-eng` (vendored, see credits).
+**Agents** (`agents/`): `builder` (implements the plan with the inner test loop, never commits), `reviewer` (`/code-review` and `/security-review` on the diff, returns blocking findings), `verifier` (proves the spec's acceptance section with real command output, boots the app and leaves evidence under `docs/specs/<feature>/evidence/`, never edits code), `shipper` (one semantic commit, push, `pr`). All four run in permission mode `auto` behind the gates. Model per stage: [`references/model-routing.md`](claude/plugins/kitsune/references/model-routing.md).
+**Mod** (`hooks/register.tsx`, TypeScript, runs inside Claude Code): `/kitsune` opens a pane with each pipeline run of the session (feature, stage, minutes, tokens, fix rounds, blockers, PR), the queue and the last denials. `/kitsune-queue <feature>` lines features up and the mod starts the next pipeline when the session is idle. Every denial during a run is appended to `docs/specs/<feature>/run.log`. The status line shows the active run. It decides no permission, and the gates and skills keep working if it fails to load. Tests: `claude plugin test claude/plugins/kitsune`.
 **References** (`references/`): vendored, pinned material the skills cite (see credits).
 
 ## How a change flows
 
-Fix or chore: just do it. Commit (review gate), stop (verify gate), `/pr`.
-Feature-sized: `/feature` (reads the repo, asks the decisions in one round, writes intent, spec, plan and rulings on "go"), build, verifier agent, `/code-review`, `/pr`. By hand, the long form still works: `/intent`, `/spec` (one grill round, then approve), plan mode (drafts into `docs/plans/`, the accepted plan copied to `specs/<feature>/plan.md`).
-Beside the chain: `/grill` before a plan or stack choice costs anything, `diagnosing-bugs` when something is broken and the cause is not obvious, `/adr` for decisions a future reader would question. Full rule: [`claude/rules/docs.md`](claude/rules/docs.md).
+Fix or chore: just do it. Commit (review gate), stop (verify gate), say "open a PR".
+Feature-sized: `/kitsune:feature` (reads the repo, asks the decisions in one round, writes intent, spec, plan and rulings on "go"), build, verifier agent, `/code-review`, the `pr` skill.
+Beside the chain, called by the model and the agents: `grill` before a plan or stack choice costs anything, `diagnosing-bugs` when something is broken and the cause is not obvious, `adr` for decisions a future reader would question. Full rule: [`claude/rules/docs.md`](claude/rules/docs.md).
 
-Unattended: `/feature` shapes and, on "go", runs the pipeline in the same turn: build, review, verify and ship without a question to Max, then Max reads the PR, runs it, and merges or sends it back. `/pipeline <feature>` runs it for a feature that already has its spec, `/queue <feature>` lines several up. Spec: [docs/specs/agent-os/spec.md](docs/specs/agent-os/spec.md).
+Unattended: `/kitsune:feature` shapes and, on "go", runs the pipeline in the same turn: build, review, verify and ship without a question to Max, then Max reads the PR, runs it, and merges or sends it back. `/kitsune:pipeline <feature>` runs it for a feature that already has its spec, `/kitsune-queue <feature>` lines several up. Spec: [docs/specs/agent-os/spec.md](docs/specs/agent-os/spec.md).
 
 ## Per-project template
 
-[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `ranger-claude@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md`, `architecture.md`, `review.md`, `decisions/0001`, `specs/_template/`). The template carries no `.gitignore`: copy the one from dotfiles first.
+[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `kitsune@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md`, `architecture.md`, `review.md`, `decisions/0001`, `specs/_template/`). The template carries no `.gitignore`: copy the one from dotfiles first.
 
 ```bash
 cp -R ~/Code/kitsune/claude/repo-template/. .     # inside the new repo
@@ -125,8 +124,8 @@ Reviewed and not installed: see ADRs [0003](docs/decisions/0003-own-the-tooling-
 1. Make the change in the live location or here.
 2. Copy it the other way so both match.
 3. Run `bash test.sh`, commit, push.
-4. Plugin changes: bump `version` in the plugin manifest and run `claude plugin update ranger-claude@ranger`. Other machines run the same after `git pull`.
-5. Skill changes: check them against [`references/writing-for-baseline-delta.md`](claude/plugins/ranger-claude/references/writing-for-baseline-delta.md) first. The description decides whether a skill ever loads.
+4. Plugin changes: bump `version` in the plugin manifest and run `claude plugin update kitsune@ranger`. Other machines run the same after `git pull`.
+5. Skill changes: check them against [`references/writing-for-baseline-delta.md`](claude/plugins/kitsune/references/writing-for-baseline-delta.md) first. The description decides whether a skill ever loads.
 
 Not tracked here, on purpose: `~/.claude/projects/`, `~/.claude/plugins/` (restored via `enabledPlugins`), `.git/ranger/` in every repo (gate markers), caches and session state.
 

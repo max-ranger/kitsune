@@ -97,7 +97,7 @@ test('a denied tool call during a run lands in the pane and the run log', async 
   await ui.unmount()
 })
 
-test('/queue starts the pipeline when nothing runs', async ($, on) => {
+test('/kitsune-queue starts the pipeline when nothing runs', async ($, on) => {
   const submitted: string[] = []
   const clock = mock.clock(on)
   on('ui.status', () => ({ value: undefined }))
@@ -113,12 +113,12 @@ test('/queue starts the pipeline when nothing runs', async ($, on) => {
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
 
   const first = await $.command.run({
-    command: 'queue',
+    command: 'kitsune-queue',
     args: 'alpha',
     origin: { kind: 'composer' },
     presentation: { isFullscreen: false, columns: 80 },
   })
   expect(first.text).toContain('Starting the pipeline for alpha')
   await clock.advance(10)
-  expect(submitted).toEqual(['Run the ranger-claude pipeline skill for the feature alpha.'])
+  expect(submitted).toEqual(['Run the kitsune pipeline skill for the feature alpha.'])
 })

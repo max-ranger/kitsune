@@ -16,7 +16,7 @@ Intent: ./intent.md
 - R9 **Model and effort per stage, by alias.** Shape: `fable`, xhigh. Build: `opus`, medium. Bounded fix (one signal names one cause and the files it names): `sonnet`. Review: `opus`, high. Verify, smoke and ship: `sonnet`. Classification inside the mod: `haiku`. The table lives in one file.
 - R10 **Rulings.** Every decision made without Max is appended to `docs/specs/<feature>/rulings.md` in the target repo as decision, why, and cost if wrong, and summarised in the PR body.
 - R11 **Fewer prompts in interactive sessions too.** The global allowlist covers the read-only and repo-local calls the transcripts show. Measured as permission prompts per feature on the same reference feature before and after.
-- R12 **The mod.** A run log of every denial and hook decision of a pipeline run, a pane that lists each pipeline with its stage, model, elapsed time, usage and blockers, a status line entry while a run is on, and a queue so one session works through several features. It decides no permission: the classifier and the gates do that. Its tests run with `claude plugin test`. With the mod disabled, R1 to R11 still hold. (The policy at `tool.check` was dropped after spike D, see `rulings.md`.)
+- R12 **The mod.** A run log of every denial and hook decision of a pipeline run, a pane that lists each pipeline with its stage, model, elapsed time, usage and blockers, a status line entry while a run is on, and a queue so one session works through several features. It decides no permission: the classifier and the gates do that. Its tests run with `claude plugin test`. If the mod's module fails to load, R1 to R11 still hold. It ships in the `kitsune` plugin since ADR 0025, so it has no switch of its own. (The policy at `tool.check` was dropped after spike D, see `rulings.md`.)
 - R13 **Survives model changes.** Agent files use aliases only. When a new generation lands, the pipeline reruns on the reference feature and the R9 table is re-checked.
 - R14 **Subscription only.** Nothing runs on cron, on a server or against the API. Every model call is a Claude Code session, subagent, workflow or mod call on the Max plan.
 
@@ -48,7 +48,7 @@ Where state lives: the feature's four files in the target repo, gate markers in 
 | Signal and bound on every loop | R5. |
 | Blockers never interrupt | R6. |
 | Irreversible actions stay with Max | R3 denies push to `main`, force, delete, deploy. Merge is Max's in R8. |
-| Survives Claude Code updates | Layer 3 is optional (R12). The mod's tests are the canary. |
+| Survives Claude Code updates | A broken mod leaves layers 1 and 2 working (R12). The mod's tests are the canary. |
 | Taste lives in the rules | Agents read the global rules and the repo's `AGENTS.md`. Rulings (R10) show where a rule is missing. |
 | Models by alias | R9, R13. |
 
@@ -65,7 +65,7 @@ Where state lives: the feature's four files in the target repo, gate markers in 
 - **Subagent markers.** Settled: a subagent's `/code-review` writes the review marker for the repo and session (spike B, 2026-10-29).
 - **Denials that the agent cannot route around** turn into hangs. R5's bound and R6's batching are the mitigation. The first runs are watched.
 - **Usage limits.** Three parallel sessions plus subagents draw on one Max pool. Measured in step 1 on the reference feature. Model tiering (R9) is the lever.
-- **Mods are early access.** The API can change between releases. Layer 3 stays small, tested, and optional.
+- **Mods are early access.** The API can change between releases. Layer 3 stays small and tested, and nothing in layers 1 and 2 reads from it.
 - **Benchmarks are Anthropic's own.** The R9 table is a starting point, re-checked per R13.
 - **Boot-and-smoke needs per-repo run instructions.** Where `AGENTS.md` has none, the verifier records a blocker instead of guessing.
 - **A mod can approve past `ask` rules and `PreToolUse` hooks** when no managed settings are in place. The policy therefore logs every answer, and the review policy blocks a mod hook that approves past a deny.
@@ -88,5 +88,5 @@ Proven on the reference feature in Argos, by the verifier agent with real output
 - R9, R13: the agent files carry aliases only. The transcript names the model per stage.
 - R10: `rulings.md` exists in the target repo and matches the PR body.
 - R11: permission prompts per feature, counted on the same reference feature before and after step 1, go down. The before count is taken first.
-- R12: `claude plugin test` is green. With the mod disabled the same reference run completes through the skill.
+- R12: `claude plugin test` is green. With a module that throws at load, the shell gates still fire and the skills still run.
 - R14: no `ANTHROPIC_API_KEY` in the environment, no cron entry, no server. Checked by command.

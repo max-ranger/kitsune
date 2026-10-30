@@ -1,12 +1,23 @@
 {
   "name": "kitsune",
-  "version": "0.1.0",
-  "description": "The Kitsune pane, run log, queue and status line for the ranger-claude pipeline. Shows and logs; decides nothing.",
+  "displayName": "Kitsune",
+  "version": "3.0.0",
+  "description": "Max Ranger's agent OS for Claude Code. Hooks: security gate, secure commits, commit hygiene, pre-commit checks, format on save, review gate, verify gate, design pre-trigger, config and suppression protection, project context. Skills: feature and pipeline on the menu, intent, spec, grill, adr, pr, diagnosing-bugs and emil-design-eng for the model and the agents. Agents: builder, reviewer, verifier, shipper. Mod: pane, run log, queue and status line for the pipeline.",
   "types": "./types/index.d.ts",
-  "license": "MIT",
   "author": {
     "name": "Maximilian Ranger",
     "url": "https://github.com/max-ranger"
   },
-  "repository": "https://github.com/max-ranger/kitsune"
+  "repository": "https://github.com/max-ranger/kitsune",
+  "license": "MIT",
+  "keywords": [
+    "hooks",
+    "sdlc",
+    "review-gate",
+    "verify-gate",
+    "solo-dev",
+    "mod",
+    "pipeline",
+    "agent-os"
+  ]
 }

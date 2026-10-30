@@ -9,7 +9,7 @@
     "context7@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true,
     "impeccable@impeccable": true,
-    "ranger-claude@ranger": true,
+    "kitsune@ranger": true,
     "dart-flutter@dart-flutter": true,
     "vue-best-practices@vue-skills": true,
     "vue-pinia-best-practices@vue-skills": true,
