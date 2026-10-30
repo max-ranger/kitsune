@@ -16,3 +16,7 @@ Thumbs.db
 .idea/
 *.swp
 docs/plans/
+
+# Claude Code: personal state stays out, the shared project settings go in (ADR 0017)
+.claude/*
+!.claude/settings.json
