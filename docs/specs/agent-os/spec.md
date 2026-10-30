@@ -7,7 +7,7 @@ Intent: ./intent.md
 
 - R1 **One approval before code.** A shaping skill takes a vague request, reads the repo, asks every decision-changing question in one round with a recommended answer each, and on "go" writes `intent.md`, `spec.md` and `plan.md` in one pass. Every choice it made alone is listed as a ruling. Nothing else asks Max before the pull request.
 - R2 **Unattended pipeline.** From "go", an orchestrator runs build, review, fix, verify and ship as subagents. No permission prompt reaches Max during a run.
-- R3 **Deterministic policy for unattended agents.** Subagents run with `permissionMode: dontAsk` behind a policy that allows reads, writes inside the target repo, test, lint, build and type-check commands, and git except push, force, branch deletion and anything that touches `main`. It denies destructive commands, secrets, production targets and network writes. Every denial carries a reason the agent can act on.
+- R3 **Unattended agents behind the gates.** Subagents run with `permissionMode: auto` (the classifier) behind the deterministic gates and an allowlist that pre-approves reads, writes inside the target repo, test, lint, build, type-check and run commands, `git add`, `commit`, `fetch` and a push of the feature branch. The gates deny destructive commands, secrets, a push to `main` and a force push. Every denial carries a reason the agent can act on. (`dontAsk` was the first choice and denies Edit and Write outright, see `rulings.md`.)
 - R4 **Asks become decisions.** In an unattended run every `ask` a gate would raise is answered deterministically: commit hygiene denies, config protection denies unless a marker comment names the reason, the security gate's ask paths deny. Each answer is logged with the gate's reason.
 - R5 **Bounded loops.** Every stage has a signal (test suite, lint, type-check, reviewer verdict, verifier verdict, smoke run) and a bound. Three failed fixes on one signal end the run with a report. A run never hangs and never asks mid-way.
 - R6 **Blockers are batched.** An agent that cannot proceed records the blocker in `rulings.md`, finishes everything that does not depend on it, and the run ends with one question that lists all blockers.
@@ -24,7 +24,7 @@ Intent: ./intent.md
 
 Three layers, each working without the one above it (see `docs/architecture.md`):
 
-1. **Gates**: the existing classic hooks, unchanged. In unattended mode `permissionMode: dontAsk` turns every `ask` into a deny that carries the hook's reason (R4, measured 2026-10-29, see `rulings.md`). Interactive sessions keep today's behaviour.
+1. **Gates**: the existing classic hooks, unchanged. In unattended mode (`permissionMode: auto` in a subagent) every `ask` ends as a deny that carries the hook's reason (R4, measured 2026-10-29 under both `dontAsk` and `auto`, see `rulings.md`). Interactive sessions keep today's behaviour.
 2. **Skills and agents**: one shaping skill replaces `/intent`, `/spec` and plan mode as the entry point (the three skills stay for use by hand). An orchestrator skill runs the pipeline. Agent files `builder`, `reviewer`, `verifier`, `shipper` carry model, effort, tools and permission mode in their frontmatter. The verifier gains a boot-and-smoke step that uses the project's run instructions from `AGENTS.md`.
 3. **The mod**: command, policy, pane, queue. Reads and writes the same files as layer 2, adds nothing layer 2 depends on.
 
@@ -37,7 +37,7 @@ Pipeline per feature:
 5. Ship: `/pr` with the record of R8.
 6. Max: run it, merge or send back.
 
-Where state lives: the feature's four files in the target repo, gate markers in `.git/ranger/`, mod state in the mod's store. The reference feature for measurements is Argos `sign-names`: its spec is approved and nothing is built, so it runs from plan to PR.
+Where state lives: the feature's four files in the target repo, gate markers in `.git/ranger/`, mod state in the mod's store. The reference feature for measurements is Argos `client-update-nudges`: its spec is approved, a plan exists, and `git log --all` shows nothing built, so the run goes from the plan to the PR.
 
 ## Constraint mapping
 

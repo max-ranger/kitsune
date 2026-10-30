@@ -32,17 +32,26 @@ Step 1, no new agents, no mod:
    - Consumes: the three templates under `claude/repo-template/docs/specs/_template/`, the grill round format, the interview method's builder check.
    - Produces: the entry point the step 2 orchestrator starts from.
 7. Rules and `CLAUDE.md` updated, README updated, version bumped, `claude plugin update ranger-claude@ranger`, live copies refreshed.
-8. Measure: Argos `sign-names` built with the current interactive chain from plan mode to PR, counting prompts and asks.
+8. Measure: Argos `client-update-nudges` built with the current interactive chain from its existing plan to the PR, counting human turns and question calls. Before any such run, `git log --all --grep=<slug>` and the plan's "As built" section are checked, because `sign-names` turned out to be built and merged.
    - Produces: the after number for R11. Target: under half the baseline.
 9. `/pr` for step 1.
 
-Step 2, the unattended loop, detailed once step 1 is merged:
+Step 2, the unattended loop (step 1 is merged):
 
-- Agents `builder`, `reviewer`, `shipper` in `agents/`, aliases only, `permissionMode: dontAsk`, effort per R9. The verifier gains the boot-and-smoke step, reading the run instructions from the target repo's `AGENTS.md`.
-- An orchestrator skill that runs build, review, fix, verify and ship with the bounds of R5 and the blocker batching of R6, appending to `rulings.md`.
-- `references/model-routing.md` holds the R9 table.
-- Gate tests for any ask path spike A sends to the scripts.
-- Proven on a second Argos feature with no spec yet, which also proves R1.
+1. Spike C: can a subagent with `permissionMode: dontAsk` edit and write files inside the repo without a prompt, and does an `Edit(**)` or `Write(**)` allow rule change that? A throwaway repo and `claude -p`.
+   - Produces: the permission rules the repo template and the agent files need, in `rulings.md`.
+2. `references/model-routing.md`: the R9 table and how the orchestrator applies it (the Agent tool's `model` parameter overrides an agent file's).
+3. Agent files in `agents/`, aliases only, `permissionMode: auto` (spike C ruled out `dontAsk`, spike D confirmed `auto`):
+   - `builder.md` (`opus`, medium): implements `plan.md` step by step with the inner test loop, never commits, reports steps done, test output and what is left.
+   - `reviewer.md` (`opus`, high): runs `/code-review high` and `/security-review` on the diff, returns blocking findings as a list with file and line, edits nothing.
+   - `shipper.md` (`sonnet`): one semantic commit for the feature (the review gate accepts a commit only against the reviewed HEAD, so a second commit would be refused), pushes the branch, opens the PR through `/pr` with the rulings, the evidence and the not-verified list in the body.
+   - `verifier.md` gains the boot-and-smoke step: with run instructions in `AGENTS.md` it starts the app, walks the spec's acceptance path (browser pane for web, simulator for Flutter, the CLI for tools), and writes the evidence to `docs/specs/<feature>/evidence/` (screenshots as PNG, output as text). Without run instructions it records a blocker.
+4. The `pipeline` skill (`/pipeline <feature>`), run by the main session: checks the spec and plan are approved and the suite is green, creates `feat/<feature>` from the base branch, then spawns build, review, fix, verify and ship in order. Bounds: three fix rounds in all, each fix on `sonnet` when one finding names one cause and its files, else `opus`. A blocker is appended to `rulings.md` under "Blockers", the run continues with what does not depend on it, and the final report lists the PR, the rulings, the blockers as one question, and what was not verified.
+   - Consumes: the four files `/feature` writes, the agents above.
+   - Produces: a published PR, or a report that names the bound that stopped the run.
+5. Allowlist: `git push -u origin *` and `gh pr create *` for the shipper. The security gate still denies a push to `main` and a force push.
+6. README, plugin 2.3.0, `claude plugin validate`, `bash test.sh`.
+7. Proven on Argos `client-update-nudges` with `/pipeline client-update-nudges` in an Argos session: the PR opens with no question to Max during the run. Human turns and question calls are counted from that transcript against the baseline (R11), and the verifier's verdict on it is compared once against a Fable run (the step 1 risk).
 
 Step 3, the mod, detailed once step 2 holds:
 
