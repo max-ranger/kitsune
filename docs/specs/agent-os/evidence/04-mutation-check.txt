@@ -1,0 +1,147 @@
+# Mutation check on the mod tests (hooks/kitsune.test.tsx, 66 tests), run on copies of the plugin in the scratchpad.
+# Each mutation changes one expression in a copy of hooks/register.tsx, then `claude plugin test <copy>` runs. KILLED = at least one test failed. SURVIVED = all 66 passed.
+# The checkout itself was never touched (plugin folder hashes identical before and after, see 02-typecheck.txt).
+
+## Run 1: 97 mutations (cleanup deletes, ownership and claims, send-back starts, panel)
+# id | area | what the mutation does | result | first failing tests
+H1 | delete | dirty tree no longer blocks the cleanup | KILLED | 2 failing: a dirty tree skips all of it with one toast and retries at the next poll; a failed git status is not a clean tree
+H1b | delete | a failed git status counts as clean (cleanup) | KILLED | 1 failing: a failed git status is not a clean tree
+H2 | delete | cleanup ignores a running turn | KILLED | 1 failing: a running turn skips the cleanup with a toast
+H3 | delete | cleanup ignores an active run | KILLED | 1 failing: a file that still names an active run holds the cleanup although the session is idle
+H4 | delete | local commits the PR lacks no longer keep the branch | KILLED | 1 failing: local commits the PR did not carry keep the branch
+H5 | delete | exit 128 of merge-base treated as local commits, not a retry | KILLED | 1 failing: a PR head git does not know is a failure that retries, not local commits
+H6 | delete | failed fetch of the PR head no longer stops the cleanup | SURVIVED | 66 pass
+H6b | delete | failed plain fetch no longer stops the cleanup | SURVIVED | 66 pass
+H7 | delete | branch -D runs although the branch is gone | KILLED | 1 failing: a branch Max deleted by hand is not fetched, checked or deleted, and the retro still starts
+H7b | delete | the ancestor check runs even without the branch | KILLED | 1 failing: a branch Max deleted by hand is not fetched, checked or deleted, and the retro still starts
+H8 | delete | the session's own worktree is removed | KILLED | 1 failing: a merge in the session's own worktree detaches at the base and keeps the worktree
+H9 | delete | the primary checkout can be removed as a worktree | SURVIVED | 66 pass
+H10 | delete | a worktree that moved to another branch is removed | KILLED | 1 failing: a worktree that moved to another branch is not removed, and the run's branch still goes
+H11 | delete | worktree remove with --force | KILLED | 2 failing: a session that left the run's worktree removes it before the branch; a worktree that will not remove keeps the branch and the retro back
+H12 | delete | no move off the branch before deletion | KILLED | 4 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says 
+H13 | delete | worktree and primary swapped | KILLED | 3 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says 
+H14 | delete | merge without --ff-only | KILLED | 2 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says 
+H15 | delete | no worktree prune before the cleanup | KILLED | 8 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a merge in the session's own worktree
+H15b | start | no worktree prune before a send-back | KILLED | 1 failing: a vanished worktree folder does not hold back a send-back
+H16 | delete | watch stays on after the cleanup (cleanup repeats) | KILLED | 1 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro
+H17 | delete | merged mark missing | KILLED | 2 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a merge stays merged in the pane when
+H18 | delete | branch -D becomes branch -d | KILLED | 9 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says 
+H19 | delete | base branch from the poll replaced by main | KILLED | 2 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a merge in the session's own worktree
+H20 | delete | delete uses the PR head of an empty string (no head still deletes) | SURVIVED | 66 pass
+W1 | start | watch ignores which repo the run belongs to | KILLED | 1 failing: a session that moves to another repo leaves the old repo's watch alone, and picks it up again on return
+W1b | start | watch ignores the on/off switch | KILLED | 3 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a PR closed without a merge turns the
+W2 | start | claim without the file naming a running stage | KILLED | 2 failing: a kitsune agent spawned while the file only names a finished run does not claim that run; a kitsune agent spawned beside a run file more th
+W3 | start | the by-hand retro claims a run | KILLED | 1 failing: the by-hand retro claims no run
+W4 | start | any Agent type claims a run | KILLED | 1 failing: an Agent call of another type does not make the run this session's
+W5 | start | a subagent's Agent call claims a run | KILLED | 1 failing: an Agent call from a subagent claims no run
+W6 | start | ownership ignores the repo | KILLED | 1 failing: a same-slug file in another repo does not move the watch there
+W7 | start | every run seen in the file is owned | KILLED | 7 failing: a session that never spawned the run's agents acts on nothing, though it sees the file; an Agent call of another type does not make the run
+W8 | start | an equal PR number resets the watch at every sync | KILLED | 9 failing: one new owner comment submits the send-back once, and the same comment never again; a merge in the primary checkout moves to the base, dele
+W8b | start | a lower PR number replaces the watch | KILLED | 1 failing: a stale file with a lower PR number leaves the watch on the newer PR
+W9 | start | claim stores nothing (owned never set) | KILLED | 43 failing: one new owner comment submits the send-back once, and the same comment never again; a dirty tree submits nothing, and the comment still st
+S1 | start | any author counts | KILLED | 1 failing: a comment with another author starts nothing
+S2 | start | the pipeline's own marker counts | KILLED | 1 failing: a comment with the marker starts nothing
+S3 | start | an empty body counts | KILLED | 1 failing: an empty approval starts nothing
+S4 | start | the same comment counts again (>= instead of >) | KILLED | 6 failing: one new owner comment submits the send-back once, and the same comment never again; a comment the last brief already read starts no run, a 
+S5 | start | cap off by one | KILLED | 2 failing: after three send-backs a comment gets a toast and no run, and the merge is still seen; a new PR for the same feature starts a new watch wit
+S6 | start | cap of four | KILLED | 2 failing: after three send-backs a comment gets a toast and no run, and the merge is still seen; a new PR for the same feature starts a new watch wit
+S7 | start | send-back ignores a running turn | KILLED | 2 failing: a comment waits for a running turn, and starts the send-back after it; a subagent ending its turn does not make the session idle
+S8 | start | send-back ignores an active run | KILLED | 1 failing: a comment waits while a run is active
+S9 | start | send-back ignores a dirty tree | KILLED | 2 failing: a dirty tree submits nothing, and the comment still starts the run afterwards; a failed git status is not a free tree for a send-back
+S9b | start | a failed git status is a clean tree (send-back) | KILLED | 1 failing: a failed git status is not a free tree for a send-back
+S10 | start | send-back ignores which branch the session is on | KILLED | 1 failing: a comment waits when the session is on an unrelated branch, and starts once it is on the base
+S10b | start | the PR base is not accepted | KILLED | 2 failing: a comment waits when the session is on an unrelated branch, and starts once it is on the base; two watched runs with a comment each start o
+S10c | start | the feature branch is not accepted | KILLED | 17 failing: one new owner comment submits the send-back once, and the same comment never again; a dirty tree submits nothing, and the comment still st
+S11 | start | a branch held by another worktree does not block | KILLED | 1 failing: a branch checked out in another worktree makes the comment wait, the session's own does not
+S11b | start | the session's own worktree blocks | KILLED | 1 failing: a branch checked out in another worktree makes the comment wait, the session's own does not
+S12 | start | a failed worktree list is a free tree | KILLED | 1 failing: a failed git worktree list is not a free tree for a send-back
+S13 | start | briefThrough ignored | KILLED | 1 failing: a comment the last brief already read starts no run, a later one does
+S13b | start | another feature's briefThrough applies | KILLED | 1 failing: another feature's briefThrough does not swallow this feature's comment
+S14 | start | a refused prompt does not undo the saved state | KILLED | 3 failing: a refused send-back is not lost and does not count against the cap; a refused retro stays owed, and the next poll sends it without cleaning
+S14b | start | a refused prompt leaves the session non-idle | KILLED | 2 failing: a refused send-back is not lost and does not count against the cap; a refused retro stays owed, and the next poll sends it without cleaning
+S15 | start | a { drop } answer counts as accepted | KILLED | 4 failing: a refused queue start puts the feature back; a refused send-back is not lost and does not count against the cap; a refused retro stays owed
+S16 | start | no lock against overlapping polls | KILLED | 1 failing: a poll that comes while the last one waits on gh does not start a second
+S20 | start | send-back count not saved before submit | KILLED | 2 failing: after three send-backs a comment gets a toast and no run, and the merge is still seen; a new PR for the same feature starts a new watch wit
+S20b | start | lastSeenAt not saved before submit | KILLED | 4 failing: one new owner comment submits the send-back once, and the same comment never again; two new comments in newest-first order start one send-b
+S21 | start | a closed PR keeps the watch on | KILLED | 1 failing: a PR closed without a merge turns the watch off with a toast
+S22 | start | a refused send-back still counts | KILLED | 1 failing: a refused send-back is not lost and does not count against the cap
+S22b | start | a refused send-back still moves lastSeenAt | KILLED | 1 failing: a refused send-back is not lost and does not count against the cap
+S23 | start | a refused retro is not owed | KILLED | 1 failing: a refused retro stays owed, and the next poll sends it without cleaning up twice
+S23b | start | a refused retro is dropped | KILLED | 2 failing: a refused retro stays owed, and the next poll sends it without cleaning up twice; a retro that was refused waits for the running turn to en
+S24 | start | a pending retro ignores a running turn | KILLED | 1 failing: a retro that was refused waits for the running turn to end
+S25 | start | retro watch stays on after submit | KILLED | 1 failing: a refused retro stays owed, and the next poll sends it without cleaning up twice
+S26 | start | a refused queue start loses the feature | KILLED | 1 failing: a refused queue start puts the feature back
+S27 | start | subagent turn end makes the session idle | KILLED | 1 failing: a subagent ending its turn does not make the session idle
+S28 | start | subagent turn start does not matter, session start idle=true removed | KILLED | 4 failing: a comment waits for a running turn, and starts the send-back after it; a subagent ending its turn does not make the session idle; a running
+S29 | start | inline comments not read | KILLED | 2 failing: an inline comment starts a send-back too; two new comments in newest-first order start one send-back, not two
+S30 | start | review bodies not read | KILLED | 1 failing: a review body starts a send-back too
+S31 | start | conversation comments not read | KILLED | 17 failing: one new owner comment submits the send-back once, and the same comment never again; a dirty tree submits nothing, and the comment still st
+S32 | start | sentence text of the send-back changed | KILLED | 19 failing: one new owner comment submits the send-back once, and the same comment never again; a dirty tree submits nothing, and the comment still st
+S33 | start | retro sentence changed | KILLED | 14 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says
+S34 | start | at the cap lastSeenAt is not moved (toast every poll) | KILLED | 1 failing: after three send-backs a comment gets a toast and no run, and the merge is still seen
+S35 | start | a first poll counts comments from before the run | KILLED | 1 failing: a comment with an old date starts nothing
+S36 | start | merged check after open handling (MERGED ignored) | KILLED | 22 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says
+P1 | panel | pane opens at every sync | KILLED | 2 failing: the pane draws the mascot row, the stages and the agent line on both surfaces; the pane opens once per run, so a pane Max closed stays clos
+P2 | panel | running and done symbols swapped | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P3 | panel | todo stage drawn as done | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P4 | panel | fix bound shown as /2 | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P5 | panel | agent line without last tool | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P6 | panel | status line without elapsed | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P7 | panel | orchestrator tools update the agent's lastTool | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P8 | panel | turn.complete of the agent keeps the line | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P9 | panel | model never read from the agent file | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P10 | panel | no mascot row | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P11 | panel | any agent shown without a run | SURVIVED | 66 pass
+P12 | panel | async launch not recognised | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P13 | panel | status line without stage | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P14 | panel | stage time of done stages uses now | KILLED | 1 failing: the pane draws the mascot row, the stages and the agent line on both surfaces
+P15 | panel | agent ends only on error, not on return without id | SURVIVED | 66 pass
+P16 | panel | run log path under docs | KILLED | 1 failing: a denied tool call during a run lands in the pane and the run log
+P17 | panel | stale 6h limit removed | KILLED | 1 failing: a kitsune agent spawned beside a run file more than 6 hours old does not claim that run
+P18 | panel | other active runs not stopped when a new feature starts | KILLED | 1 failing: an interrupted run does not keep the queue and the watch from the next feature
+P19 | panel | merged mark lost when file stage is not active | KILLED | 1 failing: a merge stays merged in the pane when the file says the last send-back stopped
+C1 | start | repo facts do not follow the session directory | KILLED | 5 failing: a session that moves to another repo leaves the old repo's watch alone, and picks it up again on return; a worktree move in the same repo r
+KILLED 91 SURVIVED 6 PATTERN-MISS 0 ERROR 0
+
+## Run 2: 19 more mutations (queue starts, submit bookkeeping, state resets)
+Q1 | start | queue starts a second pipeline while one is active | SURVIVED | 66 pass
+Q2 | start | queue starts the next feature although a run is active | SURVIVED | 66 pass
+Q3 | start | queue starts at a subagent turn end | SURVIVED | 66 pass
+Q4 | start | startNext may submit the same feature twice | SURVIVED | 66 pass
+Q5 | start | a feature can be queued twice | SURVIVED | 66 pass
+Q6 | start | queue sentence changed | KILLED | 1 failing: /kitsune:queue starts the pipeline when nothing runs
+Q7 | start | queue never removes the started feature | SURVIVED | 66 pass
+S37 | start | session not marked busy while a submit is in flight | SURVIVED | 66 pass
+S38 | start | one poll can drop a pending sentence for a later run | KILLED | 1 failing: two watched runs with a comment each start one send-back per poll, the second after the first
+S39 | start | tool.call catch: a throw from next no longer ends the agent line | SURVIVED | 66 pass
+S40 | start | send-back requires a PR number (watch on a run without prNumber) | SURVIVED | 66 pass
+S41 | start | merged PR cleanup uses the poll head not the stored one (head empty) | KILLED | 18 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a base that cannot fast-forward says
+S42 | delete | cleanup base branch fallback | SURVIVED | 66 pass
+S43 | delete | git switch to origin base in primary instead of local | KILLED | 1 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro
+S44 | start | unrelated: sendBacks reset on each sync | KILLED | 2 failing: after three send-backs a comment gets a toast and no run, and the merge is still seen; a new PR for the same feature starts a new watch wit
+S45 | start | lastSeenAt reset on each sync | KILLED | 4 failing: one new owner comment submits the send-back once, and the same comment never again; after three send-backs a comment gets a toast and no ru
+S46 | delete | merged mark reset on each sync | KILLED | 2 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a merge stays merged in the pane when
+S47 | start | retroPending reset on each sync | KILLED | 1 failing: a refused retro stays owed, and the next poll sends it without cleaning up twice
+S48 | start | watch reset on each sync | KILLED | 11 failing: a comment waits for a running turn, and starts the send-back after it; a merge in the primary checkout moves to the base, deletes the bran
+KILLED 9 SURVIVED 10 PATTERN-MISS 0 ERROR 0
+
+## Run 3: 16 more mutations (arguments of the gh and git calls the mock answers)
+G1 | gh | gh pr view does not ask for headRefOid | SURVIVED | 66 pass
+G2 | gh | gh pr view does not ask for reviews | SURVIVED | 66 pass
+G3 | gh | gh pr view does not ask for comments | SURVIVED | 66 pass
+G4 | gh | gh pr view does not ask for baseRefName | SURVIVED | 66 pass
+G5 | gh | gh pr view does not ask for state | SURVIVED | 66 pass
+G6 | gh | gh pr view asks for the wrong PR (run number replaced by 1) | KILLED | 4 failing: a PR number that arrives after the claim starts the watch; a stale file with a lower PR number leaves the watch on the newer PR; a new PR f
+G7 | gh | gh repo view without owner | SURVIVED | 66 pass
+G8 | gh | inline comments of the wrong PR number | KILLED | 2 failing: an inline comment starts a send-back too; two new comments in newest-first order start one send-back, not two
+G9 | gh | inline comments oldest first | KILLED | 2 failing: an inline comment starts a send-back too; two new comments in newest-first order start one send-back, not two
+G10 | git | git fetch of the PR head uses the wrong ref | KILLED | 6 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a merge in the session's own worktree
+G11 | git | is-ancestor arguments swapped | KILLED | 6 failing: a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro; a merge in the session's own worktree
+G12 | git | worktree remove of the wrong path | KILLED | 2 failing: a session that left the run's worktree removes it before the branch; a worktree that will not remove keeps the branch and the retro back
+G13 | git | branch is read in the wrong worktree | KILLED | 2 failing: a session that left the run's worktree removes it before the branch; a worktree that will not remove keeps the branch and the retro back
+G14 | git | holder match on the wrong branch name | KILLED | 1 failing: a branch checked out in another worktree makes the comment wait, the session's own does not
+G15 | git | holder path read from the wrong line | KILLED | 1 failing: a branch checked out in another worktree makes the comment wait, the session's own does not
+G16 | git | state file read from the git dir of the primary checkout | KILLED | 6 failing: a session that moves to another repo leaves the old repo's watch alone, and picks it up again on return; a worktree move in the same repo r
+KILLED 10 SURVIVED 6 PATTERN-MISS 0 ERROR 0
+
+## Total: 132 mutations, 110 killed, 22 survived. Survivors are graded in the verify report.

@@ -8,6 +8,12 @@ permissionMode: auto
 
 You ship a reviewed, verified feature branch. Nothing else.
 
+After every push, in both modes, record what you pushed: `d="$(git rev-parse --path-format=absolute --git-common-dir)/ranger/shipped"; mkdir -p "$d"; git rev-parse HEAD > "$d/<feature>"`. The retro reads it after the merge to tell your commits from Max's, and the folder outlives the worktree.
+
+Refuse to ship with an unstaged change under `docs/`, in both modes. Stage what belongs to the feature. If a file there does not belong to it, stop and report the file, and commit nothing.
+
+Send-back mode, when your brief says so: the PR exists, so steps 1 and 4 below change. Make one more commit, `fix(<scope>): <the comments' gist>`. Push it with the same `git push -u origin <branch>`. Then reply with `gh pr comment <n> --body-file <file>`, not a new PR: what changed, what was not done and why, and the last line `<!-- kitsune -->`. Without that line your reply starts the next run.
+
 1. Read `docs/specs/<feature>/plan.md` and `git status`. Make one commit for the whole feature: `feat(<scope>): <the spec's title>`, with a body that lists the plan's steps as built. One commit, because the review gate accepts a commit only against the HEAD the review ran on, and a second commit would be refused. Never add `Co-Authored-By` or any attribution line.
 2. A commit that is denied carries a reason. Read it. A review-gate deny means the review did not run for this HEAD: stop and report it, never retry blindly. A hygiene deny names the file to unstage.
 3. Push the branch with `git push -u origin <branch>`. Never push to `main` or `develop`, never force.

@@ -17,6 +17,8 @@ With three apps in development (Argos, Cerberus, Manticore), the dog club and a 
 - Everything runs on this machine, inside the Claude desktop app and CLI, on the Max subscription. No API key, no server, no cron.
 - Each stage runs on the model and effort it needs, so a feature costs fewer usage tokens than today for the same result.
 - The mascot is Kitsune, the orchestrator Max talks to.
+- The loop closes without Max at the keyboard: a comment on the PR starts the fix, a merge cleans up and starts a retro that turns the run's rulings and his corrections into rule changes he merges.
+- The pane shows where the run is and which agent is working, live.
 
 ## Affected users & systems
 

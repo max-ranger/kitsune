@@ -1,0 +1,12 @@
+# Read-only gh calls against the real GitHub API, to compare the fields the mod reads with what gh returns.
+$ gh pr view 5 --json state,comments,reviews,baseRefName,headRefOid | jq -c "{state,baseRefName,headRefOid,comments,reviews}"
+{"state":"MERGED","baseRefName":"main","headRefOid":"41c0f817bd916438f5b93c9435eac2c0d0c56f64","comments":[],"reviews":[]}
+$ gh pr list --head feat/agent-os-step-4 --state merged --limit 1 --json number,headRefOid,baseRefName,mergeCommit   (what the retro skill reads)
+[{"baseRefName":"main","headRefOid":"41c0f817bd916438f5b93c9435eac2c0d0c56f64","mergeCommit":{"oid":"42b1cb369a888aef5199c65e9c43ef9210e94ec7"},"number":5}]
+$ gh repo view --json owner,name | jq -c "{owner:{login:.owner.login},name}"   (the mod reads owner.login and name)
+{"owner":{"login":"max-ranger"},"name":"kitsune"}
+$ gh pr view 42 -R max-ranger/cerberus --json comments | jq -c "[.comments[]|{keys:(keys),login:.author.login,createdAt}]"   (a PR that has a comment; the mod reads author.login, body, createdAt)
+[{"keys":["author","authorAssociation","body","createdAt","id","includesCreatedEdit","isMinimized","minimizedReason","reactionGroups","url","viewerDidAuthor"],"login":"max-ranger","createdAt":"2026-10-28T22:56:12Z"}]
+$ gh api "repos/max-ranger/kitsune/pulls/5/comments?per_page=100&sort=created&direction=desc" | jq -c length   (the inline-comment URL the mod uses; REST fields user.login, body, created_at are standard)
+0
+# Not seen: a real review object (submittedAt) or a real inline comment. No PR of this repo or of cerberus/argos/homepage had one. The mock uses the documented gh and REST shapes.

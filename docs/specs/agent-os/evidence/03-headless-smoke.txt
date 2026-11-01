@@ -1,0 +1,50 @@
+# Headless smoke: claude -p in a throwaway git repo, the plugin loaded with --plugin-dir from a byte-identical copy of claude/plugins/kitsune
+# (a copy, because the engine may write .claude-plugin/types into a folder it loads a mod from, and the checkout must stay as it is).
+$ diff -r claude/plugins/kitsune $SCRATCH/smoke/plugin   -> no output, identical
+
+## Run 1: one-line prompt, no pipeline file
+$ claude -p --plugin-dir $SCRATCH/smoke/plugin --model haiku --output-format stream-json --verbose --debug-file ... "Reply with the single word: ok"
+-- result:
+{"subtype":"success","is_error":false,"result":"ok","num_turns":1}
+-- hook lines in the stream (only the shell SessionStart hook ran, success, exit 0):
+{"hook_name":"SessionStart:startup","outcome":"success","exit_code":0}
+-- mod load line from the debug log:
+[DEBUG] hooks module kitsune@inline loaded (worker, environment 1, tier user); events: session.start,command.run,turn.start,turn.complete,tool.call,ui.render
+[DEBUG] hooks module kitsune@inline session.start settled in 55.3ms (worker hop, next() included)
+[DEBUG] hooks module kitsune@inline turn.start settled in 12.3ms (worker hop, next() included)
+[DEBUG] hooks module kitsune@inline turn.complete settled in 2.2ms (worker hop, next() included)
+-- failed or error lines that name the mod or a hook (grep fail|error|throw, filtered to hook|mod|kitsune): none
+-- status line pushed by the mod with no run: text null (cleared)
+{"plugin":"kitsune","text":null}
+{"plugin":"kitsune","text":null}
+
+## Run 2: pipeline.json names an active run (demo, build, with a stages list)
+-- ui_status lines in the stream:
+"kitsune demo · build"
+"kitsune demo · build"
+-- ui.open in the debug log (headless has no surface, so the pane itself cannot be seen):
+[DEBUG] ui.open kitsune kitsune (unasked, unmeasured columns): placed
+[ERROR] kitsune: ui.open: no-surface: no surface is attached ($.session.surfaces() is empty)
+[DEBUG] ui.open kitsune kitsune (unasked, unmeasured columns): placed
+-- note: the second ui.open line is a 5 second poll tick that fired after session.end during teardown (the debug log says 'no session bound' there), not a second open in a live session. The no-surface ERROR is the engine saying a headless run has no pane to place, which the mod's try/catch around ui.open absorbs.
+-- result:
+{"subtype":"success","is_error":false,"result":"ok"}
+
+## Run 3: the model calls the Agent tool once for kitsune:verifier while the same pipeline.json is active
+-- the tool call the model made:
+{"name":"Agent","input":{"subagent_type":"kitsune:verifier","model":"haiku","description":"smoke"}}
+-- ui_status lines in order (the agent line starts at the Agent call and ends when it returns):
+   1 kitsune demo · build
+   3 kitsune demo · build · verifier 0m
+   6 kitsune demo · build
+-- result:
+{"subtype":"success","is_error":false,"result":"The smoke agent finished and returned `ok`. Nothing else was needed.","num_turns":1}
+
+## Run 4 (R12): the same copy with "throw new Error(\"boom at load\")" as the first line of hooks/register.tsx
+-- result:
+{"subtype":"success","is_error":false,"result":"ok"}
+-- the shell SessionStart hook still ran:
+{"hook_name":"SessionStart:startup","outcome":"success","exit_code":0}
+-- engine log:
+[ERROR] hooks module kitsune@inline failed to load: Error: boom at load
+[ERROR] kitsune: hooks module did not load: Error: boom at load

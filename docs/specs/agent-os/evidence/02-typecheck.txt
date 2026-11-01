@@ -1,0 +1,25 @@
+# Type-check of the mod from a scratch tsconfig kept outside the plugin folder (noEmit).
+# Options are the ones in the header of the newest claude-code.d.ts (Claude Code 2.1.309).
+$ cat $SCRATCH/tsc/tsconfig.json
+{
+  "compilerOptions": {
+    "target": "es2023", "lib": ["es2023"], "types": [],
+    "module": "esnext", "moduleResolution": "bundler",
+    "strict": true, "noUncheckedIndexedAccess": true,
+    "noEmit": true, "skipLibCheck": true,
+    "jsx": "react", "jsxFactory": "h", "jsxFragmentFactory": "Fragment"
+  },
+  "include": [
+    "<bundled-skills>/plugin-authoring/types/claude-code.d.ts",
+    "/Users/maxranger/Code/kitsune/claude/plugins/kitsune/hooks",
+    "/Users/maxranger/Code/kitsune/claude/plugins/kitsune/types"
+  ]
+}
+$ ~/Code/argos/src/web/node_modules/.bin/tsc --version
+Version 6.0.3
+$ ~/Code/argos/src/web/node_modules/.bin/tsc -p $SCRATCH/tsc/tsconfig.json --noEmit
+exit=0
+$ find claude -name "*.js" -not -path "*/node_modules/*"   (emitted output must not exist)
+(none found)
+$ shasum of every file under claude/plugins/kitsune, taken before the first check and again after the last one (suite, tsc, smoke on copies, mutation on copies)
+identical: the checks wrote nothing into the plugin folder
