@@ -37,7 +37,7 @@ See `docs/architecture.md`. Hooks are wired in `claude/plugins/kitsune/hooks/hoo
 - Every PreToolUse decision is JSON on stdout with `exit 0`. An `exit 2` discards the JSON and turns an ask into a silent block.
 - `claude plugin list` shows `Read from: ~/Code/kitsune/claude/plugins/kitsune`: the marketplace source is this directory, and the plugin loads from the checkout, not from the cache folder. So the checkout's branch is what every new session on the machine loads, with no version bump and no `claude plugin update`. Keep this checkout on `main` outside builds.
 - Gate markers live in `.git/ranger/` of the repo being worked on, never in this repo. The mod's run logs live in `<git common dir>/ranger/run-logs/`.
-- The mod can act without a prompt: it submits send-back and retro sentences and deletes `feat/<feature>` after a merge. A change there gets a test in `hooks/kitsune.test.tsx` for what must not happen.
+- The mod can act without a prompt: it submits send-back and retro sentences and deletes the PR's branch after a merge. A change there gets a test in `hooks/kitsune.test.tsx` for what must not happen.
 - Live config in `~/.claude` and the copies under `claude/` drift unless copied by hand. Change one, copy to the other, commit here.
 - Vendored third-party text under `references/` and in some skills is pinned. Re-sync deliberately against a re-reviewed commit, never auto-fetch. Credits are in the README.
 - Files written for people outside this chat follow `claude/rules/writing.md`: no semicolons, no em dashes, no arrows.

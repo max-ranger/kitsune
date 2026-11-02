@@ -336,9 +336,8 @@ const failed = ($: EngineInterface, feature: string, what: string, stderr: strin
 }
 
 // Returns true once the cleanup is done, false when it has to wait.
-async function housekeeping($: EngineInterface, run: Run, base: string, head: string, now: number): Promise<boolean> {
+async function housekeeping($: EngineInterface, run: Run, branch: string, base: string, head: string, now: number): Promise<boolean> {
   const { feature, worktree } = run
-  const branch = `feat/${feature}`
   const running = activeRun(await read($, runs), now)
   if (!idle || running) {
     toastOnce($, feature, `Kitsune: ${feature} is merged, cleanup waits for ${running ? `the run of ${running.feature} to end` : 'the session to be idle'}.`)
@@ -404,15 +403,16 @@ async function housekeeping($: EngineInterface, run: Run, base: string, head: st
   await patch($, feature, { merged: true, watch: 'off', stage: 'merged' }, now)
   toasted.delete(feature)
   const kept = own && gitDir !== commonDir ? ' This worktree stays, and archiving the session removes it.' : ''
-  $.ui.toast(`Kitsune: ${feature} is merged and ${branch} is deleted.${kept}${notes}`)
+  const gone = hasBranch ? 'is deleted' : 'was gone already'
+  $.ui.toast(`Kitsune: ${feature} is merged and ${branch} ${gone}.${kept}${notes}`)
   return true
 }
 
 // Why this session cannot take a send-back now: other work in the tree would ride into the
 // PR, and git refuses to switch to a branch another worktree has checked out.
-// The skill switches to feat/<feature> and nothing switches back, so a session on any
-// other branch would be left there: only the feature branch and the PR's base may take it.
-async function sendBackBlocked($: EngineInterface, feature: string, base: string): Promise<string | null> {
+// The skill switches to the PR's branch and nothing switches back, so a session on any
+// other branch would be left there: only the PR's branch and its base may take it.
+async function sendBackBlocked($: EngineInterface, branch: string, base: string): Promise<string | null> {
   // A worktree folder that vanished must not look like it holds the branch.
   await $.process.run(['git', 'worktree', 'prune'])
   const status = await $.process.run(['git', 'status', '--porcelain'])
@@ -420,15 +420,15 @@ async function sendBackBlocked($: EngineInterface, feature: string, base: string
   const head = await $.process.run(['git', 'branch', '--show-current'])
   if (head.exitCode !== 0) return 'git branch failed'
   const on = head.stdout.trim()
-  if (on !== `feat/${feature}` && on !== base) return `this session is on ${on || 'a detached HEAD'}, not feat/${feature} or ${base}`
+  if (on !== branch && on !== base) return `this session is on ${on || 'a detached HEAD'}, not ${branch} or ${base}`
   const list = await $.process.run(['git', 'worktree', 'list', '--porcelain'])
   if (list.exitCode !== 0) return 'git worktree list failed'
   const holder = list.stdout
     .split(/\n\n+/)
     .map(entry => entry.split('\n'))
-    .find(lines => lines.includes(`branch refs/heads/feat/${feature}`))
+    .find(lines => lines.includes(`branch refs/heads/${branch}`))
   const path = holder?.[0]?.replace(/^worktree /, '')
-  return path && path !== repoRoot ? `feat/${feature} is checked out in ${path}` : null
+  return path && path !== repoRoot ? `${branch} is checked out in ${path}` : null
 }
 
 // The cleanup is done and cannot be undone, so a refused retro keeps the watch on with the retro owed.
@@ -453,17 +453,20 @@ async function watchOne($: EngineInterface, run: Run, now: number): Promise<Pend
     return retroPending($, feature, now)
   }
   const n = String(run.prNumber)
-  const view = await $.process.run(['gh', 'pr', 'view', n, '--json', 'state,comments,reviews,baseRefName,headRefOid'])
+  const view = await $.process.run(['gh', 'pr', 'view', n, '--json', 'state,comments,reviews,baseRefName,headRefOid,headRefName'])
   if (view.exitCode !== 0) return null
   const pr = JSON.parse(view.stdout) as {
     state?: string
     baseRefName?: string
     headRefOid?: string
+    headRefName?: string
     comments?: Array<{ author?: { login?: string }; body?: string; createdAt?: string }>
     reviews?: Array<{ author?: { login?: string }; body?: string; submittedAt?: string }>
   }
+  // The pipeline names its branch feat/<feature>, but a run may ship from another, so the PR's head names it.
+  const branch = pr.headRefName || `feat/${feature}`
   if (pr.state === 'MERGED') {
-    return (await housekeeping($, run, pr.baseRefName ?? 'main', pr.headRefOid ?? '', now)) ? retroPending($, feature, now) : null
+    return (await housekeeping($, run, branch, pr.baseRefName ?? 'main', pr.headRefOid ?? '', now)) ? retroPending($, feature, now) : null
   }
   if (pr.state === 'CLOSED') {
     // ranger: shortcut — a closed PR stays polled at the full rate so a reopen is seen. Slow it down if gh ever rate-limits.
@@ -502,7 +505,7 @@ async function watchOne($: EngineInterface, run: Run, now: number): Promise<Pend
   }
   // lastSeenAt stays put until the run can start, so the comment starts it at a later poll.
   const running = activeRun(await read($, runs), now)
-  const blocked = running ? `the run of ${running.feature} is active` : await sendBackBlocked($, feature, pr.baseRefName ?? 'main')
+  const blocked = running ? `the run of ${running.feature} is active` : await sendBackBlocked($, branch, pr.baseRefName ?? 'main')
   if (blocked) {
     toastOnce($, feature, `Kitsune: a comment on ${feature} waits, ${blocked}.`)
     return null
