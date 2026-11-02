@@ -165,7 +165,9 @@ async function sync($: EngineInterface): Promise<void> {
     if ((await read($, opened)) !== id) {
       await update($, opened, () => id)
       try {
-        await $.ui.open({ id: PANE, title: 'Kitsune' })
+        // Unasked, the engine draws a pane only from 144 columns (110 once Max has opened it) and answers isPlaced false.
+        const placed = await $.ui.open({ id: PANE, title: 'Kitsune' })
+        if (!placed.isPlaced) $.ui.toast(`Kitsune: the pane for ${active.feature} waits undrawn (${placed.reason}). /kitsune opens it.`)
       } catch {
         // a refused pane leaves the run as it is
       }
@@ -348,8 +350,8 @@ async function watchOne($: EngineInterface, run: Run, now: number): Promise<Pend
     return (await housekeeping($, run, pr.baseRefName ?? 'main', pr.headRefOid ?? '', now)) ? retroPending($, feature, now) : null
   }
   if (pr.state === 'CLOSED') {
-    await patch($, feature, { watch: 'off' }, now)
-    $.ui.toast(`Kitsune: the PR of ${feature} was closed without a merge, the watch is off.`)
+    // ranger: shortcut — a closed PR stays polled at the full rate so a reopen is seen. Slow it down if gh ever rate-limits.
+    toastOnce($, feature, `Kitsune: the PR of ${feature} is closed without a merge, the watch stays on in case it reopens.`)
     return null
   }
   if (!idle) return null
@@ -556,15 +558,19 @@ export const register: Register = on => {
   })
 
   on('tool.call', async ($, e, next) => {
-    const call = e as { subagent_type?: string; model?: string; description?: string }
+    const call = e as { subagent_type?: string; model?: string; description?: string; prompt?: string }
     const isAgentCall = e.tool === 'Agent' && e.agentId === undefined
     const startedAt = await $.clock.now()
     if (isAgentCall) {
       const type = call.subagent_type ?? 'general-purpose'
       const model = call.model ?? (await agentFileModel($, type))
       await update($, agentNow, () => ({ type, model, description: call.description ?? '', startedAt, lastTool: '' }))
-      // The by-hand retro runs after the merge: it owns nothing.
-      if (type.startsWith('kitsune:') && type !== 'kitsune:retro') await claim($)
+      if (type === 'kitsune:retro') {
+        // The retro runs after the merge and owns nothing. It ends the watch of the feature its prompt names,
+        // so a by-hand retro is not followed by a second one from the next poll.
+        const named = String(call.prompt ?? '').split(/[^\w-]+/)
+        await update($, runs, list => list.map(run => (named.includes(run.feature) ? { ...run, watch: 'off', merged: true } : run)))
+      } else if (type.startsWith('kitsune:')) await claim($)
       await refreshStatus($, startedAt)
     } else {
       // Only the agent's own calls: the orchestrator's tools run beside it.

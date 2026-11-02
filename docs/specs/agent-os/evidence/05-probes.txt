@@ -1,0 +1,22 @@
+# Probes beyond the repo's tests. $SCRATCH is the session scratchpad. Nothing here touches the checkout.
+
+## 1. Real git on the two inputs the new tests model with a mock
+$ git merge-base --is-ancestor HEAD ''     # what the cleanup would run with an absent headRefOid
+fatal: Not a valid object name
+exit=128
+Reading: real git exits 128 for an empty head, so with real git the branch stays even without the '!head ||' guard. The guard is defence in depth, the new test pins it against a mock that answers exit 0.
+
+$ git worktree remove <the main working tree>
+fatal: '.../gitprobe' is a main working tree
+exit=128
+Reading: real git refuses to remove a primary checkout, so 'worktree !== primary' is defence in depth too. The send-back test now fails when it is dropped.
+
+## 2. An owner comment on a CLOSED PR (not in the repo's tests)
+A scratch copy of the plugin with one added test: world = { file: DONE, pr: { state: 'CLOSED', comments: [OWNER_COMMENT] } }, two polls, expect nothing submitted.
+$ claude plugin test kitsune        # real register.tsx + the probe test
+(pass) probe: an owner comment on a closed PR starts nothing
+ 71 pass / 0 fail
+$ same, with 'return null' removed after the CLOSED toast in watchOne
+(fail) probe: an owner comment on a closed PR starts nothing
+ 70 pass / 1 fail
+Reading: the shipped behaviour is right. The repo's 70 tests do not pin the 'return null' that keeps a comment on a closed PR from starting a send-back (mutant A6e in 04-mutation-check.txt survives).

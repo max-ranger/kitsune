@@ -158,6 +158,8 @@ type World = {
   noBranch?: boolean
   // `gh pr view` stays out until the test calls gate.releaseGh.
   holdGh?: boolean
+  // `ui.open` answers { isPlaced: false } with this reason, as the engine does for an unasked pane on a narrow terminal.
+  unplaced?: string
 }
 
 const run = (stdout: string, exitCode = 0) => ({
@@ -187,7 +189,7 @@ function setup(on: On, world: World) {
   })
   on('ui.open', (_, e) => {
     seen.opened.push(e.id)
-    return { value: { isPlaced: true } }
+    return { value: world.unplaced ? { isPlaced: false, reason: world.unplaced } : { isPlaced: true } }
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('fs.exists', (_, e) => ({
@@ -240,7 +242,8 @@ function setup(on: On, world: World) {
       if (world.vanished && !pruned) return run(`worktree /repo\n\nworktree ${WORKTREE}\nHEAD 2\nbranch refs/heads/feat/alpha\n`)
       return run(world.worktrees ?? '')
     }
-    if (line === `git -C ${WORKTREE} branch --show-current`) return run(`${world.otherWorktreeBranch ?? 'feat/alpha'}\n`)
+    // Any checkout asked by path, the primary one included, is on the run's branch unless the test says otherwise.
+    if (line.startsWith('git -C ') && line.endsWith(' branch --show-current')) return run(`${world.otherWorktreeBranch ?? 'feat/alpha'}\n`)
     if (line.startsWith('git rev-parse --verify')) return world.noBranch || line !== 'git rev-parse --verify --quiet refs/heads/feat/alpha' ? run('', 1) : run('tip7\n')
     if (line === 'git branch --show-current') return run(`${world.head ?? 'feat/alpha'}\n`)
     seen.commands.push(line)
@@ -537,15 +540,20 @@ test('a failed step stops the cleanup before the branch goes, and it retries', a
   expect(seen.submitted).toEqual([RETRO])
 })
 
-test('a PR closed without a merge turns the watch off with a toast', async ($, on) => {
+test('a PR closed and reopened is still watched: one toast, one send-back, one cleanup', async ($, on) => {
   const world: World = { file: DONE, pr: { state: 'CLOSED' } }
   const { clock, seen, own } = setup(on, world)
   await own($)
-  await clock.advance(TWO_MINUTES)
-  expect(seen.toasts[0]).toContain('closed')
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.toasts.filter(text => text.includes('closed'))).toHaveLength(1)
   world.pr = { state: 'OPEN', comments: [OWNER_COMMENT] }
   await clock.advance(TWO_MINUTES)
-  expect(seen.submitted).toEqual([])
+  expect(seen.submitted).toEqual([SEND_BACK])
+  await $.turn.complete(TURN_END)
+  world.pr = MERGED
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.submitted).toEqual([SEND_BACK, RETRO])
+  expect(seen.commands.filter(line => line === 'git branch -D feat/alpha')).toHaveLength(1)
 })
 
 test('a refused queue start puts the feature back', async ($, on) => {
@@ -1027,4 +1035,47 @@ test('a run started in the primary checkout never has that checkout removed as a
   await clock.advance(TWO_MINUTES)
   expect(seen.commands).toContain('git branch -D feat/alpha')
   expect(seen.commands.some(line => line.startsWith('git worktree remove'))).toBe(false)
+})
+
+test('a merged PR without a head commit keeps the branch and starts no retro', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: { state: 'MERGED', baseRefName: 'develop' } })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).not.toContain('git branch -D feat/alpha')
+  expect(seen.submitted).toEqual([])
+  expect(seen.toasts[0]).toContain('stays')
+})
+
+test('a subagent ending its turn starts no queued feature, the main session\'s turn does', async ($, on) => {
+  const world: World = { file: { feature: 'beta', stage: 'build', started: '2026-10-30T11:59:00.000Z' } }
+  const { seen } = setup(on, world)
+  await start($)
+  const queued = await $.command.run({ command: 'kitsune:queue', args: 'gamma', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  expect(queued.text).toContain('behind beta')
+  world.file = { feature: 'beta', stage: 'done', started: '2026-10-30T11:59:00.000Z' }
+  await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+  expect(seen.submitted).toEqual([])
+  await $.turn.complete(TURN_END)
+  expect(seen.submitted).toEqual(['Run the kitsune pipeline skill for the feature gamma.'])
+})
+
+test('a pane the engine leaves undrawn says once per run that /kitsune opens it', async ($, on) => {
+  const reason = 'unasked panes need 144 columns, the terminal has 100'
+  const { clock, seen } = setup(on, { file: { feature: 'alpha', stage: 'build', started: '2026-10-30T11:59:00.000Z' }, unplaced: reason })
+  await start($)
+  await clock.advance(20000)
+  expect(seen.opened).toEqual(['kitsune'])
+  expect(seen.toasts.filter(text => text.includes('/kitsune opens it'))).toHaveLength(1)
+  expect(seen.toasts[0]).toContain(reason)
+})
+
+test('a by-hand retro in the owning session ends the watch, so the mod sends no second retro', async ($, on) => {
+  const world: World = { file: DONE, pr: { state: 'OPEN' }, noBranch: true, head: 'develop' }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await $.tool.call({ tool: 'Agent', description: 'retro', prompt: 'Retro for the feature alpha, PR 7, merge commit m1.', subagent_type: 'kitsune:retro' })
+  world.pr = MERGED
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.submitted).toEqual([])
+  expect(seen.commands).toEqual([])
 })
