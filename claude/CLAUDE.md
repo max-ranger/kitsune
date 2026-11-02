@@ -24,6 +24,9 @@ layout, per-stack conventions) and load on their own.
   decisions a future reader would question.
 - **Unattended loops** (`/loop`, fan-out, agentic retries): state a machine-checkable
   success signal and a bound first. Reference: `~/.claude/docs/loop-engineering.md`.
+- **The Bash tool runs zsh.** Quote every argument that holds `*` or `?` (`--include='*.md'`):
+  a glob that matches nothing fails the command. Never start a word with `=` (`echo ===`):
+  zsh reads it as a command lookup and skips the rest of the line.
 
 ## Knowledge
 
