@@ -1,0 +1,51 @@
+# Headless smoke: claude -p (Claude Code 2.1.312) in a throwaway git repo, the plugin loaded with --plugin-dir from a byte-identical copy of claude/plugins/kitsune.
+# A copy, because the engine may write .claude-plugin/types into a folder it loads a mod from. $SCRATCH is the session scratchpad.
+# A live pane cannot be seen headless: there is no surface. This file shows the load, the status line and the Agent-call path only.
+
+$ diff -r claude/plugins/kitsune $SCRATCH/v6/smoke/plugin   (before the runs, and again after them)
+  no output, identical both times. The copy's .claude-plugin held only icon.png and plugin.json afterwards.
+
+## Run 1: one-line prompt, no pipeline file
+$ claude -p --plugin-dir $SCRATCH/v6/smoke/plugin --model haiku --output-format stream-json --verbose --debug-file run1.debug 'Reply with the single word: ok'
+  hook: SessionStart:startup success exit 0
+  ui_status 1: None
+  result: {'subtype': 'success', 'is_error': False, 'result': 'ok', 'num_turns': 1}
+  ui_status 2: None
+-- mod lines in the debug log:
+[DEBUG] hooks module kitsune@inline loaded (worker, environment 1, tier user); events: session.start,command.run,turn.start,turn.complete,tool.call,ui.render
+[DEBUG] hooks module kitsune@inline session.start settled in 68.6ms (worker hop, next() included)
+[DEBUG] hooks module kitsune@inline turn.start settled in 19.1ms (worker hop, next() included)
+[DEBUG] hooks module kitsune@inline turn.complete settled in 2.1ms (worker hop, next() included)
+-- lines that say fail, error or throw and name a hook, module or kitsune: 0
+
+## Run 2: .git/ranger/pipeline.json names an active run (demo, build, four stages)
+  hook: SessionStart:startup success exit 0
+  ui_status 1: 'kitsune demo · build'
+  result: {'subtype': 'success', 'is_error': False, 'result': 'ok', 'num_turns': 1}
+  ui_status 2: 'kitsune demo · build'
+-- ui.open and mod lines in the debug log:
+[DEBUG] hooks module kitsune@inline loaded (worker, environment 1, tier user); events: session.start,command.run,turn.start,turn.complete,tool.call,ui.render
+[DEBUG] ui.open kitsune kitsune (unasked, unmeasured columns): placed
+[ERROR] kitsune: ui.open: no-surface: no surface is attached ($.session.surfaces() is empty)
+-- lines that say fail, error or throw and name a hook, module or kitsune:
+[ERROR] kitsune: ui.open: no-surface: no surface is attached ($.session.surfaces() is empty)
+-- reading: a headless session has no surface, so the engine answers ui.open with no-surface and the mod's try/catch absorbs it. This is the only ERROR line, it is not a failed hook, and the run succeeds. The new read of isPlaced is not reached here (the rejection comes first).
+
+## Run 3: the model calls the Agent tool once for kitsune:verifier while the same file is active (--permission-mode bypassPermissions, throwaway repo)
+  hook: SessionStart:startup success exit 0
+  ui_status 1: 'kitsune demo · build'
+  ui_status 2: 'kitsune demo · build'
+  tool_use: Agent {'subagent_type': 'kitsune:verifier', 'model': 'haiku', 'description': 'smoke'}
+  ui_status 3: 'kitsune demo · build · verifier 0m'
+  ui_status 4: 'kitsune demo · build · verifier 0m'
+  ui_status 5: 'kitsune demo · build · verifier 0m'
+  ui_status 6: 'kitsune demo · build'
+  ui_status 7: 'kitsune demo · build'
+  result: {'subtype': 'success', 'is_error': False, 'result': 'done', 'num_turns': 2}
+  ui_status 8: 'kitsune demo · build'
+  ui_status 9: 'kitsune demo · build'
+  result: {'subtype': 'success', 'is_error': False, 'result': 'done', 'num_turns': 1}
+  ui_status 10: 'kitsune demo · build'
+-- reading: the status line gains '· verifier 0m' at the Agent call and loses it when the agent ends, with the tool.call handler as changed in this send-back (the kitsune:retro branch added ahead of the claim branch).
+-- lines that say fail, error or throw and name a hook, module or kitsune:
+[ERROR] kitsune: ui.open: no-surface: no surface is attached ($.session.surfaces() is empty)

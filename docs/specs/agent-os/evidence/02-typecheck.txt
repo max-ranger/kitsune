@@ -1,0 +1,36 @@
+# Type-check of the mod and its tests, from a scratch tsconfig outside the plugin, noEmit.
+# Options are the ones in the header of the newest claude-code.d.ts (Claude Code 2.1.309, bundled-skills/2.1.309/e4b7b6f563dd9d3eeee7da2d99c9b667).
+# $SCRATCH is the session scratchpad.
+
+$ cat $SCRATCH/v6/tc/tsconfig.json
+{
+  "compilerOptions": {
+    "target": "es2023", "lib": ["es2023"], "types": [],
+    "module": "esnext", "moduleResolution": "bundler",
+    "strict": true, "noUncheckedIndexedAccess": true,
+    "noEmit": true, "skipLibCheck": true,
+    "jsx": "react", "jsxFactory": "h", "jsxFragmentFactory": "Fragment"
+  },
+  "include": [
+    "BUNDLED/claude-code.d.ts",
+    "REPO/claude/plugins/kitsune/hooks",
+    "REPO/claude/plugins/kitsune/types"
+  ]
+}
+
+$ ~/Code/argos/src/web/node_modules/.bin/tsc --version
+Version 6.0.3
+
+$ tsc -p $SCRATCH/v6/tc/tsconfig.json
+exit=0  (no output means no diagnostics)
+
+$ tsc -p ... --listFilesOnly | grep plugins/kitsune
+REPO/claude/plugins/kitsune/hooks/kitsune.test.tsx
+REPO/claude/plugins/kitsune/types/index.d.ts
+REPO/claude/plugins/kitsune/hooks/register.tsx
+
+$ find claude -name '*.js' -not -path '*/node_modules/*'   # after the check
+(none)
+
+$ every file under claude/plugins/kitsune hashed before test.sh and again after the check
+      59 files, hashes identical, nothing written into the plugin folder

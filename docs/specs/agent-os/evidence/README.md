@@ -1,0 +1,11 @@
+# Evidence for the agent-os send-back verify run (PR 6, R15 to R18)
+
+Taken on branch `feat/agent-os-step-5` at commit cf2b744 with the send-back changes uncommitted, 2026-11-02. The repo is private, so the files ride in the feature's commit. `$SCRATCH` stands for the session scratchpad. No screenshots: nothing here has a surface to photograph, and a headless session shows no pane.
+
+| File | What it proves |
+|---|---|
+| `01-test-sh.txt` | `bash test.sh` exits 0. Gate suites 250, 46, 68 and 2 pass, shellcheck is clean, `claude plugin validate` passes for the plugin and the marketplace, and `claude plugin test` runs 70 mod tests with 0 failures (66 before this run, 4 new). |
+| `02-typecheck.txt` | The mod and its tests type-check with `tsc` 6.0.3 from a scratch tsconfig outside the plugin, `noEmit`, options from the header of the newest `claude-code.d.ts` (exit 0). No `.js` exists under `claude/`, and the 59 files of the plugin folder hash the same before and after. |
+| `03-headless-smoke.txt` | A real `claude -p` on a byte-identical copy of the plugin in a throwaway repo loads the mod without a failed-hook line (run 1). With an active `pipeline.json` the mod pushes the status line `kitsune demo · build` and absorbs the engine's no-surface answer to `ui.open` (run 2). An Agent call for `kitsune:verifier` adds and then removes `· verifier 0m` on the status line (run 3). The pane itself cannot be seen headless. |
+| `04-mutation-check.txt` | 230 one-expression mutants of `register.tsx` run against the 70 tests in a scratch copy. Every mutant the brief names is killed: the primary-checkout guard, `!head ||`, the subagent turn guard, the unread `ui.open` answer, the missing retro update and the CLOSED handling. Four mutants of the new code survive (A5c, A5e, A5f, A6e), and the 18 older survivors are the ones the rulings already accept. |
+| `05-probes.txt` | Real git exits 128 for an empty PR head and refuses to remove a main working tree, so two of the new guards are defence in depth in production. A probe test in a scratch copy shows that an owner comment on a closed PR starts no send-back in the shipped code, and that the repo's own tests would not notice if that guard went (mutant A6e). |
