@@ -160,7 +160,16 @@ type World = {
   holdGh?: boolean
   // `ui.open` answers { isPlaced: false } with this reason, as the engine does for an unasked pane on a narrow terminal.
   unplaced?: string
+  // The plugin's icon file cannot be read.
+  noIcon?: boolean
+  // The agent ids the engine answers Agent calls with, in order; 'a1' once they run out.
+  agentIds?: string[]
+  // The pipeline file reads as half written JSON.
+  garbled?: boolean
 }
+
+// Stands in for the 64 px icon: a whole 1x1 PNG, base64, since the engine checks the header.
+const ICON = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
 const run = (stdout: string, exitCode = 0) => ({
   value: { exitCode, stdout, stderr: exitCode ? 'failed' : '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -195,11 +204,15 @@ function setup(on: On, world: World) {
   on('fs.exists', (_, e) => ({
     value: e.path.endsWith('pipeline.json') ? !!world.file && (!world.filePath || e.path === world.filePath) : (e.path === WORKTREE && !world.vanished) || e.path === '/repo',
   }))
-  on('fs.read', (_, e) =>
-    e.path.endsWith('builder.md')
+  on('fs.read', (_, e) => {
+    if (e.path.endsWith('/.claude-plugin/icon-64.png')) {
+      if (world.noIcon || e.as !== 'bytes') throw new Error(`ENOENT: ${e.path}`)
+      return { value: { base64: ICON } }
+    }
+    return e.path.endsWith('builder.md')
       ? { value: '---\nname: builder\nmodel: opus\n---\nbody' }
-      : { value: JSON.stringify(world.file ?? {}) },
-  )
+      : { value: world.garbled ? '{"feature":"al' : JSON.stringify(world.file ?? {}) }
+  })
   on('fs.write', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -207,7 +220,7 @@ function setup(on: On, world: World) {
   // The engine launches every subagent in the background: the Agent call answers at once.
   on('tool.call', (_, e) =>
     e.tool === 'Agent' && e.agentId === undefined
-      ? { result: { status: 'async_launched', agentId: 'a1' }, text: 'Async agent launched successfully' }
+      ? { result: { status: 'async_launched', agentId: world.agentIds?.shift() ?? 'a1' }, text: 'Async agent launched successfully' }
       : { result: 'ok', text: 'ok' },
   )
   on('prompt.submit', (_, e) => {
@@ -266,45 +279,6 @@ function setup(on: On, world: World) {
 const DONE = { feature: 'alpha', stage: 'done', started: '2026-10-30T11:00:00.000Z', prNumber: 7, pr: 'https://github.com/max-ranger/app/pull/7' }
 const start = ($: Engine) =>
   $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-
-test('the pane draws the mascot row, the stages and the agent line on both surfaces', async ($, on) => {
-  const file = {
-    feature: 'alpha',
-    stage: 'fix',
-    started: '2026-10-30T11:40:00.000Z',
-    fixRounds: 1,
-    stages: [
-      { name: 'build', status: 'done', started: '2026-10-30T11:40:00.000Z', ended: '2026-10-30T11:52:00.000Z' },
-      { name: 'fix', status: 'running', started: '2026-10-30T11:56:00.000Z' },
-      { name: 'verify', status: 'todo' },
-    ],
-  }
-  const { clock, seen } = setup(on, { file })
-  await start($)
-  await $.tool.call({ tool: 'Agent', description: 'fix findings', prompt: 'p', subagent_type: 'kitsune:builder' })
-  await clock.advance(60000)
-  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
-  // The orchestrator's own tool is not the agent's.
-  await $.tool.call({ tool: 'Read', file_path: '/x' })
-
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /\^\.\^/ }))?.text).toBe('=^.^=')
-    expect((await ui.find({ type: 'Text', text: /build/ }))?.text).toBe('✔ build 12m')
-    expect((await ui.find({ type: 'Text', text: /▶ fix/ }))?.text).toBe('▶ fix 1/3 5m')
-    expect((await ui.find({ type: 'Text', text: /verify/ }))?.text).toBe('· verify')
-    const agent = await ui.find({ type: 'Text', text: /opus/ })
-    expect(agent?.text).toBe('builder · opus · 1m · Bash · fix findings')
-    await ui.unmount()
-  }
-  expect(seen.status).toContain('kitsune alpha · fix · builder 1m')
-  expect(seen.opened).toEqual(['kitsune'])
-
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 's', reason: 'answer', agentId: 'a1' })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /opus/ })).toBeFalsy()
-  await ui.unmount()
-})
 
 test('the pane opens once per run, so a pane Max closed stays closed', async ($, on) => {
   const { clock, seen } = setup(on, { file: { feature: 'alpha', stage: 'build', started: '2026-10-30T11:59:00.000Z' } })
@@ -1078,4 +1052,606 @@ test('a by-hand retro in the owning session ends the watch, so the mod sends no 
   await clock.advance(2 * TWO_MINUTES)
   expect(seen.submitted).toEqual([])
   expect(seen.commands).toEqual([])
+})
+
+// --- the panel polish (R19 to R21)
+
+const ACTIVE_FIX = {
+  feature: 'alpha',
+  stage: 'fix',
+  started: '2026-10-30T11:40:00.000Z',
+  fixRounds: 1,
+  stages: [
+    { name: 'build', status: 'done', started: '2026-10-30T11:40:00.000Z', ended: '2026-10-30T11:52:00.000Z' },
+    { name: 'fix', status: 'running', started: '2026-10-30T11:56:00.000Z' },
+  ],
+}
+
+test('the first row is the icon on every surface, with a word beside it that says whether a run is on', async ($, on) => {
+  const world: World = { file: DONE }
+  const { clock } = setup(on, world)
+  await start($)
+
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const image = await terminal.find({ type: 'Image' })
+  expect(image?.props).toMatchObject({ source: { png: ICON }, rows: 2, alt: 'Kitsune' })
+  const idle = await terminal.find({ type: 'Text', text: 'idle' })
+  expect(idle?.text).toBe('idle')
+  expect(idle?.props.dimColor).toBe(true)
+  expect(await terminal.find({ type: 'Text', text: /\^\.\^/ })).toBeUndefined()
+  await terminal.unmount()
+
+  for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const svg = await ui.find({ type: 'Svg' })
+    expect(svg?.props).toMatchObject({ alt: 'Kitsune', width: 32, height: 32 })
+    expect(String(svg?.props.source)).toContain(`<image href="data:image/png;base64,${ICON}"`)
+    expect(String(svg?.props.source)).toMatch(/^<svg [^>]*>.*<\/svg>$/)
+    await ui.unmount()
+  }
+
+  world.file = { ...ACTIVE_FIX, started: '2026-10-30T11:58:00.000Z' }
+  await clock.advance(5000)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const running = await ui.find({ type: 'Text', text: 'running' })
+    expect(running?.text).toBe('running')
+    expect(running?.props.dimColor).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: 'idle' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('an icon file that cannot be read leaves the text mark on every surface', async ($, on) => {
+  setup(on, { file: DONE, noIcon: true })
+  await start($)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /\^\.\^/ }))?.text).toBe('=^.^=')
+    expect(await ui.find({ type: 'Image' })).toBeUndefined()
+    expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: 'idle' }))?.props.dimColor).toBe(true)
+    await ui.unmount()
+  }
+})
+
+test('the running step and the box carry a spinner that moves once a second, and nothing redraws while no run is on', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', () => {
+    redraws += 1
+    return { value: undefined }
+  })
+  const world: World = { file: DONE }
+  const { clock } = setup(on, world)
+  await start($)
+  // Polls come every 5 s from the start, so a window that ends before the next one holds only the heartbeat.
+  redraws = 0
+  await clock.advance(4000)
+  expect(redraws).toBe(0)
+
+  world.file = ACTIVE_FIX
+  await clock.advance(1000)
+  const glyphs = async (): Promise<[string, string]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const row = (await ui.find({ type: 'Button', key: 'alpha/review' }))?.text ?? ''
+    const box = (await ui.find({ type: 'Text', text: /orchestrator/ }))?.text ?? ''
+    await ui.unmount()
+    expect(row).toMatch(new RegExp(`^${GLYPH} review \\dm · fix 1/3$`))
+    expect(box).toMatch(new RegExp(`^${GLYPH} fix · orchestrator$`))
+    expect(box[0]).toBe(row[0])
+    return [row[0]!, box[0]!]
+  }
+  const first = await glyphs()
+  redraws = 0
+  await clock.advance(1000)
+  expect(redraws).toBe(1)
+  const second = await glyphs()
+  expect(second[0]).not.toBe(first[0])
+  await clock.advance(2000)
+  expect(redraws).toBe(3)
+
+  // The poll at 10 s sees the run end and stops the heartbeat.
+  world.file = DONE
+  await clock.advance(2000)
+  redraws = 0
+  await clock.advance(4000)
+  expect(redraws).toBe(0)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const shown = [...(await ui.findAll({ type: 'Button' })), ...(await ui.findAll({ type: 'Text' }))].map(element => element.text)
+  expect(shown.filter(text => new RegExp(GLYPH).test(text))).toEqual([])
+  await ui.unmount()
+})
+
+const BUILD_DONE = { name: 'build', status: 'done', started: '2026-10-30T11:40:00.000Z', ended: '2026-10-30T11:52:00.000Z' }
+const REVIEW_DONE = { name: 'review', status: 'done', started: '2026-10-30T11:52:00.000Z', ended: '2026-10-30T11:56:00.000Z' }
+
+test('agents land under the step of the entry running at their call, every row starts folded, and a click stays toggled', async ($, on) => {
+  const base = { feature: 'alpha', stage: 'review', started: '2026-10-30T11:40:00.000Z' }
+  const world: World = {
+    file: { ...base, stages: [BUILD_DONE, { ...REVIEW_DONE, status: 'running', ended: undefined }] },
+    agentIds: ['a1', 'a2', 'a3'],
+  }
+  const { clock } = setup(on, world)
+  const end = (agentId: string, reason: 'answer' | 'error') =>
+    $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 's', reason, agentId } as never)
+  await start($)
+
+  // The first review: a reviewer that answers and a builder that fails.
+  await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
+  await clock.advance(120000)
+  await end('a1', 'answer')
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await clock.advance(60000)
+  await end('a2', 'error')
+
+  // A fix, then the second review: both fill the review step.
+  world.file = {
+    ...base,
+    stages: [BUILD_DONE, REVIEW_DONE, entry('fix', '11:56', '11:58'), entry('review', '11:58')],
+  }
+  await clock.advance(5000)
+  await $.tool.call({ tool: 'Agent', description: 'review again', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
+  await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'a3' } as never)
+  await clock.advance(60000)
+
+  // Review is 4 + 2 minutes of done entries and 6 of the running one at 12:04.
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await steps(ui)).toEqual([
+      '✔ shape',
+      '✔ build 12m',
+      expect.stringMatching(new RegExp(`^${GLYPH} review 12m · reviewer, builder, reviewer$`)),
+      '· verify',
+      '· ship',
+    ])
+    expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+    for (const button of await ui.findAll({ type: 'Button' })) {
+      expect(button.props.hotkey).toBeUndefined()
+      expect(button.props.autoFocus).toBeUndefined()
+    }
+    await ui.unmount()
+  }
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'alpha/review' })
+  await ui.unmount()
+
+  const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await again.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual([
+    'reviewer · sonnet · 2m · Bash · done',
+    'builder · opus · 1m · failed',
+    'reviewer · sonnet · 1m · Read · running',
+  ])
+  expect((await again.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(new RegExp(`^${GLYPH} review 12m$`))
+  expect((await again.find({ type: 'Text', text: 'review again' }))?.props.dimColor).toBe(true)
+  await again.press({ key: 'alpha/review' })
+  expect(await again.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+  await again.unmount()
+})
+
+test('a send-back is a new run: it starts folded after an earlier toggle and lists only its own agents', async ($, on) => {
+  const world: World = {
+    file: { feature: 'alpha', stage: 'review', started: '2026-10-30T11:40:00.000Z', stages: [BUILD_DONE, { ...REVIEW_DONE, status: 'running', ended: undefined }] },
+    agentIds: ['a1', 'a2'],
+  }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'first review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
+  await clock.advance(60000)
+  const first = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await first.press({ key: 'alpha/review' })
+  expect((await first.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['reviewer · sonnet · 1m · running'])
+  await first.unmount()
+
+  world.file = { feature: 'alpha', stage: 'review', started: '2026-10-30T12:00:00.000Z', stages: [entry('fix', '12:00', '12:01'), entry('review', '12:01')] }
+  await clock.advance(5000)
+  await $.tool.call({ tool: 'Agent', description: 'fix it', prompt: 'p', subagent_type: 'kitsune:builder' })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+  expect((await ui.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(/ · builder$/)
+  await ui.press({ key: 'alpha/review' })
+  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 0m · running'])
+  await ui.unmount()
+})
+
+test('up to five earlier runs show as one line each under the latest run, and only the latest run has step rows', async ($, on) => {
+  const earlier = (n: number) => ({ ...DONE, feature: `r${n}`, pr: undefined, stages: [BUILD_DONE] })
+  const world: World = { file: earlier(1) }
+  const { clock } = setup(on, world)
+  await start($)
+  for (const n of [2, 3, 4, 5, 6]) {
+    world.file = earlier(n)
+    await clock.advance(5000)
+  }
+  // With nothing active, the latest is the run updated last.
+  const finished = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await finished.findAll({ type: 'Text', text: / min · / })).map(line => line.text.slice(0, 4))).toEqual(['✔ r6', '✔ r5', '✔ r4', '✔ r3', '✔ r2', '✔ r1'])
+  expect((await finished.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['r6/shape', 'r6/build', 'r6/review', 'r6/verify', 'r6/ship'])
+  await finished.unmount()
+
+  world.file = ACTIVE_FIX
+  await clock.advance(5000)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // Document order: the latest run's line first, then the five newest earlier runs.
+    const lines = await ui.findAll({ type: 'Text', text: / min · / })
+    expect(lines.map(line => line.text.slice(0, 7))).toEqual(['▶ alpha', '✔ r6 · ', '✔ r5 · ', '✔ r4 · ', '✔ r3 · ', '✔ r2 · '])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['alpha/shape', 'alpha/build', 'alpha/review', 'alpha/verify', 'alpha/ship'])
+    await ui.unmount()
+  }
+})
+
+// A run state file's entry, at whole minutes of the test day. No end means it runs.
+const at = (time: string) => `2026-10-30T${time}:00.000Z`
+const entry = (name: string, from: string, to?: string) => ({ name, status: to ? 'done' : 'running', started: at(from), ...(to ? { ended: at(to) } : {}) })
+const GLYPH = '[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]'
+const steps = async (ui: { findAll: (q: { type: string }) => Promise<Array<{ text: string }>> }): Promise<string[]> =>
+  (await ui.findAll({ type: 'Button' })).map(button => button.text)
+
+// The review loop of R18: two fix rounds, each a fix entry, and a fix running after verify.
+const LOOP = {
+  feature: 'alpha',
+  stage: 'fix',
+  started: at('10:00'),
+  fixRounds: 2,
+  stages: [
+    entry('build', '10:00', '10:40'),
+    entry('review', '10:40', '10:55'),
+    entry('fix', '10:55', '11:10'),
+    entry('review', '11:10', '11:25'),
+    entry('verify', '11:25', '11:40'),
+    entry('fix', '11:40'),
+    { name: 'ship', status: 'todo' },
+  ],
+}
+
+test('the runbook shows the five steps, fix rounds fill review, and the box shows the agent working now', async ($, on) => {
+  const { clock, seen } = setup(on, { file: LOOP })
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'fix findings', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await clock.advance(60000)
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
+  // The orchestrator's own tool is not the agent's.
+  await $.tool.call({ tool: 'Read', file_path: '/x' })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: surface === 'terminal' ? 'Image' : 'Svg' })).toBeDefined()
+    // Review is 15 + 15 + 15 minutes of done entries and 21 of the running fix, every row folded.
+    expect(await steps(ui)).toEqual([
+      '✔ shape',
+      '✔ build 40m',
+      expect.stringMatching(new RegExp(`^${GLYPH} review 1h06m · fix 2/3 · builder$`)),
+      '· verify',
+      '· ship',
+    ])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['alpha/shape', 'alpha/build', 'alpha/review', 'alpha/verify', 'alpha/ship'])
+    expect((await ui.find({ type: 'Button', key: 'alpha/verify' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ key: 'now' }))?.props).toMatchObject({ borderStyle: 'round', borderDimColor: true, paddingX: 1 })
+    expect((await ui.find({ type: 'Text', text: /opus/ }))?.text).toMatch(new RegExp(`^${GLYPH} builder · opus · 1m · Bash$`))
+    expect((await ui.find({ type: 'Text', text: 'fix findings' }))?.props.dimColor).toBe(true)
+    expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+    expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
+    await ui.unmount()
+  }
+  expect(seen.status).toContain('kitsune alpha · fix · builder 1m')
+  expect(seen.opened).toEqual(['kitsune'])
+
+  await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /orchestrator/ }))?.text).toMatch(new RegExp(`^${GLYPH} fix · orchestrator$`))
+  expect(await ui.find({ type: 'Text', text: /opus/ })).toBeUndefined()
+  await ui.press({ key: 'alpha/review' })
+  expect((await ui.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(new RegExp(`^${GLYPH} review 1h06m · fix 2/3$`))
+  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 1m · Bash · done'])
+  await ui.unmount()
+})
+
+test('a send-back\'s runbook is fix, review, verify and ship, and an entry of another name fills nothing', async ($, on) => {
+  const file = {
+    feature: 'alpha',
+    stage: 'fix',
+    started: at('11:30'),
+    fixRounds: 1,
+    stages: [entry('fix', '11:30', '11:40'), entry('review', '11:40', '11:45'), entry('lint', '11:45', '11:50'), entry('fix', '11:50')],
+  }
+  const world: World = { file }
+  const { clock } = setup(on, world)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await steps(ui)).toEqual(['✔ fix 10m', expect.stringMatching(new RegExp(`^${GLYPH} review 15m · fix 1/3$`)), '· verify', '· ship'])
+  expect(await ui.find({ type: 'Button', key: 'alpha/shape' })).toBeUndefined()
+  await ui.unmount()
+
+  // Between two entries nothing runs: an entry still to come and one of another name fill no step.
+  world.file = { ...file, stage: 'review', fixRounds: 0, stages: [entry('fix', '11:30', '11:40'), entry('lint', '11:40', '11:45'), { name: 'review', status: 'todo' }] }
+  await clock.advance(5000)
+  const between = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await steps(between)).toEqual(['✔ fix 10m', '· review', '· verify', '· ship'])
+  await between.unmount()
+})
+
+test('a run that ended keeps its runbook with its final marks and has no box, a stopped one stops its running step', async ($, on) => {
+  const stages = [entry('build', '11:00', '11:30'), entry('review', '11:30', '11:40'), entry('verify', '11:40', '11:50'), entry('ship', '11:50', '11:55')]
+  const world: World = { file: { ...DONE, stages } }
+  const { clock } = setup(on, world)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await steps(ui)).toEqual(['✔ shape', '✔ build 30m', '✔ review 10m', '✔ verify 10m', '✔ ship 5m'])
+  expect(await ui.find({ key: 'now' })).toBeUndefined()
+  await ui.unmount()
+
+  world.file = { ...DONE, stage: 'stopped', stages: [stages[0], entry('review', '11:30')] }
+  await clock.advance(5000)
+  const stopped = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await steps(stopped)).toEqual(['✔ shape', '✔ build 30m', '■ review', '· verify', '· ship'])
+  expect(await stopped.find({ key: 'now' })).toBeUndefined()
+  await stopped.unmount()
+})
+
+test('with no run on, a tool call of the session or of an untracked subagent redraws nothing, the retro\'s own call does', async ($, on) => {
+  const { clock } = setup(on, { file: DONE })
+  await start($)
+  // The retro runs after the run, so the box is drawn for it, without a spinner.
+  await $.tool.call({ tool: 'Agent', description: 'look back', prompt: 'p', subagent_type: 'kitsune:retro' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
+  expect(await line()).toContain('alpha · done · 60 min')
+  expect((await ui.find({ type: 'Text', text: /^retro/ }))?.text).toBe('retro · inherit · 0m')
+
+  // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
+  await clock.advance(90000)
+  await $.tool.call({ tool: 'Bash', command: 'git status' })
+  await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'zz' } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'zz', usage: { input_tokens: 5, output_tokens: 5 } } as never)
+  expect(await line()).toContain('alpha · done · 60 min')
+
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
+  expect(await line()).toContain('alpha · done · 62 min')
+  expect((await ui.find({ type: 'Text', text: /^retro/ }))?.text).toBe('retro · inherit · 2m · Bash')
+  expect((await ui.find({ type: 'Text', text: 'look back' }))?.props.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+test('a finished run polled again with no change leaves a mounted pane as drawn, a new stage redraws it', async ($, on) => {
+  const world: World = { file: DONE }
+  const { clock } = setup(on, world)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
+  expect(await line()).toContain('alpha · done · 60 min')
+
+  // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
+  await clock.advance(90000)
+  expect(await line()).toContain('alpha · done · 60 min')
+
+  world.file = { ...DONE, stage: 'stopped' }
+  await clock.advance(5000)
+  expect(await line()).toContain('alpha · stopped · 62 min')
+  await ui.unmount()
+})
+
+test('with no run on, an agent of another type, its tool call and its turn end redraw nothing', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', () => {
+    redraws += 1
+    return { value: undefined }
+  })
+  const { clock, seen } = setup(on, { file: DONE, agentIds: ['x1'] })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
+  // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
+  await clock.advance(90000)
+  expect(await line()).toContain('alpha · done · 60 min')
+
+  redraws = 0
+  seen.status.length = 0
+  await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+  await $.tool.call({ tool: 'Grep', agentId: 'x1' } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'x1' })
+  expect(redraws).toBe(0)
+  expect(seen.status.filter(Boolean)).toEqual([])
+  expect(await line()).toContain('alpha · done · 60 min')
+  expect(await ui.find({ type: 'Text', text: /Explore/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a session that did not claim the run lists no agent in it, though the file names the run as running', async ($, on) => {
+  const stages = [entry('build', '11:40')]
+  const { clock } = setup(on, { file: { feature: 'alpha', stage: 'build', started: at('11:40'), stages } })
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await steps(ui)).toEqual(['✔ shape', expect.stringMatching(new RegExp(`^${GLYPH} build 20m$`)), '· review', '· verify', '· ship'])
+  await ui.unmount()
+})
+
+test('a run that stops while an agent runs ends the agent as failed and stops its time', async ($, on) => {
+  const stages = [entry('build', '11:40')]
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('11:40'), stages } }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { feature: 'alpha', stage: 'stopped', started: at('11:40'), stages }
+  await clock.advance(5000)
+  // Ten minutes later the row still reads the time of the stop.
+  await clock.advance(600000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 0m · failed'])
+  await ui.unmount()
+})
+
+test('an agent spawned during build stays under build when the file moves on to review', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('11:40'), stages: [entry('build', '11:40')] } }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { feature: 'alpha', stage: 'review', started: at('11:40'), stages: [entry('build', '11:40', '11:50'), entry('review', '11:50')] }
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await steps(ui)).toEqual([
+    '✔ shape',
+    expect.stringMatching(/^✔ build 10m · builder$/),
+    expect.stringMatching(new RegExp(`^${GLYPH} review 10m$`)),
+    '· verify',
+    '· ship',
+  ])
+  await ui.press({ key: 'alpha/review' })
+  expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toHaveLength(1)
+  await ui.unmount()
+})
+
+const AGENT_ROWS = { type: 'Text', text: / · (running|done|failed)$/ } as const
+const BUILD_RUN = { feature: 'alpha', stage: 'build', started: at('11:40'), stages: [entry('build', '11:40')] }
+
+test('a kitsune: agent spawned while no file names a running run shows in the box', async ($, on) => {
+  setup(on, {})
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /opus/ }))?.text).toBe('builder · opus · 0m')
+  await ui.unmount()
+})
+
+test('an agent of another type spawned during a run this session owns shows in the box and under its step', async ($, on) => {
+  const { seen } = setup(on, { file: BUILD_RUN, agentIds: ['a1', 'a2'] })
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await $.tool.call({ tool: 'Agent', description: 'look around', prompt: 'p', subagent_type: 'Explore' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /Explore/ }))?.text).toMatch(new RegExp(`^${GLYPH} Explore · inherit · 0m$`))
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running', 'Explore · inherit · 0m · running'])
+  expect(seen.status).toContain('kitsune alpha · build · Explore 0m')
+  await ui.unmount()
+})
+
+test('a poll that catches the file half written changes nothing, and the agent ends done later', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.garbled = true
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m · builder$`))
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running'])
+
+  world.garbled = false
+  await clock.advance(5000)
+  await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · done'])
+  await ui.unmount()
+})
+
+test('a file that stays unreadable for four polls stops the run, fails its agent and ends the heartbeat', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', () => {
+    redraws += 1
+    return { value: undefined }
+  })
+  const world: World = { file: BUILD_RUN }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.garbled = true
+  for (let i = 0; i < 3; i++) await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running'])
+  await clock.advance(5000)
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · failed'])
+  redraws = 0
+  await clock.advance(10000)
+  expect(redraws).toBe(0)
+  await ui.unmount()
+})
+
+test('unreadable polls are counted in a row, a readable poll starts the count again', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  for (let i = 0; i < 3; i++) {
+    world.garbled = true
+    await clock.advance(5000)
+    await clock.advance(5000)
+    world.garbled = false
+    await clock.advance(5000)
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual([expect.stringMatching(/^builder · opus · \dm · running$/)])
+  await ui.unmount()
+})
+
+test('a file that vanishes ends the running agent of the run as failed', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = undefined
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · failed'])
+  await ui.unmount()
+})
+
+test('a run that turns stale while an agent runs ends the agent as failed and stops its time', async ($, on) => {
+  const { clock } = setup(on, { file: { feature: 'alpha', stage: 'build', started: at('06:01'), stages: [entry('build', '06:01')] } })
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await clock.advance(120000)
+  await clock.advance(600000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'alpha/build' })
+  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 1m · failed'])
+  await ui.unmount()
+})
+
+test('a run that ends while another type\'s agent is shown: its calls and turn end redraw nothing, and a later run does not inherit it', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', () => {
+    redraws += 1
+    return { value: undefined }
+  })
+  const world: World = { file: BUILD_RUN, agentIds: ['a1', 'a2'] }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await $.tool.call({ tool: 'Agent', description: 'look around', prompt: 'p', subagent_type: 'Explore' })
+  world.file = { ...BUILD_RUN, stage: 'done' }
+  await clock.advance(5000)
+
+  redraws = 0
+  await $.tool.call({ tool: 'Grep', agentId: 'a2' } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'a2' })
+  expect(redraws).toBe(0)
+
+  world.file = { feature: 'beta', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /orchestrator/ }))?.text).toMatch(new RegExp(`^${GLYPH} build · orchestrator$`))
+  expect(await ui.find({ type: 'Text', text: /Explore/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('two presses on a step row without a redraw between fold it again', async ($, on) => {
+  setup(on, { file: BUILD_RUN })
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Both presses reach the handler of the same draw.
+  await Promise.all([ui.press({ key: 'alpha/build' }), ui.press({ key: 'alpha/build' })])
+  expect(await ui.findAll(AGENT_ROWS)).toEqual([])
+  await ui.unmount()
 })

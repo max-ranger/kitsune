@@ -4,6 +4,19 @@ export type Stage = { name: string; status: 'done' | 'running' | 'todo'; started
 
 export type AgentNow = { type: string; model: string; description: string; startedAt: number; lastTool: string; agentId?: string }
 
+// One agent of a run. `entry` is the index in `stages` of the entry running when its Agent call started, -1 for none.
+export type AgentRun = {
+  type: string
+  model: string
+  description: string
+  entry: number
+  startedAt: number
+  endedAt?: number
+  lastTool: string
+  status: 'running' | 'done' | 'failed'
+  agentId?: string
+}
+
 export type Run = {
   feature: string
   stage: string
@@ -13,6 +26,7 @@ export type Run = {
   pr?: string
   prNumber?: number
   stages: Stage[]
+  agents: AgentRun[]
   watch?: 'on' | 'off'
   lastSeenAt?: string
   sendBacks: number
@@ -31,6 +45,13 @@ export type Run = {
 
 declare module 'claude-code' {
   interface PluginState {
-    kitsune: { runs: Shaped<Run[]>; queue: Shaped<string[]>; agent: Shaped<AgentNow | null>; opened: Shaped<string> }
+    kitsune: {
+      runs: Shaped<Run[]>
+      queue: Shaped<string[]>
+      agent: Shaped<AgentNow | null>
+      opened: Shaped<string>
+      // Step rows Max unfolded or folded again, keyed `<feature>@<started>/<step>`. Absent is folded.
+      expanded: Shaped<Record<string, boolean>>
+    }
   }
 }

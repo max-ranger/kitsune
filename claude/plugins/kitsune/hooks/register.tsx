@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentNow, LogLine, Run, Stage } from '../types'
+import type { AgentNow, AgentRun, LogLine, Run, Stage } from '../types'
 
 // The mod shows and logs the kitsune pipeline. It decides no permission:
 // the classifier and the gates do that. State comes from the file the pipeline
@@ -15,13 +15,16 @@ const STALE_MS = 6 * 60 * 60 * 1000
 const WATCH_MS = 2 * 60 * 1000
 const MAX_SEND_BACKS = 3
 const MARKER = '<!-- kitsune -->'
+const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 
-const runs = atom({ plugin: 'kitsune', key: 'runs' } as const, [] as Run[], { shape: 'runs-3' })
+const runs = atom({ plugin: 'kitsune', key: 'runs' } as const, [] as Run[], { shape: 'runs-4' })
 const queue = atom({ plugin: 'kitsune', key: 'queue' } as const, [] as string[], { shape: 'queue-1' })
 // The working agent is its own value, not a field of a run: the tool call can come before the file names the run.
 const agentNow = atom({ plugin: 'kitsune', key: 'agent' } as const, null as AgentNow | null, { shape: 'agent-1' })
 // The run the pane last opened itself for, so a pane Max closed stays closed.
 const opened = atom({ plugin: 'kitsune', key: 'opened' } as const, '', { shape: 'opened-1' })
+// Step rows Max toggled, by `<feature>@<started>/<step>`, so a later run of the feature starts folded again.
+const expanded = atom({ plugin: 'kitsune', key: 'expanded' } as const, {} as Record<string, boolean>, { shape: 'expanded-1' })
 
 type PipelineFile = {
   feature?: string
@@ -46,6 +49,16 @@ let polling = false
 const toasted = new Map<string, string>()
 let submitted: string | null = null
 let stopPolling: (() => void) | null = null
+// The 64 px icon as base64, read once per session start. Never in state, which is written on every change.
+let icon: string | null = null
+// The heartbeat: one redraw a second while a run is on, none otherwise.
+let tick = 0
+let stopBeat: (() => void) | null = null
+// The run last seen active, so one turning stale (nothing written) still redraws the pane once.
+let lastActive = ''
+// Polls in a row that found the file unreadable. Past the cap the file counts as absent.
+let unreadable = 0
+const UNREADABLE_CAP = 3
 
 const isActive = (run: Pick<Run, 'stage' | 'started'>, now: number): boolean => ACTIVE.has(run.stage) && now - Date.parse(run.started) < STALE_MS
 
@@ -86,14 +99,22 @@ async function followCwd($: EngineInterface): Promise<void> {
   await findGitDir($)
 }
 
-async function readPipelineFile($: EngineInterface): Promise<PipelineFile | null> {
+// A file that exists and cannot be read (a poll caught it half written) is not a missing file: the first changes nothing.
+const UNREADABLE = Symbol('unreadable')
+
+async function readState($: EngineInterface): Promise<PipelineFile | null | typeof UNREADABLE> {
   try {
     if (!(await $.fs.exists(stateFile))) return null
     const parsed = JSON.parse(await $.fs.read(stateFile)) as PipelineFile
     return parsed && typeof parsed.feature === 'string' ? parsed : null
   } catch {
-    return null
+    return UNREADABLE
   }
+}
+
+async function readPipelineFile($: EngineInterface): Promise<PipelineFile | null> {
+  const state = await readState($)
+  return state === UNREADABLE ? null : state
 }
 
 const showAgent = (agent: AgentNow | null, active: Run | null): agent is AgentNow =>
@@ -101,7 +122,10 @@ const showAgent = (agent: AgentNow | null, active: Run | null): agent is AgentNo
 
 const shortType = (type: string): string => type.replace(/^kitsune:/, '')
 
-const mins = (ms: number): string => `${Math.max(0, Math.round(ms / 60000))}m`
+const mins = (ms: number): string => {
+  const m = Math.max(0, Math.round(ms / 60000))
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
+}
 
 async function refreshStatus($: EngineInterface, now: number): Promise<void> {
   const active = activeRun(await read($, runs), now)
@@ -114,19 +138,61 @@ async function refreshStatus($: EngineInterface, now: number): Promise<void> {
 const cleanStages = (stages: unknown): Stage[] =>
   Array.isArray(stages) ? stages.filter(stage => typeof stage?.name === 'string' && typeof stage?.status === 'string') : []
 
+function heartbeat($: EngineInterface, on: boolean): void {
+  if (on && !stopBeat) {
+    stopBeat = $.clock.every(1000, () => {
+      tick += 1
+      $.ui.invalidate('ui.render')
+    }).cancel
+  } else if (!on && stopBeat) {
+    stopBeat()
+    stopBeat = null
+  }
+}
+
+// A run that stops was interrupted, and so were its agents: they end failed, and their time stops growing.
+const failRunning = (run: Run, now: number): Run => ({
+  ...run,
+  agents: run.agents.map(agent => (agent.status === 'running' ? { ...agent, status: 'failed', endedAt: now } : agent)),
+})
+
+const stopped = (run: Run, now: number): Run => ({ ...failRunning(run, now), stage: 'stopped' })
+
+// A run that is no longer active (stopped, ended or stale) leaves no turn end for its agents.
+const finalise = (list: Run[], now: number): Run[] => list.map(run => (isActive(run, now) ? run : failRunning(run, now)))
+
+const drawn = (list: Run[]): string =>
+  JSON.stringify(list.map(r => [r.feature, r.started, r.stage, r.stages, r.pr, r.fixRounds, r.blockers, r.usage]))
+
 async function sync($: EngineInterface): Promise<void> {
   await followCwd($)
-  const file = await readPipelineFile($)
+  let state = await readState($)
+  if (state === UNREADABLE) {
+    // Half written for a poll or two: nothing is known, so nothing is stopped. Unreadable for good counts as no file.
+    unreadable += 1
+    if (unreadable <= UNREADABLE_CAP) return
+    state = null
+  } else {
+    unreadable = 0
+  }
+  const file = state
   const now = await $.clock.now()
   if (!file || !file.feature) {
     // No file, no run: whatever state still calls active was interrupted.
-    await update($, runs, list => list.map(run => (ACTIVE.has(run.stage) ? { ...run, stage: 'stopped' } : run)))
+    const settle = (list: Run[]): Run[] => finalise(list.map(run => (ACTIVE.has(run.stage) ? stopped(run, now) : run)), now)
+    const before = await read($, runs)
+    if (JSON.stringify(settle(before)) !== JSON.stringify(before)) {
+      await update($, runs, settle)
+      $.ui.invalidate('ui.render')
+    }
+    heartbeat($, false)
+    lastActive = ''
     await refreshStatus($, now)
     return
   }
   const feature = file.feature
   const filePr = typeof file.prNumber === 'number' ? file.prNumber : undefined
-  await update($, runs, list => {
+  const build = (list: Run[]): Run[] => {
     const old = list.find(run => run.feature === feature)
     // The same slug in another repo is another run, and not this session's.
     const owned = !!old?.owned && old.repo === commonDir
@@ -143,6 +209,8 @@ async function sync($: EngineInterface): Promise<void> {
       pr: file.pr ?? old?.pr,
       prNumber: fresh ? filePr : owned ? old?.prNumber : (filePr ?? old?.prNumber),
       stages: file.stages ? cleanStages(file.stages) : (old?.stages ?? []),
+      // A send-back rewrites the file with a new `started` and new stages: the first run's agents are not this one's.
+      agents: file.started && file.started !== old?.started ? [] : (old?.agents ?? []),
       owned,
       repo: owned ? commonDir : undefined,
       worktree: fresh ? repoRoot : kept?.worktree,
@@ -153,15 +221,31 @@ async function sync($: EngineInterface): Promise<void> {
       retroPending: kept?.retroPending,
       usage: old?.usage ?? { input: 0, output: 0 },
       log: old?.log ?? [],
-      updated: now,
+      updated: old?.updated ?? now,
     }
     // One session runs one pipeline: a run of another feature still called active was interrupted.
-    const others = list.filter(run => run.feature !== feature).map(run => (ACTIVE.has(run.stage) ? { ...run, stage: 'stopped' } : run))
-    return [...others, next].slice(-20)
-  })
+    const others = list.filter(run => run.feature !== feature).map(run => (ACTIVE.has(run.stage) ? stopped(run, now) : run))
+    const built = finalise([...others, next.stage === 'stopped' ? stopped(next, now) : next].slice(-20), now)
+    // `updated` moves only with something drawn, so a poll that finds nothing new changes nothing.
+    return drawn(built) === drawn(list) ? built : built.map(run => (run.feature === feature ? { ...run, updated: now } : run))
+  }
+  const current = await read($, runs)
+  const built = build(current)
+  // A write redraws the pane, so a poll that finds the same list writes nothing.
+  const changed = JSON.stringify(built) !== JSON.stringify(current)
+  if (changed) await update($, runs, build)
   const active = activeRun(await read($, runs), now)
+  heartbeat($, !!active)
+  const activeId = active ? `${active.feature}@${active.started}` : ''
+  const flipped = activeId !== lastActive
+  lastActive = activeId
   if (active) {
-    const id = `${active.feature}@${active.started}`
+    const id = activeId
+    if (flipped) {
+      // An agent that is not a kitsune: one was shown for the run before. It is not the new run's.
+      const stale = await read($, agentNow)
+      if (stale && !stale.type.startsWith('kitsune:')) await update($, agentNow, () => null)
+    }
     if ((await read($, opened)) !== id) {
       await update($, opened, () => id)
       try {
@@ -174,7 +258,7 @@ async function sync($: EngineInterface): Promise<void> {
     }
   }
   await refreshStatus($, now)
-  $.ui.invalidate('ui.render')
+  if ((changed && drawn(built) !== drawn(current)) || flipped) $.ui.invalidate('ui.render')
 }
 
 // A session owns a run when its own Agent call spawns a kitsune: agent while the file names that run
@@ -186,8 +270,40 @@ async function claim($: EngineInterface): Promise<void> {
   await update($, runs, list => list.map(run => (run.feature === file.feature ? { ...run, owned: true, repo: commonDir } : run)))
 }
 
+// The active run records the agent under the entry the file names as running when the call starts,
+// but only when this session owns the run. Nothing to add writes nothing.
+async function addAgent($: EngineInterface, agent: Pick<AgentRun, 'type' | 'model' | 'description' | 'startedAt'>): Promise<void> {
+  if (!activeRun(await read($, runs), agent.startedAt)?.owned) return
+  await update($, runs, list => {
+    const active = activeRun(list, agent.startedAt)
+    if (!active?.owned) return list
+    const entry = active.stages.findIndex(stage => stage.status === 'running')
+    const added: AgentRun = { ...agent, entry, lastTool: '', status: 'running' }
+    return list.map(run => (run.feature === active.feature ? { ...run, agents: [...run.agents, added] } : run))
+  })
+}
+
+// Changes every running agent `match` picks, in whichever run holds it, and says whether it changed one.
+// Nothing matched writes nothing: the engine redraws a pane on every write to a value it read.
+async function patchAgents($: EngineInterface, match: (agent: AgentRun) => boolean, fields: Partial<AgentRun>): Promise<boolean> {
+  const hit = (agent: AgentRun) => agent.status === 'running' && match(agent)
+  if (!(await read($, runs)).some(run => run.agents.some(hit))) return false
+  await update($, runs, list => list.map(run => ({ ...run, agents: run.agents.map(agent => (hit(agent) ? { ...agent, ...fields } : agent)) })))
+  return true
+}
+
+// Changes the working agent when `match` picks it, and says whether it did. Nothing matched writes nothing.
+async function patchAgentNow($: EngineInterface, match: (agent: AgentNow) => boolean, change: (agent: AgentNow) => AgentNow | null): Promise<boolean> {
+  const now = await read($, agentNow)
+  if (!now || !match(now)) return false
+  // An agent the pane no longer draws (its run ended) is neither written nor redrawn.
+  if (!showAgent(now, activeRun(await read($, runs), await $.clock.now()))) return false
+  await update($, agentNow, agent => (agent && match(agent) ? change(agent) : agent))
+  return true
+}
+
 // Another agent started meanwhile keeps the line.
-const endAgent = ($: EngineInterface, startedAt: number) => update($, agentNow, agent => (agent?.startedAt === startedAt ? null : agent))
+const endAgent = ($: EngineInterface, startedAt: number) => patchAgentNow($, agent => agent.startedAt === startedAt, () => null)
 
 const toastOnce = ($: EngineInterface, feature: string, text: string): void => {
   if (toasted.get(feature) === text) return
@@ -466,15 +582,56 @@ async function appendLog($: EngineInterface, feature: string, line: LogLine): Pr
   $.ui.invalidate('ui.render')
 }
 
-const stageRow = (stage: Stage, run: Run, now: number): string => {
-  if (stage.status === 'todo') return `· ${stage.name}`
-  const running = stage.status === 'running'
-  const from = Date.parse(stage.started ?? '')
-  const to = running ? now : Date.parse(stage.ended ?? '')
-  const time = Number.isNaN(from) || Number.isNaN(to) ? '' : ` ${mins(to - from)}`
-  const name = running && stage.name === 'fix' ? `fix ${run.fixRounds}/3` : stage.name
-  return `${running ? '▶' : '✔'} ${name}${time}`
+async function readIcon($: EngineInterface): Promise<string | null> {
+  try {
+    const { base64 } = await $.fs.read(`${$.plugin.root}/.claude-plugin/icon-64.png`, { as: 'bytes' })
+    return typeof base64 === 'string' && base64 ? base64 : null
+  } catch {
+    return null
+  }
 }
+
+// The desktop pane has no image element and draws an Svg as an image, so the PNG rides inside one.
+const iconSvg = (png: string): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><image href="data:image/png;base64,${png}" width="64" height="64"/></svg>`
+
+// One row of the runbook. `ms` is null while no entry of the step has a time.
+type Step = { name: string; status: Stage['status']; ms: number | null; agents: AgentRun[] }
+
+const FEATURE_STEPS = ['shape', 'build', 'review', 'verify', 'ship']
+const SEND_BACK_STEPS = ['fix', 'review', 'verify', 'ship']
+
+// The step an entry fills: the first entry the first step that takes entries (shape takes none),
+// a later one the step of its name, a fix the review step, since the fix rounds are the review loop.
+const stepOf = (steps: string[], name: string, index: number): string | null => {
+  if (index === 0) return steps[0] === 'shape' ? steps[1]! : steps[0]!
+  if (name === 'fix') return 'review'
+  return name !== 'shape' && steps.includes(name) ? name : null
+}
+
+// The fixed steps of a run, filled from the entries of its state file. Pure: the pane draws what this returns.
+function runbook(run: Pick<Run, 'stage' | 'started' | 'stages' | 'agents'>, now: number): Step[] {
+  const steps = run.stages[0]?.name === 'fix' ? SEND_BACK_STEPS : FEATURE_STEPS
+  const filled = run.stages.map((stage, index) => stepOf(steps, stage.name, index))
+  const live = isActive(run, now)
+  let behind = false
+  return steps.map(name => {
+    if (name === 'shape') return { name, status: 'done', ms: null, agents: [] }
+    // An entry still to come fills nothing yet.
+    const entries = run.stages.filter((stage, index) => filled[index] === name && stage.status !== 'todo')
+    const status: Stage['status'] = entries.some(stage => stage.status === 'running') ? 'running' : !entries.length || behind ? 'todo' : 'done'
+    behind ||= status === 'running'
+    // A running entry counts to now while the run is on. In a run that ended it has no end, so it adds nothing.
+    const times = entries
+      .map(stage => (stage.status === 'running' ? (live ? now : NaN) : Date.parse(stage.ended ?? '')) - Date.parse(stage.started ?? ''))
+      .filter(ms => !Number.isNaN(ms))
+    const agents = run.agents.filter(agent => agent.entry >= 0 && filled[agent.entry] === name)
+    return { name, status, ms: times.length ? times.reduce((a, b) => a + b, 0) : null, agents }
+  })
+}
+
+const agentRow = (agent: AgentRun, now: number): string =>
+  `${shortType(agent.type)} · ${agent.model} · ${mins((agent.endedAt ?? now) - agent.startedAt)}${agent.lastTool ? ` · ${agent.lastTool}` : ''} · ${agent.status}`
 
 // The pipeline names a model only to override the agent file, so the file is where it usually is.
 async function agentFileModel($: EngineInterface, type: string): Promise<string> {
@@ -490,9 +647,14 @@ async function agentFileModel($: EngineInterface, type: string): Promise<string>
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     idle = true
+    lastActive = ''
+    unreadable = 0
+    icon = await readIcon($)
     await findGitDir($)
     await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: pipelines, queue, run log' })
     stopPolling?.()
+    stopBeat?.()
+    stopBeat = null
     const stopSync = $.clock.every(POLL_MS, () => sync($)).cancel
     const stopWatch = $.clock.every(WATCH_MS, () => watchTick($)).cancel
     stopPolling = () => {
@@ -532,13 +694,19 @@ export const register: Register = on => {
     const done = await next(e)
     if (e.agentId === undefined) idle = true
     else {
-      await update($, agentNow, agent => (agent?.agentId === e.agentId ? null : agent))
-      await refreshStatus($, await $.clock.now())
-      $.ui.invalidate('ui.render')
+      // A subagent nothing tracks ends without a write or a redraw.
+      const ended = await patchAgentNow($, agent => agent.agentId === e.agentId, () => null)
+      const status = e.reason === 'answer' ? 'done' : 'failed'
+      const listed = await patchAgents($, agent => agent.agentId === e.agentId, { endedAt: await $.clock.now(), status })
+      if (ended || listed) {
+        await refreshStatus($, await $.clock.now())
+        $.ui.invalidate('ui.render')
+      }
     }
     const usage = e.usage
     const now = await $.clock.now()
-    if (usage) {
+    // With no run on, the token count is nobody's, and a write would redraw the pane.
+    if (usage && activeRun(await read($, runs), now)) {
       await update($, runs, list => {
         const active = activeRun(list, now)
         if (!active) return list
@@ -561,35 +729,62 @@ export const register: Register = on => {
     const call = e as { subagent_type?: string; model?: string; description?: string; prompt?: string }
     const isAgentCall = e.tool === 'Agent' && e.agentId === undefined
     const startedAt = await $.clock.now()
+    // The pane draws an agent while a run is on or when it is a kitsune: one (the rule of showAgent).
+    // Any other agent with no run on is nobody's: it is neither written nor redrawn.
+    let shown = false
     if (isAgentCall) {
       const type = call.subagent_type ?? 'general-purpose'
       const model = call.model ?? (await agentFileModel($, type))
-      await update($, agentNow, () => ({ type, model, description: call.description ?? '', startedAt, lastTool: '' }))
       if (type === 'kitsune:retro') {
+        shown = true
+        await update($, agentNow, () => ({ type, model, description: call.description ?? '', startedAt, lastTool: '' }))
         // The retro runs after the merge and owns nothing. It ends the watch of the feature its prompt names,
         // so a by-hand retro is not followed by a second one from the next poll.
         const named = String(call.prompt ?? '').split(/[^\w-]+/)
         await update($, runs, list => list.map(run => (named.includes(run.feature) ? { ...run, watch: 'off', merged: true } : run)))
-      } else if (type.startsWith('kitsune:')) await claim($)
-      await refreshStatus($, startedAt)
-    } else {
-      // Only the agent's own calls: the orchestrator's tools run beside it.
-      await update($, agentNow, agent => (agent?.agentId !== undefined && agent.agentId === e.agentId ? { ...agent, lastTool: e.tool } : agent))
+      } else {
+        // The entry is read at call time: a kitsune: agent claims, which reads the file, any other reads it here.
+        await (type.startsWith('kitsune:') ? claim($) : sync($))
+        shown = type.startsWith('kitsune:') || !!activeRun(await read($, runs), startedAt)
+        if (shown) {
+          await update($, agentNow, () => ({ type, model, description: call.description ?? '', startedAt, lastTool: '' }))
+          await addAgent($, { type, model, description: call.description ?? '', startedAt })
+        }
+      }
+      if (shown) {
+        await refreshStatus($, startedAt)
+        $.ui.invalidate('ui.render')
+      }
+    } else if (e.agentId !== undefined) {
+      // Only the agent's own calls: the orchestrator's tools run beside it. A call of the session itself,
+      // or of a subagent nothing tracks, writes nothing and redraws nothing.
+      const working = await patchAgentNow($, agent => agent.agentId === e.agentId, agent => ({ ...agent, lastTool: e.tool }))
+      const listed = await patchAgents($, agent => agent.agentId === e.agentId, { lastTool: e.tool })
+      if (working || listed) $.ui.invalidate('ui.render')
     }
-    $.ui.invalidate('ui.render')
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)
     } catch (error) {
-      await endAgent($, startedAt)
+      if (isAgentCall) {
+        await endAgent($, startedAt)
+        await patchAgents($, agent => agent.startedAt === startedAt && !agent.agentId, { endedAt: await $.clock.now(), status: 'failed' })
+      }
       throw error
     }
-    if (isAgentCall) {
+    if (isAgentCall && shown) {
       // The engine launches the agent in the background and answers at once. The turn.complete with this agentId ends the line.
       const launched = (ran.result as { status?: string; agentId?: string } | undefined)
       const agentId = launched?.status === 'async_launched' ? launched.agentId : undefined
-      if (agentId) await update($, agentNow, agent => (agent?.startedAt === startedAt ? { ...agent, agentId } : agent))
-      else await endAgent($, startedAt)
+      const mine = (agent: { startedAt: number; agentId?: string }) => agent.startedAt === startedAt && !agent.agentId
+      if (agentId) {
+        await update($, agentNow, agent => (agent?.startedAt === startedAt ? { ...agent, agentId } : agent))
+        await patchAgents($, mine, { agentId })
+      } else {
+        // It ran in the foreground and has already ended.
+        await endAgent($, startedAt)
+        await patchAgents($, mine, { endedAt: await $.clock.now(), status: ran.isError || ran.deny ? 'failed' : 'done' })
+      }
       await refreshStatus($, await $.clock.now())
       $.ui.invalidate('ui.render')
     }
@@ -604,45 +799,102 @@ export const register: Register = on => {
   }).catch((_$, e, next) => (next.called ? undefined : next(e)))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, runs)
     const waiting = await read($, queue)
+    const toggled = await read($, expanded)
     const now = await $.clock.now()
     const minutes = (run: Run) => Math.max(0, Math.round((now - Date.parse(run.started)) / 60000))
     const agent = await read($, agentNow)
     const k = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
     const active = activeRun(list, now)
-    const recent = [...list].sort((a, b) => b.updated - a.updated).slice(0, 6)
-
-    return (
-      <Box flexDirection="column">
-        <Text>=^.^=</Text>
-        {recent.length === 0 && (
-          <Text dimColor>No pipeline has run in this session. /kitsune:feature or /kitsune:pipeline starts one, /kitsune:queue lines them up.</Text>
+    // The latest run is the active one, else the one updated last. Only it shows its runbook.
+    const [latest, ...rest] = active ? [active, ...list.filter(run => run !== active)] : [...list].sort((a, b) => b.updated - a.updated)
+    const earlier = rest.sort((a, b) => b.updated - a.updated).slice(0, 5)
+    const spin = SPIN[tick % SPIN.length]
+    // Every step row starts folded, the running one too, since the box shows what runs. Kept per run.
+    const foldKey = (run: Run, step: string) => `${run.feature}@${run.started}/${step}`
+    // Picture elements take no dimColor: the icon stays at full strength and the word beside it carries the state.
+    // A table is completed with every element name, so the surface, not the table, says which one draws.
+    const surface = e.surface
+    const picture = !icon ? (
+      <Text>=^.^=</Text>
+    ) : surface === 'terminal' ? (
+      h($.ui.resolve({ surface, component: e.component }).Image, { source: { png: icon }, columns: 4, rows: 2, alt: 'Kitsune' })
+    ) : surface === 'desktop' || surface === 'vscode' || surface === 'mobile' ? (
+      h($.ui.resolve({ surface, component: e.component }).Svg, { source: iconSvg(icon), alt: 'Kitsune', width: 32, height: 32 })
+    ) : (
+      <Text>=^.^=</Text>
+    )
+    const runLine = (run: Run) => (
+      <Text dimColor={!isActive(run, now)}>
+        {isActive(run, now) ? '▶' : run.stage === 'done' || run.stage === 'merged' ? '✔' : '■'} {run.feature} · {run.stage} · {minutes(run)} min ·{' '}
+        {k(run.usage.input + run.usage.output)} tokens
+        {run.fixRounds ? ` · fix ${run.fixRounds}/3` : ''}
+        {run.blockers ? ` · ${run.blockers} blocker${run.blockers === 1 ? '' : 's'}` : ''}
+        {run.pr ? ` · ${run.pr}` : ''}
+      </Text>
+    )
+    const stepRows = (run: Run) => {
+      const live = isActive(run, now)
+      return runbook(run, now).map(step => {
+        const key = foldKey(run, step.name)
+        const open = !!toggled[key]
+        // A running step of a run that ended was interrupted: it stops, and only a live run moves.
+        const mark = step.status === 'todo' ? '·' : step.status === 'done' ? '✔' : live ? spin : '■'
+        const text = [
+          `${mark} ${step.name}${step.status !== 'todo' && step.ms !== null ? ` ${mins(step.ms)}` : ''}`,
+          step.name === 'review' && run.fixRounds > 0 ? `fix ${run.fixRounds}/3` : '',
+          !open && step.agents.length ? step.agents.map(row => shortType(row.type)).join(', ') : '',
+        ].filter(Boolean).join(' · ')
+        return [
+          <Button key={`${run.feature}/${step.name}`} plain dimColor={step.status === 'todo'} onPress={async () => {
+            await update($, expanded, all => ({ ...all, [key]: !all[key] }))
+            $.ui.invalidate('ui.render')
+          }}>
+            {text}
+          </Button>,
+          ...(open ? step.agents.map(row => <Text>{agentRow(row, now)}</Text>) : []),
+        ]
+      })
+    }
+    // What runs now: the agent, else the stage with the orchestrator, and the run's last denials.
+    // The spinner is there only while a run is on, so a retro after the run moves nothing.
+    const box = (active || showAgent(agent, active)) && (
+      <Box key="now" borderStyle="round" borderDimColor paddingX={1} flexDirection="column">
+        {showAgent(agent, active) ? (
+          [
+            <Text>
+              {active ? `${spin} ` : ''}{shortType(agent.type)} · {agent.model} · {mins(now - agent.startedAt)}
+              {agent.lastTool ? ` · ${agent.lastTool}` : ''}
+            </Text>,
+            agent.description ? <Text dimColor>{agent.description}</Text> : null,
+          ]
+        ) : (
+          <Text>{spin} {active?.stage} · orchestrator</Text>
         )}
-        {recent.map(run => (
-          <Text dimColor={!isActive(run, now)}>
-            {isActive(run, now) ? '▶' : run.stage === 'done' || run.stage === 'merged' ? '✔' : '■'} {run.feature} · {run.stage} · {minutes(run)} min ·{' '}
-            {k(run.usage.input + run.usage.output)} tokens
-            {run.fixRounds ? ` · fix ${run.fixRounds}/3` : ''}
-            {run.blockers ? ` · ${run.blockers} blocker${run.blockers === 1 ? '' : 's'}` : ''}
-            {run.pr ? ` · ${run.pr}` : ''}
-          </Text>
-        ))}
-        {active && active.stages.map(stage => <Text dimColor={stage.status === 'todo'}>{stageRow(stage, active, now)}</Text>)}
-        {showAgent(agent, active) && (
-          <Text>
-            {shortType(agent.type)} · {agent.model} · {mins(now - agent.startedAt)}
-            {agent.lastTool ? ` · ${agent.lastTool}` : ''}
-            {agent.description ? ` · ${agent.description}` : ''}
-          </Text>
-        )}
-        {waiting.length > 0 && <Text dimColor>Queue: {waiting.join(', ')}</Text>}
-        {active && active.log.slice(-5).map(line => (
+        {active?.log.slice(-5).map(line => (
           <Text dimColor>
             {line.tool} {line.what}: {line.text.slice(0, 90)}
           </Text>
         ))}
+      </Box>
+    )
+
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row" gap={1}>
+          {picture}
+          <Text dimColor={!active}>{active ? 'running' : 'idle'}</Text>
+        </Box>
+        {list.length === 0 && (
+          <Text dimColor>No pipeline has run in this session. /kitsune:feature or /kitsune:pipeline starts one, /kitsune:queue lines them up.</Text>
+        )}
+        {latest && runLine(latest)}
+        {latest && stepRows(latest)}
+        {box}
+        {earlier.map(runLine)}
+        {waiting.length > 0 && <Text dimColor>Queue: {waiting.join(', ')}</Text>}
       </Box>
     )
   })
