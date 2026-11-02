@@ -154,8 +154,10 @@ type World = {
   otherWorktreeBranch?: string
   // The run's worktree folder is gone and git still lists it until a prune.
   vanished?: boolean
-  // The local branch feat/alpha does not exist: Max deleted it by hand.
+  // The local branch of the run does not exist: Max deleted it by hand.
   noBranch?: boolean
+  // The run's local branch, feat/alpha unless the test says otherwise.
+  branch?: string
   // `gh pr view` stays out until the test calls gate.releaseGh.
   holdGh?: boolean
   // `ui.open` answers { isPlaced: false } with this reason, as the engine does for an unasked pane on a narrow terminal.
@@ -257,7 +259,7 @@ function setup(on: On, world: World) {
     }
     // Any checkout asked by path, the primary one included, is on the run's branch unless the test says otherwise.
     if (line.startsWith('git -C ') && line.endsWith(' branch --show-current')) return run(`${world.otherWorktreeBranch ?? 'feat/alpha'}\n`)
-    if (line.startsWith('git rev-parse --verify')) return world.noBranch || line !== 'git rev-parse --verify --quiet refs/heads/feat/alpha' ? run('', 1) : run('tip7\n')
+    if (line.startsWith('git rev-parse --verify')) return world.noBranch || line !== `git rev-parse --verify --quiet refs/heads/${world.branch ?? 'feat/alpha'}` ? run('', 1) : run('tip7\n')
     if (line === 'git branch --show-current') return run(`${world.head ?? 'feat/alpha'}\n`)
     seen.commands.push(line)
     if (world.vanished && !pruned && line === 'git branch -D feat/alpha') return run('', 1)
@@ -406,7 +408,8 @@ test('a subagent ending its turn does not make the session idle', async ($, on) 
   expect(seen.submitted).toEqual([])
 })
 
-const MERGED = { state: 'MERGED', baseRefName: 'develop', headRefOid: 'head7' }
+const MERGED = { state: 'MERGED', baseRefName: 'develop', headRefOid: 'head7', headRefName: 'feat/alpha' }
+const STEP = 'feat/alpha-step-2'
 
 test('a merge in the primary checkout moves to the base, deletes the branch, marks it and starts the retro', async ($, on) => {
   const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED })
@@ -430,6 +433,36 @@ test('a merge in the primary checkout moves to the base, deletes the branch, mar
   const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await after.find({ type: 'Text', text: /alpha/ }))?.text).toContain('alpha · merged')
   await after.unmount()
+})
+
+test('a merged PR from a branch other than feat/<feature> moves off that branch and deletes it, not feat/<feature>', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: { ...MERGED, headRefName: STEP }, head: STEP, branch: STEP })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch develop', 'git merge --ff-only origin/develop', `git branch -D ${STEP}`])
+  expect(seen.commands).not.toContain('git branch -D feat/alpha')
+  expect(seen.toasts.at(-1)).toContain(`${STEP} is deleted`)
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('a merged PR whose branch is gone already deletes nothing, claims no deletion, and starts the retro', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: { ...MERGED, headRefName: STEP }, noBranch: true, head: 'develop' })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch'])
+  expect(seen.toasts.at(-1)).toContain(`${STEP} was gone already`)
+  expect(seen.toasts.join('\n')).not.toContain('deleted')
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('gh naming no head branch falls back to feat/<feature>', async ($, on) => {
+  const { headRefName: _, ...noName } = MERGED
+  const { clock, seen, own } = setup(on, { file: DONE, pr: noName })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).toContain('git branch -D feat/alpha')
+  expect(seen.toasts.at(-1)).toContain('feat/alpha is deleted')
+  expect(seen.submitted).toEqual([RETRO])
 })
 
 test('a base that cannot fast-forward says so in the toast and the cleanup finishes', async ($, on) => {
@@ -587,6 +620,25 @@ test('a comment waits when the session is on an unrelated branch, and starts onc
   world.head = 'develop'
   await clock.advance(TWO_MINUTES)
   expect(seen.submitted).toEqual([SEND_BACK])
+})
+
+test('a comment on a PR from a branch other than feat/<feature> starts the send-back while the session is on that branch', async ($, on) => {
+  const world: World = { file: DONE, pr: { state: 'OPEN', baseRefName: 'develop', headRefName: STEP, comments: [OWNER_COMMENT] }, head: STEP }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.toasts.join('\n')).not.toContain('waits')
+  expect(seen.submitted).toEqual([SEND_BACK])
+})
+
+test('a PR branch checked out in another worktree makes the comment wait, though feat/<feature> is free', async ($, on) => {
+  const held = `worktree /repo\nHEAD 1\nbranch refs/heads/develop\n\nworktree ${WORKTREE}\nHEAD 2\nbranch refs/heads/${STEP}\n`
+  const world: World = { file: DONE, pr: { state: 'OPEN', baseRefName: 'develop', headRefName: STEP, comments: [OWNER_COMMENT] }, head: STEP, worktrees: held }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.submitted).toEqual([])
+  expect(seen.toasts[0]).toContain(WORKTREE)
 })
 
 const finished = { state: 'OPEN', comments: [OWNER_COMMENT] }
@@ -762,6 +814,18 @@ test('a worktree that moved to another branch is not removed, and the run\'s bra
   ])
   expect(seen.toasts[0]).toContain('stays')
   expect(seen.submitted).toEqual([RETRO])
+})
+
+test('a merged PR from another branch leaves a worktree still on feat/<feature> alone', async ($, on) => {
+  const world = ranInWorktree({ pr: { state: 'OPEN' }, branch: STEP })
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  backToPrimary(world)
+  world.pr = { ...MERGED, headRefName: STEP }
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands.some(line => line.startsWith('git worktree remove'))).toBe(false)
+  expect(seen.commands).toContain(`git branch -D ${STEP}`)
+  expect(seen.toasts.join('\n')).toContain(`${WORKTREE} is on another branch, so it stays.`)
 })
 
 test('a vanished worktree folder does not stop the cleanup', async ($, on) => {
