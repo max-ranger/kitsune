@@ -20,3 +20,12 @@ docs/plans/
 # Claude Code: personal state stays out, the shared project settings go in (ADR 0017)
 .claude/*
 !.claude/settings.json
+
+# The brain: its shape is committed, its notes stay on this machine. The rule lives here,
+# not in brain/.gitignore, because Basic Memory reads a project's own .gitignore and
+# would then index nothing.
+/brain/**
+!/brain/*/
+!/brain/README.md
+!/brain/*/.gitkeep
+!/brain/schema/*.md

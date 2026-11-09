@@ -1,0 +1,261 @@
+#!/bin/bash
+# Shared helpers for the brain hooks (brain-*.sh). Every brain script sources this
+# file and calls brain_init first:
+#
+#   source "$(dirname "$0")/_brain.sh"
+#   INPUT=$(cat); brain_init "$INPUT"
+#
+# brain_init exits 0 at once, writing nothing anywhere, when
+#   - KITSUNE_INNER is set (this is a nested kitsune model call),
+#   - the brain folder is missing,
+#   - the `brain` project is not in Basic Memory's config (so no default project is
+#     ever created by a hook),
+# and exits 0 after one log line when bm is missing. `brain_init "$INPUT" guard` only
+# sets the variables: the guard denies, so it runs before the brain is registered too.
+#
+# Sets BRAIN_DIR, BRAIN_STATE (brain/.kitsune), BRAIN_SESSION, BRAIN_CWD, BRAIN_REPO,
+# BRAIN_BM, BRAIN_DB, BRAIN_EVENT, BRAIN_PROMPTS.
+# Paths: the brain is ${CLAUDE_PLUGIN_ROOT}/../../../brain (the kitsune checkout's
+# brain/), KITSUNE_BRAIN overrides it. Basic Memory's config dir is
+# $BASIC_MEMORY_CONFIG_DIR, else ~/.basic-memory. Every bm call names the project.
+
+BRAIN_SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+BRAIN_PROMPTS="$BRAIN_SCRIPTS/../prompts"
+export BRAIN_SPACES="me projects decisions infrastructure people learnings sessions tasks"
+# The spaces a hook or a subagent may write: every space but decisions/ (Max's) and
+# sessions/ (written by the retain itself). The import adds decisions/ for its own use.
+BRAIN_WRITABLE=""
+for _s in $BRAIN_SPACES; do
+  case $_s in decisions|sessions) ;; *) BRAIN_WRITABLE+="${BRAIN_WRITABLE:+ }$_s" ;; esac
+done
+unset _s
+export BRAIN_WRITABLE
+
+brain_init() {
+  local input=$1 mode=${2:-} registered
+  if [ "$mode" != guard ] && [ -n "${KITSUNE_INNER:-}" ]; then exit 0; fi
+  BRAIN_DIR=${KITSUNE_BRAIN:-${CLAUDE_PLUGIN_ROOT:-$BRAIN_SCRIPTS/..}/../../../brain}
+  BRAIN_DIR=$(cd "$BRAIN_DIR" 2>/dev/null && pwd -P) || BRAIN_DIR=""
+  BRAIN_STATE=${BRAIN_DIR:+$BRAIN_DIR/.kitsune}
+  BRAIN_CONFIG_DIR=${BASIC_MEMORY_CONFIG_DIR:-$HOME/.basic-memory}
+  BRAIN_DB=${KITSUNE_BRAIN_DB:-$BRAIN_CONFIG_DIR/memory.db}
+  { IFS= read -r BRAIN_SESSION; IFS= read -r BRAIN_CWD; IFS= read -r BRAIN_EVENT; } < <(
+    printf '%s' "$input" | jq -r '(.session_id // "") , (.cwd // "") , (.hook_event_name // "")' 2>/dev/null | tr -d '\r')
+  # The session id names state files: keep it to characters that cannot leave the folder.
+  BRAIN_SESSION=$(printf '%s' "$BRAIN_SESSION" | tr -cd 'A-Za-z0-9_-')
+  [ -n "$BRAIN_SESSION" ] || BRAIN_SESSION=none
+  [ -n "$BRAIN_CWD" ] || BRAIN_CWD=$PWD
+  [ "$mode" = guard ] && return 0
+
+  [ -n "$BRAIN_DIR" ] || exit 0
+  registered=$(jq -r '.projects.brain.path // empty' "$BRAIN_CONFIG_DIR/config.json" 2>/dev/null | tr -d '\r')
+  [ -n "$registered" ] || exit 0
+  # Registered elsewhere: this checkout's brain is not the brain. Nothing is written anywhere.
+  [ "$(cd "$registered" 2>/dev/null && pwd -P)" = "$BRAIN_DIR" ] || exit 0
+  mkdir -p "$BRAIN_STATE" 2>/dev/null || exit 0
+  BRAIN_BM=${KITSUNE_BM:-}
+  [ -z "$BRAIN_BM" ] && [ -x "$HOME/.local/bin/bm" ] && BRAIN_BM="$HOME/.local/bin/bm"
+  [ -z "$BRAIN_BM" ] && BRAIN_BM=$(command -v bm 2>/dev/null)
+  if [ -z "$BRAIN_BM" ]; then brain_log "bm not found"; exit 0; fi
+  BRAIN_REPO=$(brain_repo "$BRAIN_CWD")
+  export BRAIN_DIR BRAIN_STATE BRAIN_SESSION BRAIN_CWD BRAIN_REPO BRAIN_BM BRAIN_DB BRAIN_EVENT
+}
+
+# The repo's folder name: the main checkout's, also from a worktree (the common git dir's parent).
+brain_repo() {
+  local common
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  if [ -n "$common" ]; then basename "$(dirname "$common")"; else basename "$1"; fi
+}
+
+# One JSON line per event in brain/.kitsune/brain.log. Nothing when the state folder is not there.
+brain_log() {
+  [ -n "${BRAIN_STATE:-}" ] && [ -d "$BRAIN_STATE" ] || return 0
+  jq -nc --arg s "$(basename "$0")" --arg id "${BRAIN_SESSION:-}" --arg m "$1" \
+    '{at:(now|todate),script:$s,session:$id,msg:$m}' >> "$BRAIN_STATE/brain.log" 2>/dev/null
+  return 0
+}
+
+# brain_bound <seconds> <command...>: runs the command in its own process group and
+# kills the whole group when the bound passes (exit 124). No `timeout` binary needed.
+brain_bound() {
+  local secs=$1; shift
+  if command -v perl >/dev/null 2>&1; then
+    perl -e '
+      my $t = shift;
+      my $pid = fork;
+      die "fork: $!" unless defined $pid;
+      if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
+      $SIG{ALRM} = sub { kill "KILL", -$pid; kill "KILL", $pid; waitpid($pid, 0); exit 124; };
+      alarm $t;
+      waitpid($pid, 0);
+      exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+    ' "$secs" "$@"
+  else
+    "$@"
+  fi
+}
+
+# brain_bm <args>: one bm call on the brain project, bounded by BRAIN_BM_BOUND seconds
+# (default 30). Prints the end of its output (the error on a failure), returns its exit code.
+brain_bm() {
+  brain_bound "${BRAIN_BM_BOUND:-30}" "$BRAIN_BM" "$@" --project brain --json 2>&1 | tail -c 300
+  return "${PIPESTATUS[0]}"
+}
+
+# brain_space_type <space>: the note type of a space, read from its template.
+brain_space_type() { awk '/^entity:/ { print $2; exit }' "$BRAIN_DIR/schema/$1.md" 2>/dev/null; }
+
+# brain_frame <text> [cap]: wraps brain content in the <kitsune_brain> block (R11).
+# The whole block stays within cap characters (default 10000): the text is cut from the end.
+brain_frame() {
+  local text=$1 cap=${2:-10000} head tail="</kitsune_brain>" room
+  head="<kitsune_brain>
+$(cat "$BRAIN_PROMPTS/framing.md" 2>/dev/null)
+"
+  room=$((cap - ${#head} - ${#tail} - 2))
+  [ "$room" -gt 0 ] || return 0
+  [ "${#text}" -gt "$room" ] && text=${text:0:$room}
+  printf '%s\n%s\n%s' "$head" "$text" "$tail"
+}
+
+# brain_inject <event> <text>: prints the hook JSON that adds <text> as context. Nothing for empty text.
+brain_inject() {
+  [ -n "$2" ] || return 0
+  jq -nc --arg e "$1" --arg t "$2" \
+    '{continue:true,suppressOutput:true,hookSpecificOutput:{hookEventName:$e,additionalContext:$t}}'
+}
+
+# brain_strip: removes injected blocks (<kitsune_brain>, <kitsune_router>, <system-reminder>)
+# and the bash-mode and local-command output blocks from stdin, so nothing the harness
+# injected and nothing Max did not say reaches the model.
+brain_strip() {
+  perl -0777 -pe 's{<kitsune_brain>.*?</kitsune_brain>}{}gs; s{<kitsune_router>.*?</kitsune_router>}{}gs; s{<system-reminder>.*?</system-reminder>}{}gs; s{<(bash-input|bash-stdout|bash-stderr|local-command-stdout)>.*?</\1>}{}gs'
+}
+
+# brain_model <alias> <prompt-file> <input-file> <seconds>: one nested claude -p call on the
+# session's login. No tools, no settings sources (so no plugin hook fires inside it), no
+# session persistence, one turn, KITSUNE_INNER=1 as a second guard. Runs from the temp
+# folder so no project's CLAUDE.md is read. Prints the answer text, nothing on error or timeout.
+brain_model() {
+  local alias=$1 pf=$2 inf=$3 secs=$4 cl prompt out rc
+  cl=$(command -v claude 2>/dev/null)
+  [ -z "$cl" ] && [ -x "$HOME/.local/bin/claude" ] && cl="$HOME/.local/bin/claude"
+  if [ -z "$cl" ]; then brain_log "claude not found"; return 0; fi
+  prompt="$(cat "$pf")
+
+$(cat "$inf")"
+  out=$(cd "${TMPDIR:-/tmp}" && export KITSUNE_INNER=1 && brain_bound "$secs" "$cl" -p "$prompt" \
+    --model "$alias" --output-format json --max-turns 1 --no-session-persistence \
+    --tools "" --setting-sources "" --disable-slash-commands </dev/null 2>/dev/null)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 124 ]; then brain_log "model $alias: cut at the ${secs}s bound"; else brain_log "model $alias: exit $rc"; fi
+    return 0
+  fi
+  printf '%s' "$out" | jq -r 'if type == "object" and (.is_error | not) then (.result // empty) else empty end' 2>/dev/null
+}
+
+# brain_json: the first JSON object in a model's answer (tolerates code fences and prose around it).
+brain_json() {
+  perl -0777 -ne 'print $1 if /(\{.*\})/s' | jq -c . 2>/dev/null
+}
+
+# brain_search <query> <n> [seconds]: Basic Memory's hybrid search, raw JSON out, bounded
+# (20 s unless the caller gives a bound below its hook's timeout).
+brain_search() {
+  brain_bound "${3:-20}" "$BRAIN_BM" tool search "$1" --mode hybrid --json --page-size "$2" --project brain 2>/dev/null
+}
+
+# The words of a text a full-text query uses: three letters or more, no stop words, at most 24.
+_brain_words() {
+  perl -CSD -ne '
+    BEGIN { %stop = map { $_ => 1 } qw(the and for are but not you your with this that from have has was were will what when where which who why how can could would should into about there their them they then than also just like does did done its our out over some such only very more most other any all get got let use using used make made want need please here been being these those each); }
+    for (/\w+/g) { my $w = lc; next if length($w) < 3 || $stop{$w} || $seen{$w}++; push @w, $w; last if @w >= 24 }
+    END { print join(" ", @w) }'
+}
+
+# brain_search_fast <query> <n>: reads Basic Memory's full-text index directly (about 10 ms
+# against about 3 s for a bm call). Prints a JSON array of {title, file_path, lines} or nothing.
+brain_search_fast() {
+  local words fts sql out
+  [ -f "$BRAIN_DB" ] || return 0
+  words=$(printf '%s' "$1" | _brain_words)
+  [ -n "$words" ] || return 0
+  # Words are \w only, so quoting each as "word" cannot break the match syntax or the SQL.
+  fts=$(printf '%s\n' $words | sed 's/.*/"&"/' | paste -sd' ' - | sed 's/" "/" OR "/g')
+  sql="select search_index.file_path as file_path, coalesce(e.title, search_index.file_path) as title,
+    search_index.type as type, coalesce(search_index.category, '') as category,
+    case when search_index.type = 'observation' then search_index.content_snippet
+         else snippet(search_index, 3, '', '', '...', 16) end as line
+    from search_index left join entity e
+      on e.file_path = search_index.file_path and e.project_id = search_index.project_id
+    where search_index match '$fts'
+      and search_index.project_id = (select id from project where name = 'brain')
+    order by rank limit 80"
+  if [ -x /usr/bin/sqlite3 ]; then
+    # Not a read-only open: Basic Memory keeps the database in WAL mode, and a read-only
+    # connection cannot open it while no -shm file exists (measured, error 14). A normal
+    # open keeps SQLite's locking correct, and query_only refuses any write.
+    out=$(/usr/bin/sqlite3 -json -cmd 'PRAGMA query_only = 1' "$BRAIN_DB" "$sql" 2>/dev/null)
+  fi
+  if [ -z "$out" ] && command -v python3 >/dev/null 2>&1; then
+    out=$(python3 -I -c '
+import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA query_only = 1")
+db.row_factory = sqlite3.Row
+print(json.dumps([dict(r) for r in db.execute(sys.argv[2])]))' "$BRAIN_DB" "$sql" 2>/dev/null)
+  fi
+  [ -n "$out" ] || return 0
+  printf '%s' "$out" | jq -c --argjson n "$2" '
+    reduce .[] as $r ([]; if any(.[]; .file_path == $r.file_path)
+      then map(if .file_path == $r.file_path then .rows += [$r] else . end)
+      else . + [{file_path: $r.file_path, title: ($r.title // $r.file_path), rows: [$r]}] end)
+    | map({title, file_path, lines: ([.rows[] | (if .type == "observation" and (.category // "") != "" then "[\(.category)] " else "" end) + ((.line // "") | gsub("\\s+"; " ") | ltrimstr(" "))]
+        | map(select(length > 0)) | unique)})
+    | .[:$n] | select(length > 0)' 2>/dev/null
+}
+
+# brain_recall <query> <n> [seconds]: the fast path, else Basic Memory's own search (bounded
+# by seconds, default 20), in the same shape.
+brain_recall() {
+  local out words
+  out=$(brain_search_fast "$1" "$2")
+  if [ -z "$out" ]; then
+    words=$(printf '%s' "$1" | _brain_words | tr ' ' '|')
+    [ -n "$words" ] || words='.'
+    out=$(brain_search "${1:0:500}" "$2" "${3:-20}" | jq -c --arg re "$words" '
+      [.results[]? | {title, file_path, lines: ((.content // "") | split("\n")
+        | map(select(test("^#|^---") | not) | select(test($re; "i"))) | .[:3])}]
+      | reduce .[] as $r ([]; if any(.[]; .file_path == $r.file_path) then . else . + [$r] end)
+      | select(length > 0)' 2>/dev/null)
+  fi
+  printf '%s' "$out"
+}
+
+# brain_hits <json> [path-prefix-regex] [n]: the hits as text, schema notes and the README left out.
+brain_hits() {
+  printf '%s' "$1" | jq -r --arg only "${2:-.}" --argjson n "${3:-6}" '
+    map(select((.file_path | test("^schema/|^README\\.md$")) | not) | select(.file_path | test($only)))
+    | .[:$n][] | "- \(.title) (\(.file_path))" + ([.lines[:3][] | "\n  " + .] | join(""))' 2>/dev/null
+}
+
+# brain_project_note: the current repo's project note, projects/<repo>.md or the note whose
+# `repo` frontmatter field names the repo. Prints the file path or nothing.
+brain_project_note() {
+  if [ -f "$BRAIN_DIR/projects/$BRAIN_REPO.md" ]; then printf '%s' "$BRAIN_DIR/projects/$BRAIN_REPO.md"; return; fi
+  awk -v r="$BRAIN_REPO" '/^repo:/ { v = $0; sub(/^repo:[[:space:]]*/, "", v); gsub(/["\047[:space:]]/, "", v); if (v == r) { print FILENAME; exit } }' \
+    "$BRAIN_DIR"/projects/*.md 2>/dev/null
+}
+
+# brain_has_relations <file>: succeeds when the note has a `## Relations` heading. An append
+# to such a note goes above it (insert_before_section), so the relations stay last.
+brain_has_relations() {
+  grep -qE '^## Relations[[:space:]]*$' "$1" 2>/dev/null
+}
+
+# brain_body <file>: the note without its frontmatter.
+brain_body() {
+  awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$1" 2>/dev/null
+}

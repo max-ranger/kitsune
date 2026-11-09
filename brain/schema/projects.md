@@ -1,0 +1,74 @@
+---
+title: projects
+type: schema
+tags:
+- schema
+entity: project
+version: 1
+schema:
+  what?(array): string, what the project is and for whom
+  state?(array): string, where it stands now
+  convention?(array): string, a rule this project follows
+  gotcha?(array): string, a trap in this project and its fix
+  command?(array): string, a command worth knowing
+  person?(array): string, who works on it and in which role
+  next?(array): string, what comes next
+settings:
+  validation: warn
+  frontmatter:
+    tags(array): string
+    repo?: string
+    source?: string
+permalink: brain/schema/projects
+---
+
+# Template: projects
+
+One note per repo or product. It says what the thing is, where it stands and what to know before working on it. The session brief shows the note of the repo the session runs in.
+
+## Note type
+
+`project`, in `projects/<repo-folder-name>.md`. The file name is the repo's folder name, so the brief finds it. A product that spans repos names each repo in a `repo` frontmatter field or gets one note per repo.
+
+## Observations
+
+- `what`: what the project is and who it is for.
+- `state`: where it stands now: released, in progress, paused, retired.
+- `convention`: a rule the project follows that its own docs do not already state.
+- `gotcha`: a trap in this project, with its fix.
+- `command`: a command worth knowing, with what it does.
+- `person`: who works on it and in which role.
+- `next`: what comes next.
+
+## Create or update
+
+- Create the note the first time a session works in a repo that has none.
+- Update `state` and `next` in place when they change. A new value replaces the old line.
+- Never copy what the repo's `docs/` already says. Point to it instead.
+
+## Example
+
+```markdown
+---
+title: kitsune
+type: project
+tags: [claude-code, harness]
+repo: kitsune
+source: session 1a2b 2026-11-09
+---
+
+# kitsune
+
+Max's agent OS for Claude Code: gates, skills, agents, the mod and the brain.
+
+## Observations
+
+- [what] Plugin and global config for Claude Code, one user, one machine (session 1a2b, 2026-11-09)
+- [state] The brain is being built on the feat/second-brain branch (session 1a2b, 2026-11-09)
+- [command] bash test.sh runs every suite, validate and shellcheck (session 1a2b, 2026-11-09)
+- [gotcha] The plugin loads from the checkout, so the checked out branch is live in every session (session 1a2b, 2026-11-09)
+
+## Relations
+
+- uses [[Basic Memory]]
+```

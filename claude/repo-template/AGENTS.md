@@ -17,6 +17,10 @@
 
 See `docs/architecture.md`. <!-- One line here only if an entry point is non-obvious. -->
 
+## Knowledge
+
+Repo knowledge lives in `docs/`. Everything else lives in the brain, the Basic Memory project `brain` in the kitsune checkout. The kitsune hooks bring it into the session, more comes from `bm tool search`, and changes go through `bm tool write` and `bm tool edit`.
+
 ## Conventions & Gotchas
 
 - Never add `Co-Authored-By` lines to commits.

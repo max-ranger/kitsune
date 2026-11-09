@@ -106,7 +106,7 @@ This is a checkable test, not a vibe. It also has a floor: if you've gone severa
 
 ## Ranger additions
 
-- Facts are the interviewer's job, never the user's: anything that can be looked up in the repo, the docs, the handbook or the web is looked up; the user is asked only for decisions.
+- Facts are the interviewer's job, never the user's: anything that can be looked up in the repo, the docs, the brain or the web is looked up; the user is asked only for decisions.
 - Two questions that find the expensive mistakes: "what would make this a failure even if it technically works?" (the anti-goals) and "what would make you wince if I got it wrong?"
 - Batched challenge rounds (the `grill` skill: whole frontier per round, numbered, recommendation attached) are for attacking a plan; the one-question interview above is for understanding an ask. Do not mix them in one turn.
 

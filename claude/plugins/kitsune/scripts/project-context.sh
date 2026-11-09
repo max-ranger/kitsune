@@ -1,6 +1,6 @@
 #!/bin/bash
-# SessionStart: point the session at the repo's own docs (the solo-dev SDLC layout)
-# and at the handbook repo for cross-repo knowledge.
+# SessionStart: point the session at the repo's own docs (the solo-dev SDLC layout).
+# Cross-repo knowledge arrives through the brain brief (brain-brief.sh).
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
 mk_init "$INPUT"
@@ -14,9 +14,5 @@ if [ -f "$ROOT/docs/overview.md" ]; then
 else
   MSG="📁 This repo has no docs/ yet. Before the first feature-sized change, scaffold it from kitsune/claude/repo-template/docs (overview, architecture, decisions, specs, review policy). Decisions and specs belong in the repo, not outside it."
 fi
-
-HANDBOOK="$HOME/Code/handbook"
-[ -f "$HANDBOOK/docs/overview.md" ] && [ "$ROOT" != "$HANDBOOK" ] && MSG="$MSG Cross-repo and non-code knowledge: $HANDBOOK/docs/overview.md (handbook repo)."
-
 
 jq -nc --arg m "$MSG" '{continue:true,suppressOutput:true,hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$m}}'

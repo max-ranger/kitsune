@@ -1,0 +1,16 @@
+{"type":"summary","summary":"older session"}
+{"type":"user","isMeta":true,"message":{"role":"user","content":"META-LINE-TEXT caveat"}}
+{"type":"user","message":{"role":"user","content":"<kitsune_brain>\nSECRET-INJECTED note text\n</kitsune_brain>\nThe smoke check of demo-repo is now npm run smoke:prod, please remember that."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Noted. Let me look at the package file."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cat package.json"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"TOOL-RESULT-TEXT {\"scripts\":{}}"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"THINKING-TEXT"},{"type":"text","text":"The script is there. In zsh, setopt nullglob changes the no matches found behavior."}]}}
+this line is not JSON
+{"type":"user","message":{"role":"user","content":"Good. Also, gh auth fails in the sandbox without GH_TOKEN, keep that as a learning."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done, I will keep both. <kitsune_router>ROUTER-TEXT</kitsune_router>"}]}}
+{"type":"system","content":"SYSTEM-LINE-TEXT"}
+{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"COMPACT-SUMMARY-TEXT this session is being continued"}}
+{"type":"user","message":{"role":"user","content":"<bash-input>BASH-INPUT-TEXT ls</bash-input>"}}
+{"type":"user","message":{"role":"user","content":"<bash-stdout>BASH-STDOUT-TEXT</bash-stdout><bash-stderr>BASH-STDERR-TEXT</bash-stderr>"}}
+{"type":"user","message":{"role":"user","content":"<bash-stderr>BASH-STDERR-TEXT</bash-stderr>"}}
+{"type":"user","message":{"role":"user","content":"<local-command-stdout>LOCAL-STDOUT-TEXT</local-command-stdout>"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Agent","input":{"description":"x","prompt":"Build step two, the migrations run against the supabase pooler"}}]}}

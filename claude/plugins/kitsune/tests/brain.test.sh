@@ -1,0 +1,729 @@
+#!/bin/bash
+# Tests for the brain hooks (brain-*.sh, _brain.sh, bm.sh) against a throwaway brain:
+# its own Basic Memory config dir, its own folder, and a fake `claude` on PATH that
+# records its arguments and environment and prints canned JSON. No test calls a model.
+# Needs bash, jq, perl, git and Basic Memory's bm (~/.local/bin/bm).
+#   bash claude/plugins/kitsune/tests/brain.test.sh
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPTS="$HERE/../scripts"
+ROOT="$(cd "$HERE/../../../.." && pwd)"
+T=$(mktemp -d "${TMPDIR:-/tmp}/kitsune-brain.XXXXXX")
+T=$(cd "$T" && pwd -P)
+REPO_NOTES=()
+cleanup() {
+  rm -rf "$T"
+  for f in "${REPO_NOTES[@]}"; do rm -f "$f"; done
+}
+trap cleanup EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset KITSUNE_INNER CLAUDE_PLUGIN_ROOT KITSUNE_BM KITSUNE_BRAIN_DB KITSUNE_ROUTER
+REAL_HOME=$HOME
+export PATH="$T/bin:$HOME/.local/bin:$PATH"
+export BASIC_MEMORY_CONFIG_DIR="$T/bmcfg" KITSUNE_BRAIN="$T/brain"
+B="$T/brain"
+mkdir -p "$T/bin" "$T/fake" "$T/home" "$T/bmcfg" "$B"
+command -v bm >/dev/null 2>&1 || { echo "bm not found (uv tool install basic-memory)"; exit 1; }
+
+PASS=0; FAIL=0
+ok() { if eval "$2"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL  $1"; fi; }
+
+# The fake claude: call n writes argv.n (one argument per line), prompt.n and env.n, then
+# answers with extract.json, triage.json, router.json, import-<document name>.json or default.json
+# by the prompt's first line.
+# FAKE_SLEEP makes it hang past a bound.
+export FAKE="$T/fake"
+cat > "$T/bin/claude" <<'EOF'
+#!/bin/bash
+n=$(( $(cat "$FAKE/count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE/count"
+printf '%s\n' "$@" > "$FAKE/argv.$n"
+printf 'KITSUNE_INNER=%s\n' "${KITSUNE_INNER:-}" > "$FAKE/env.$n"
+prompt=""; while [ $# -gt 0 ]; do [ "$1" = -p ] && { prompt=$2; break; }; shift; done
+printf '%s' "$prompt" > "$FAKE/prompt.$n"
+[ -n "${FAKE_SLEEP:-}" ] && sleep "$FAKE_SLEEP" >/dev/null 2>&1
+case $prompt in
+  "# Retain: extract"*) f=$FAKE/extract.json ;;
+  "# Retain: triage"*) f=$FAKE/triage.json ;;
+  "# Router"*) f=$FAKE/router.json ;;
+  "# Import"*) src=$(printf '%s\n' "$prompt" | sed -n 's/^Source file: //p' | head -1); f=$FAKE/import-$(basename "$src" .md).json ;;
+  *) f=$FAKE/default.json ;;
+esac
+jq -n --rawfile r "$f" '{type:"result",subtype:"success",is_error:false,result:$r}'
+EOF
+chmod +x "$T/bin/claude"
+echo '{"answer":"canned"}' > "$FAKE/default.json"
+calls() { cat "$FAKE/count" 2>/dev/null || echo 0; }
+
+# hook <script> <json> [args]: runs a brain script. OUT is its stdout, RC its exit code,
+# CTX the additionalContext it injects.
+ctx() { jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null; }
+hook() {
+  OUT=$(printf '%s' "$2" | bash "$SCRIPTS/$1" "${@:3}" 2>/dev/null); RC=$?
+  CTX=$(printf '%s' "$OUT" | ctx)
+}
+framed() { case $1 in "<kitsune_brain>"*"</kitsune_brain>") return 0 ;; *) return 1 ;; esac; }
+
+# ── R2: the shape is committed, the content ignored ──
+for s in me projects decisions infrastructure people learnings sessions tasks; do
+  f="$ROOT/brain/$s/zz-brain-test-$$.md"
+  if [ ! -e "$f" ]; then echo "# test" > "$f"; REPO_NOTES+=("$f"); fi
+  ok "R2 $s note is ignored" "git -C '$ROOT' check-ignore -q 'brain/$s/zz-brain-test-$$.md'"
+done
+ok "R2 state and log are ignored" "git -C '$ROOT' check-ignore -q brain/.kitsune/state.json && git -C '$ROOT' check-ignore -q brain/.kitsune/retain.log"
+for f in brain/README.md brain/schema/README.md brain/schema/me.md brain/me/.gitkeep brain/tasks/.gitkeep; do
+  ok "R2 $f is tracked shape" "! git -C '$ROOT' check-ignore -q '$f'"
+done
+ok "R2 git status shows no note" "[ -z \"\$(git -C '$ROOT' status --porcelain --untracked-files=all brain/ | grep zz-brain-test)\" ]"
+ok "R3 eight templates" "[ \$(ls '$ROOT'/brain/schema/*.md | grep -vc README) -eq 8 ]"
+
+# ── The throwaway brain: the shape from brain/, one note per space, then registered ──
+# Only the shape: the real brain may hold notes and state on this machine.
+cp "$ROOT/brain/README.md" "$B/" && cp -R "$ROOT/brain/schema" "$B/"
+for s in me projects decisions infrastructure people learnings sessions tasks; do mkdir -p "$B/$s"; done
+note() { # note <path> <type> <title> <body...>
+  local p=$1 ty=$2 ti=$3; shift 3
+  printf -- '---\ntitle: %s\ntype: %s\ntags:\n- test\n---\n\n# %s\n\n%s\n' "$ti" "$ty" "$ti" "$*" > "$B/$p"
+}
+note me/profile.md profile Profile "Max builds Kitsune alone.
+
+## Observations
+
+- [preference] Plain words and short sentences (Max, 2026-11-01)
+- [tool] Uses Ghostty as the terminal (Max, 2026-11-01)"
+note projects/demo-repo.md project demo-repo "A demo repo for the brain tests.
+
+## Observations
+
+- [what] Demo app for the brief (session t, 2026-11-01)
+- [state] Version one is in progress (session t, 2026-11-01)
+- [command] npm run smoke checks the deploy (session t, 2026-11-01)"
+note learnings/supabase-pooler.md learning "Supabase pooler" "Prepared statements and the transaction pooler.
+
+## Observations
+
+- [gotcha] The transaction pooler fails with prepared statement already exists (session t, 2026-11-01)
+- [fix] Run migrations against the session pooler on port 5432 (session t, 2026-11-01)"
+note learnings/zsh-globs.md learning "Zsh globs" "Globs that match nothing.
+
+## Observations
+
+- [gotcha] An unquoted glob that matches nothing aborts the zsh command with no matches found (session t, 2026-11-01)
+- [fix] Quote every argument that holds a star (session t, 2026-11-01)"
+note infrastructure/shared-postgres.md service "Shared Postgres" "The shared database.
+
+## Observations
+
+- [where] Container ranger-postgres on the docker context ranger (session t, 2026-11-01)
+
+## Relations
+
+- backs_up_to [[Heron Ledger]]"
+note people/anna-berger.md person "Anna Berger" "A client.
+
+## Observations
+
+- [role] Product owner for the booking app (session t, 2026-11-01)"
+note decisions/subscription.md decision "Subscription only" "Every model call runs on the subscription.
+
+## Observations
+
+- [decision] No API keys (Max, 2026-11-01)"
+note tasks/weekly-invoices.md task "Weekly invoices" "File the invoices.
+
+## Observations
+
+- [goal] Every invoice is filed (session t, 2026-11-01)"
+for d in 01 02 03 04; do
+  note "sessions/2026-11-$d-demo-repo.md" session "2026-11-$d demo-repo" "Worked on the demo on day $d.
+
+## 10:00 session t
+
+- [worked-on] Day $d work (session t, 2026-11-$d)"
+  touch -t "2026110${d#0}1000" "$B/sessions/2026-11-$d-demo-repo.md"
+done
+mkdir -p "$T/work" && git init -q "$T/work/demo-repo" && git init -q "$T/work/other-repo"
+DEMO="$T/work/demo-repo"; OTHER="$T/work/other-repo"
+IN_DEMO=$(jq -nc --arg d "$DEMO" '{session_id:"s1",cwd:$d,hook_event_name:"SessionStart",source:"startup"}')
+
+# ── R12: until the brain project is registered every hook exits 0, prints nothing, writes nothing ──
+HOOKS="brain-brief.sh brain-prompt.sh brain-failure.sh brain-subagent.sh brain-retain.sh"
+all_in() { # every field any brain hook reads
+  jq -nc --arg d "$DEMO" --arg t "$HERE/fixtures/transcript.jsonl" '{session_id:"u1",cwd:$d,hook_event_name:"Stop",
+    prompt:"why does the supabase pooler break prepared statements",error:"no matches found",agent_type:"kitsune:builder",
+    prompt_id:"p",transcript_path:$t}'
+}
+touch "$T/mark"; perl -e 'select(undef,undef,undef,1.1)'
+for h in $HOOKS; do
+  hook "$h" "$(all_in)" --force
+  ok "R12 unregistered: $h exits 0 and prints nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+done
+ok "R12 unregistered: no file created in the brain" "[ ! -e '$B/.kitsune' ] && [ -z \"\$(find '$B' -newer '$T/mark')\" ]"
+ok "R12 unregistered: nothing in the Basic Memory config dir or HOME" "[ -z \"\$(find '$T/bmcfg' '$T/home' -mindepth 1)\" ]"
+ok "R12 unregistered: no model call" "[ \$(calls) -eq 0 ]"
+
+# HOME points at a temp folder during these two calls, so no stray ~/basic-memory is created.
+HOME="$T/home" bm project add brain "$B" --default --local >/dev/null 2>&1
+HOME="$T/home" bm project remove main --local >/dev/null 2>&1
+ok "setup: brain project registered" "jq -e '.projects.brain and (.projects.main | not)' '$BASIC_MEMORY_CONFIG_DIR/config.json' >/dev/null"
+
+# ── R1, R3: every seeded note validates against its template (one bm call) ──
+SCHEMA=$(bm tool schema validate --project brain 2>&1)
+ok "R1 R3 schema check: no errors, no warnings" "printf '%s' \"\$SCHEMA\" | grep -q 'Warnings: 0 | Errors: 0'"
+for ty in profile project decision service person learning session task; do
+  ok "R1 R3 $ty notes validate against their template" "printf '%s' \"\$SCHEMA\" | grep -qE '^- \\*\\*$ty\\*\\*: ([0-9]+)/\\1 valid'"
+done
+
+# unit <function> <args...>: runs one _brain.sh function after brain_init, in a demo session.
+unit() {
+  bash -c 'source "$1/_brain.sh"; brain_init "$2"; shift 2; "$@"' _ "$SCRIPTS" "$IN_DEMO" "$@"
+}
+
+# ── R17: the nested call carries every flag and the marker ──
+printf 'PROMPT TEXT\n' > "$T/p.md"; printf 'INPUT TEXT\n' > "$T/i.md"
+ANSWER=$(unit brain_model sonnet "$T/p.md" "$T/i.md" 10)
+N=$(calls)
+ok "R17 the wrapper prints the result text" "[ \"\$ANSWER\" = '{\"answer\":\"canned\"}' ]"
+for flag in -p --model sonnet --output-format json --max-turns 1 --no-session-persistence --tools --setting-sources --disable-slash-commands; do
+  ok "R17 argv has $flag" "grep -qx -- '$flag' '$FAKE/argv.$N'"
+done
+ok "R17 --tools and --setting-sources are empty" "grep -A1 -x -- --tools '$FAKE/argv.$N' | sed -n 2p | grep -qx '' && grep -A1 -x -- --setting-sources '$FAKE/argv.$N' | sed -n 2p | grep -qx ''"
+ok "R17 the prompt is prompt file then input file" "grep -q 'PROMPT TEXT' '$FAKE/prompt.$N' && grep -q 'INPUT TEXT' '$FAKE/prompt.$N'"
+ok "R17 KITSUNE_INNER=1 in the nested call" "grep -qx 'KITSUNE_INNER=1' '$FAKE/env.$N'"
+
+# ── R12: a nested call that hangs is cut at its bound, without timeout on PATH ──
+START=$(date +%s)
+ANSWER=$(FAKE_SLEEP=30 unit brain_model haiku "$T/p.md" "$T/i.md" 2)
+ok "R12 a hanging model call is cut at the bound" "[ -z \"\$ANSWER\" ] && [ \$((\$(date +%s) - START)) -lt 6 ]"
+ok "R12 the cut is logged" "grep -q 'cut at the 2s bound' '$B/.kitsune/brain.log'"
+
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
+# A fake bm for the cases that must not start a real reindex: it records its arguments.
+cat > "$T/fakebm" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$FAKE/bm.calls"
+EOF
+chmod +x "$T/fakebm"
+
+# ── R7: the brief ──
+touch -t 203001010000 "$B/.kitsune/last-reindex"   # no reindex in the timed case
+T0=$(now_ms)
+hook brain-brief.sh "$IN_DEMO"; BRIEF=$CTX
+T1=$(now_ms)
+ok "R7 brief exits 0" "[ $RC -eq 0 ]"
+ok "R7 brief is framed (R11)" "framed \"\$BRIEF\""
+ok "R7 brief has the profile" "printf '%s' \"\$BRIEF\" | grep -q 'Uses Ghostty as the terminal'"
+ok "R7 brief has the repo's project note" "printf '%s' \"\$BRIEF\" | grep -q 'npm run smoke checks the deploy'"
+ok "R7 brief has the space map" "printf '%s' \"\$BRIEF\" | grep -q 'me 1, projects 1, decisions 1, infrastructure 1, people 1, learnings 2, sessions 4, tasks 1'"
+# R7 budget: a brain full of long notes still shows every part under the cap.
+for k in 1 2 3; do printf -- '---\ntitle: Big %s\ntype: profile\n---\n\n# Big %s\n\n%s\n' "$k" "$k" "$(head -c 2500 /dev/zero | tr '\0' x)" > "$B/me/zz-big-$k.md"; done
+hook brain-brief.sh "$IN_DEMO"; BIG=$CTX
+rm -f "$B"/me/zz-big-*.md
+ok "R7 a full brain keeps the brief under 8000 characters" "[ \${#BIG} -le 8000 ]"
+ok "R7 a full brain still shows the space map and the sessions" "printf '%s' \"\$BIG\" | grep -q '## Notes per space' && printf '%s' \"\$BIG\" | grep -q '## Newest sessions' && printf '%s' \"\$BIG\" | grep -q 'npm run smoke checks the deploy'"
+ok "R7 brief has the three newest sessions" "printf '%s' \"\$BRIEF\" | grep -q '2026-11-04 demo-repo' && printf '%s' \"\$BRIEF\" | grep -q '2026-11-02 demo-repo' && ! printf '%s' \"\$BRIEF\" | grep -q '2026-11-01 demo-repo'"
+ok "R7 brief shows a session's first paragraph" "printf '%s' \"\$BRIEF\" | grep -q 'Worked on the demo on day 04'"
+ok "R7 brief is at most 8,000 characters" "[ \${#BRIEF} -le 8000 ]"
+ok "R7 brief takes under two seconds ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt 2000 ]"
+IN_OTHER=$(jq -nc --arg d "$OTHER" '{session_id:"s1",cwd:$d,hook_event_name:"SessionStart",source:"startup"}')
+hook brain-brief.sh "$IN_OTHER"; OTHER_BRIEF=$CTX
+ok "R7 no project note for a repo without one" "framed \"\$OTHER_BRIEF\" && ! printf '%s' \"\$OTHER_BRIEF\" | grep -q 'Project note'"
+mkdir -p "$T/work/longname"; printf -- '---\ntitle: Long\ntype: project\nrepo: longname\ntags:\n- t\n---\n\n# Long\n\n- [what] Found by its repo field\n' > "$B/projects/long-product.md"
+hook brain-brief.sh "$(jq -nc --arg d "$T/work/longname" '{session_id:"s1",cwd:$d}')"
+ok "R7 project note found by its repo field" "printf '%s' \"\$CTX\" | grep -q 'Found by its repo field'"
+rm -f "$B/projects/long-product.md"
+for i in 1 2 3 4 5 6 7 8; do note "me/big-$i.md" profile "Big $i" "$(head -c 3000 /dev/zero | tr '\0' 'x')"; done
+hook brain-brief.sh "$IN_DEMO"; BIG=$CTX
+ok "R7 a large brain is cut to 8,000 characters" "framed \"\$BIG\" && [ \${#BIG} -le 8000 ]"
+rm -f "$B"/me/big-*.md
+# A note newer than the last reindex starts one bm reindex in the background.
+touch -t 202001010000 "$B/.kitsune/last-reindex"
+KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$FAKE/bm.calls" ] && break; perl -e 'select(undef,undef,undef,0.2)'; done
+ok "R5 R7 a hand edit starts a reindex" "grep -qx 'reindex --project brain' '$FAKE/bm.calls'"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$B/.kitsune/last-reindex" -nt "$B/me/profile.md" ] && break; perl -e 'select(undef,undef,undef,0.2)'; done
+ok "R7 the marker moves after a reindex that succeeded" "[ '$B/.kitsune/last-reindex' -nt '$B/me/profile.md' ]"
+cat > "$T/failbm" <<'EOF2'
+#!/bin/bash
+exit 1
+EOF2
+chmod +x "$T/failbm"
+touch -t 202001010000 "$B/.kitsune/last-reindex"
+KITSUNE_BM="$T/failbm" hook brain-brief.sh "$IN_DEMO"; perl -e 'select(undef,undef,undef,1)'
+ok "R7 the marker stays when the reindex failed" "[ '$B/.kitsune/last-reindex' -ot '$B/me/profile.md' ]"
+touch -t 202001010000 "$B/.kitsune/last-reindex"
+KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; perl -e 'select(undef,undef,undef,1)'
+: > "$FAKE/bm.calls"
+KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; perl -e 'select(undef,undef,undef,0.5)'
+ok "R7 no reindex when nothing changed" "[ ! -s '$FAKE/bm.calls' ]"
+
+# ── R8: recall per prompt ──
+prompt_in() { jq -nc --arg d "$DEMO" --arg p "$2" --arg s "$1" '{session_id:$s,cwd:$d,hook_event_name:"UserPromptSubmit",prompt:$p}'; }
+T0=$(now_ms)
+hook brain-prompt.sh "$(prompt_in r1 'why does the supabase pooler break prepared statements')"
+T1=$(now_ms)
+ok "R8 recall exits 0" "[ $RC -eq 0 ]"
+ok "R8 recall is framed (R11)" "framed \"\$CTX\""
+ok "R8 recall has title and path" "printf '%s' \"\$CTX\" | grep -qF -- '- Supabase pooler (learnings/supabase-pooler.md)'"
+ok "R8 recall has the matching lines" "printf '%s' \"\$CTX\" | grep -q 'prepared statement already exists'"
+ok "R8 recall leaves out the templates" "! printf '%s' \"\$CTX\" | grep -q '(schema/'"
+ok "R8 at most six notes" "[ \$(printf '%s' \"\$CTX\" | grep -c '^- .*(.*\.md)\$') -le 6 ]"
+ok "R8 recall takes under five seconds ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt 5000 ]"
+KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in r5 'why does the supabase pooler break prepared statements')"
+ok "R8 the recall reads the index directly, without a bm call" "printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md'"
+hook brain-prompt.sh "$(prompt_in r1 'why does the supabase pooler break prepared statements')"
+ok "R8 the same note is not injected again in the session" "! printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md'"
+hook brain-prompt.sh "$(prompt_in r2 'why does the supabase pooler break prepared statements')"
+ok "R8 another session gets it" "printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md'"
+for i in 1 2 3 4 5 6 7 8 9; do hook brain-prompt.sh "$(prompt_in r1 "short $i")"; done
+hook brain-prompt.sh "$(prompt_in r1 'why does the supabase pooler break prepared statements')"
+ok "R8 it comes back after ten prompts" "printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md'"
+hook brain-prompt.sh "$(prompt_in r3 'supabase pooler')"
+ok "R8 a two-word prompt gets nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+hook brain-prompt.sh "$(prompt_in r3 '/kitsune:feature supabase pooler prepared statements again')"
+ok "R8 a slash command gets nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+# A relation row of the index has no snippet (NULL): the fast path must still answer.
+rm -f "$FAKE/bm.calls"
+KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in r6 'where does the shared postgres back up to heron ledger')"
+ok "R8 a query that matches a relation row gets hits from the index" "printf '%s' \"\$CTX\" | grep -q 'infrastructure/shared-postgres.md' && [ ! -s '$FAKE/bm.calls' ]"
+KITSUNE_BRAIN_DB="$T/missing.db" hook brain-prompt.sh "$(prompt_in r4 'the zsh glob says no matches found again')"
+ok "R8 without the index the recall falls back to bm search" "printf '%s' \"\$CTX\" | grep -q 'learnings/zsh-globs.md'"
+
+# ── R20: the router ──
+LONG='poke holes in my plan to move the shared database to a new host this week'
+router_said() { printf '%s' "$CTX" | grep -c '<kitsune_router>'; }
+answer() { jq -nc --arg s "$1" --arg w "$2" --argjson c "$3" '{skill:$s,why:$w,confidence:$c}' > "$FAKE/router.json"; }
+answer kitsune:grill "the prompt asks to stress-test a plan" 0.9
+C0=$(calls); T0=$(now_ms)
+hook brain-prompt.sh "$(prompt_in rt1 "$LONG")"
+T1=$(now_ms); N=$(calls)
+ok "R20 a twelve-word prompt calls the model once" "[ $RC -eq 0 ] && [ $N -eq $((C0 + 1)) ]"
+ok "R17 R20 the router runs on haiku" "grep -A1 -x -- --model '$FAKE/argv.$N' | grep -qx haiku"
+ok "R20 the model gets the catalogue" "grep -qF '| \`kitsune:feature\` | skill | yes |' '$FAKE/prompt.$N' && grep -qF '| \`impeccable:impeccable\` |' '$FAKE/prompt.$N'"
+ok "R20 the model gets the prompt" "grep -qF '$LONG' '$FAKE/prompt.$N'"
+ok "R20 the line is injected in its wrapper" "printf '%s' \"\$CTX\" | grep -qxF \"<kitsune_router>Kitsune's router read this prompt against the skill catalogue and suggests invoking kitsune:grill first (the prompt asks to stress-test a plan). The user's own words win over this suggestion.</kitsune_router>\""
+ok "R11 R20 the router line is not inside the brain block" "! printf '%s' \"\$CTX\" | awk '/<kitsune_brain>/,/<\\/kitsune_brain>/' | grep -q kitsune_router"
+ok "R20 the hook stays fast with an instant model ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt 3000 ]"
+hook brain-prompt.sh "$(prompt_in rt2 'why does the supabase pooler break prepared statements when migrations run against it in production')"
+ok "R20 recall and router come as two blocks in one context" "framed \"\$(printf '%s' \"\$CTX\" | sed -n '/<kitsune_brain>/,/<\\/kitsune_brain>/p')\" && printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md' && [ \$(router_said) -eq 1 ] && [ \"\$(printf '%s' \"\$CTX\" | tail -1 | cut -c1-16)\" = '<kitsune_router>' ]"
+answer grill "a bare name" 0.8
+hook brain-prompt.sh "$(prompt_in rt3 "$LONG")"
+ok "R20 a bare skill name is matched to its catalogue name" "printf '%s' \"\$CTX\" | grep -q 'suggests invoking kitsune:grill first (a bare name)'"
+answer kitsune:grill "not sure" 0.5
+hook brain-prompt.sh "$(prompt_in rt4 "$LONG")"
+ok "R20 confidence under 0.7 injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
+answer kitsune:made-up "a guess" 0.95
+hook brain-prompt.sh "$(prompt_in rt5 "$LONG")"
+ok "R20 a skill not in the catalogue injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
+answer kitsune:queue "only Max starts it" 0.95
+hook brain-prompt.sh "$(prompt_in rt6 "$LONG")"
+ok "R20 a skill the model may not invoke injects nothing" "[ \$(router_said) -eq 0 ]"
+answer kitsune:builder "an agent" 0.95
+hook brain-prompt.sh "$(prompt_in rt7 "$LONG")"
+ok "R20 an agent is not suggested as a skill" "[ \$(router_said) -eq 0 ]"
+answer none "no skill fits" 0.9
+hook brain-prompt.sh "$(prompt_in rt8 "$LONG")"
+ok "R20 none injects nothing" "[ \$(router_said) -eq 0 ]"
+echo 'not json at all' > "$FAKE/router.json"
+hook brain-prompt.sh "$(prompt_in rt9 "$LONG")"
+ok "R20 an answer that is not JSON injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
+answer kitsune:grill "the prompt asks to stress-test a plan" 0.9
+C0=$(calls); KITSUNE_ROUTER=off hook brain-prompt.sh "$(prompt_in rt10 "$LONG")"
+ok "R20 KITSUNE_ROUTER=off makes no model call" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ] && [ \$(router_said) -eq 0 ]"
+C0=$(calls); hook brain-prompt.sh "$(prompt_in rt11 'please poke holes in my plan to move the database now')"
+ok "R20 an eleven-word prompt makes no model call" "[ \$(calls) -eq $C0 ]"
+C0=$(calls); hook brain-prompt.sh "$(prompt_in rt12 "/kitsune:grill $LONG")"
+ok "R20 a slash command makes no model call" "[ \$(calls) -eq $C0 ] && [ -z \"\$OUT\" ]"
+T0=$(now_ms); FAKE_SLEEP=30 hook brain-prompt.sh "$(prompt_in rt13 "$LONG")"; T1=$(now_ms)
+ok "R20 a model past the bound injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
+ok "R20 the hook returns soon after the six-second bound ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt 7500 ]"
+ok "R20 the cut is logged" "grep -q 'model haiku: cut at the 6s bound' '$B/.kitsune/brain.log'"
+
+# ── R9: recall on failure ──
+hook brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"f1",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_input:{command:"ls *.xyz"},error:"zsh: no matches found: *.xyz"}')"
+ok "R9 failure exits 0" "[ $RC -eq 0 ]"
+ok "R9 failure is framed (R11)" "framed \"\$CTX\""
+ok "R9 failure recall names the learning" "printf '%s' \"\$CTX\" | grep -q 'learnings/zsh-globs.md'"
+ok "R9 only learnings and projects" "! printf '%s' \"\$CTX\" | grep -qE '\((me|sessions|decisions|people|tasks|infrastructure)/'"
+hook brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"f1",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",error:""}')"
+ok "R9 an empty error injects nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+
+# ── R10: subagents get the brief ──
+hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" --arg t "$HERE/fixtures/transcript.jsonl" '{session_id:"a1",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x1",agent_type:"kitsune:builder",transcript_path:$t}')"
+ok "R10 subagent exits 0" "[ $RC -eq 0 ]"
+ok "R10 subagent is framed (R11)" "framed \"\$CTX\""
+ok "R10 subagent gets the project note" "printf '%s' \"\$CTX\" | grep -q 'npm run smoke checks the deploy'"
+ok "R10 subagent gets the matching learning" "printf '%s' \"\$CTX\" | grep -q 'learnings/supabase-pooler.md'"
+ok "R10 subagent brief is at most 4,000 characters" "[ \${#CTX} -le 4000 ]"
+cat > "$T/two-agents.jsonl" <<'EOF2'
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a1","name":"Agent","input":{"subagent_type":"kitsune:builder","prompt":"Build step two, the migrations run against the supabase pooler"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"a2","name":"Agent","input":{"subagent_type":"kitsune:reviewer","prompt":"Review the quokka zebra pipeline"}}]}}
+EOF2
+hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" --arg t "$T/two-agents.jsonl" '{session_id:"a2",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x2",agent_type:"kitsune:builder",transcript_path:$t}')"
+ok "R10 the brief comes from the Agent call of this agent type, not the last call" "printf '%s' \"\$CTX\" | grep -q 'learnings/supabase-pooler.md'"
+hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" --arg t "$T/two-agents.jsonl" '{session_id:"a2",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x2",agent_type:"kitsune:other",transcript_path:$t}')"
+ok "R10 with no matching type the last Agent call is used" "! printf '%s' \"\$CTX\" | grep -q 'learnings/supabase-pooler.md'"
+hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" '{session_id:"a1",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x1",agent_type:"kitsune:builder",prompt:"Build step two, the migrations run against the supabase pooler"}')"
+ok "R10 a prompt field in the input still works" "printf '%s' \"\$CTX\" | grep -q 'learnings/supabase-pooler.md'"
+hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" '{session_id:"a1",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x1",agent_type:"kitsune:builder"}')"
+ok "R10 without a brief the project note alone" "printf '%s' \"\$CTX\" | grep -q 'npm run smoke' && ! printf '%s' \"\$CTX\" | grep -q 'Learnings that match'"
+
+# ── R5, R6: the guard ──
+# decide <tool_name> <tool_input json> [agent_id] [cwd]: allow (no output) | deny | badjson | exit<n>
+decide() {
+  local out rc
+  out=$(jq -nc --arg t "$1" --argjson i "$2" --arg a "${3:-}" --arg d "${4:-$DEMO}" \
+    '{session_id:"g1",cwd:$d,hook_event_name:"PreToolUse",tool_name:$t,tool_input:$i} + (if $a == "" then {} else {agent_id:$a,agent_type:"kitsune:builder"} end)' \
+    | bash "$SCRIPTS/brain-guard.sh" 2>/dev/null)
+  rc=$?
+  [ "$rc" -eq 0 ] || { echo "exit$rc"; return; }
+  [ -z "$out" ] && { echo allow; return; }
+  printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' > "$T/reason" 2>/dev/null
+  printf '%s' "$out" | jq -er '.hookSpecificOutput.permissionDecision' 2>/dev/null || echo badjson
+}
+expect() { local got; got=$(decide "${@:3}"); ok "$1 (want $2, got $got)" "[ '$got' = '$2' ]"; }
+bash_in() { jq -nc --arg c "$1" '{command:$c}'; }
+expect "R6 Bash: bm tool delete --recursive"            deny  Bash "$(bash_in 'bm tool delete --path learnings --recursive --project brain')"
+expect "R6 Bash: bm tool delete --path, main session"   deny  Bash "$(bash_in '~/.local/bin/bm tool delete --path sessions --project brain')"
+expect "R6 Bash: bm.sh tool delete --recursive"         deny  Bash "$(bash_in 'bash scripts/bm.sh tool delete --recursive --path x --project brain')"
+expect "R6 Bash: one note delete in main session"       allow Bash "$(bash_in 'bm tool delete --identifier learnings/x.md --project brain')"
+expect "R6 Bash: subagent edits decisions/"             deny  Bash "$(bash_in 'bm tool edit decisions/x.md --command append --content y --project brain')" x1
+expect "R6 Bash: subagent writes into decisions/"       deny  Bash "$(bash_in 'bm tool write --identifier "decisions/new.md" --project brain')" x1
+expect "R6 Bash: main session edits decisions/"         allow Bash "$(bash_in 'bm tool edit decisions/x.md --command append --content y --project brain')"
+expect "R6 Bash: subagent edits learnings/"             allow Bash "$(bash_in 'bm tool edit learnings/x.md --command append --content y --project brain')" x1
+expect "R6 Bash: subagent searches postgres"            allow Bash "$(bash_in 'bm tool search postgres --project brain')" x1
+# A subagent command that calls bm and names decisions anywhere is denied as a whole, a search too.
+expect "R6 Bash: subagent searches decisions"           allow Bash "$(bash_in 'bm tool search decisions --project brain')" x1
+expect "R6 Bash: subagent reads a decision"             allow Bash "$(bash_in 'bm tool read decisions/x.md --project brain')" x1
+expect "R6 Bash: subagent deletes with a variable verb"  deny  Bash "$(bash_in 'V=delete; B=bm; $B tool $V --identifier decisions/x.md --project brain')" x1
+expect "R6 Bash: subagent reads a decision without bm"  allow Bash "$(bash_in 'cat docs/decisions/0001.md')" x1
+expect "R6 Bash: subagent, bm call in a subshell"       deny  Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x; (bm tool delete --identifier decisions/x.md)')" x1
+expect "R6 Bash: subagent, bm call in a command substitution" deny Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x; echo $(bm tool delete --identifier decisions/x.md)')" x1
+expect "R6 Bash: subagent, bm through a variable"       deny  Bash "$(bash_in 'B=bm; $B tool delete --identifier decisions/x.md')" x1
+expect "R6 Bash: subagent, bm in backticks"             deny  Bash "$(bash_in 'bm tool edit learnings/a.md --content x; `bm tool delete --identifier learnings`')" x1
+expect "R6 Bash: subagent, a computed decisions path"   deny  Bash "$(bash_in 'B=bm; D=dec; $B tool delete --identifier ${D}isions/x.md')" x1
+expect "R6 Bash: subagent, a function around bm"        deny  Bash "$(bash_in 'f() { bm "$@"; }; f tool edit Title --command append --content x')" x1
+expect "R6 Bash: subagent, a backslash in the program"  deny  Bash "$(bash_in 'b\m tool edit Title --command append --content x')" x1
+expect "R6 Bash: subagent writes into sessions/"        deny  Bash "$(bash_in 'bm tool write --identifier sessions/x.md --project brain')" x1
+expect "R6 Bash: subagent edit with 2>&1"               allow Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x --project brain 2>&1')" x1
+expect "R6 Bash: subagent edit with 2>/dev/null"        allow Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x --project brain 2>/dev/null')" x1
+expect "R6 Bash: subagent edit with > file"             allow Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x --project brain > out.txt')" x1
+expect "R6 Bash: subagent asks bm tool edit --help"     allow Bash "$(bash_in 'bm tool edit --help')" x1
+expect "R6 Bash: subagent replace_section with --replace-subsections" allow Bash "$(bash_in 'bm tool edit learnings/a.md --command replace_section --section Fix --replace-subsections --content x --project brain')" x1
+expect "R6 Bash: main session, a quoted delete with --recursive" deny Bash "$(bash_in 'bm tool "delete" --path learnings --recursive')"
+expect "R6 Bash: main session, a recursive delete through a variable" deny Bash "$(bash_in 'B=bm; $B tool delete --path learnings --recursive')"
+expect "R6 Bash: unrelated command"                     allow Bash "$(bash_in 'git status')" x1
+expect "R6 Bash: unrelated command with 2>&1 and a subshell" allow Bash "$(bash_in '(cd /tmp && npm test 2>&1) | tail -5')" x1
+expect "R6 Bash: subagent edits a note by title"        deny  Bash "$(bash_in 'bm tool edit "Use Postgres for X" --command append --project brain')" x1
+ok "R6 the Bash title reason says to use the path" "grep -q 'path' '$T/reason'"
+expect "R6 Bash: subagent with a quoted program name"   deny  Bash "$(bash_in '"bm" tool edit decisions/x.md')" x1
+expect "R6 Bash: subagent with a split quote in decisions" deny Bash "$(bash_in 'bm tool edit dec""isions/x.md')" x1
+expect "R6 Bash: subagent edits by --identifier= in decisions" deny Bash "$(bash_in 'bm tool write --identifier=Decisions/x.md --project brain')" x1
+expect "R6 Bash: subagent moves into decisions/"        deny  Bash "$(bash_in 'bm tool move learnings/x.md --destination decisions/y.md --project brain')" x1
+expect "R6 Bash: subagent, second bm call in a chain is a title" deny Bash "$(bash_in 'bm tool edit learnings/a.md --content x; bm tool edit Title --content y')" x1
+expect "R6 Bash: subagent edits learnings/ with --content and --project" allow Bash "$(bash_in 'bm tool edit learnings/x.md --command append --content x --project brain')" x1
+expect "R6 Bash: subagent writes a titled note to learnings" allow Bash "$(bash_in 'bm tool write --title "A b c" --directory learnings --content "d e f" --project brain')" x1
+expect "R6 Bash: main session edits a note by title"    allow Bash "$(bash_in 'bm tool edit "Use Postgres for X" --command append --content y --project brain')"
+M=mcp__plugin_kitsune_brain__
+expect "R6 MCP: bm_delete recursive"                    deny  ${M}bm_delete '{"path":"learnings","recursive":true,"project":"brain"}'
+expect "R6 MCP: bm_delete of a folder path"             deny  ${M}bm_delete '{"path":"learnings","project":"brain"}'
+expect "R6 MCP: bm_delete of one note"                  allow ${M}bm_delete '{"identifier":"learnings/x.md","project":"brain"}'
+expect "R6 MCP: subagent bm_edit decisions/"            deny  ${M}bm_edit '{"identifier":"decisions/x.md","command":"append","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_edit memory URL"            deny  ${M}bm_edit '{"identifier":"memory://brain/decisions/x","command":"append","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_move into decisions/"       deny  ${M}bm_move '{"identifier":"learnings/x.md","destination":"decisions/x.md","project":"brain"}' x1
+expect "R6 MCP: main session bm_edit decisions/"        allow ${M}bm_edit '{"identifier":"decisions/x.md","command":"append","content":"y","project":"brain"}'
+expect "R6 MCP: subagent bm_edit learnings/"            allow ${M}bm_edit '{"identifier":"learnings/x.md","command":"append","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_read decisions/"            allow ${M}bm_read '{"identifier":"decisions/x.md","project":"brain"}' x1
+expect "R6 MCP: subagent bm_edit by file_path in decisions/" deny ${M}bm_edit '{"file_path":"decisions/x.md","command":"append","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_edit by a note title"       deny  ${M}bm_edit '{"identifier":"Keep the brain local","command":"append","content":"y","project":"brain"}' x1
+ok "R6 the title reason says to use the path" "grep -q 'path' '$T/reason'"
+expect "R6 MCP: subagent bm_move to decisions/ by to"   deny  ${M}bm_move '{"file_path":"learnings/x.md","to":"decisions/x.md","project":"brain"}' x1
+expect "R6 MCP: subagent bm_move to new_path Decisions/" deny ${M}bm_move '{"identifier":"learnings/x.md","new_path":"Decisions/x.md","project":"brain"}' x1
+expect "R6 MCP: subagent bm_write folder decisions"     deny  ${M}bm_write '{"title":"x","folder":"decisions","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_write with no target"       deny  ${M}bm_write '{"title":"x","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_delete dir_name decisions"  deny  ${M}bm_delete '{"dir_name":"decisions"}' x1
+expect "R6 MCP: bm_delete folder with recursive as a string" deny ${M}bm_delete '{"folder":"decisions","recursive":"true"}'
+expect "R6 MCP: bm_delete dir_name with recursive 1"    deny  ${M}bm_delete '{"dir_name":"learnings","recursive":1}'
+expect "R6 MCP: bm_delete recursive as the string false" deny ${M}bm_delete '{"identifier":"learnings/x.md","recursive":"false"}'
+expect "R6 MCP: bm_delete one note with recursive false" allow ${M}bm_delete '{"identifier":"learnings/x.md","recursive":false,"project":"brain"}'
+expect "R6 MCP: subagent bm_edit by file_path in learnings/" allow ${M}bm_edit '{"file_path":"learnings/x.md","command":"append","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_write dir learnings"        allow ${M}bm_write '{"title":"x","dir":"learnings","content":"y","project":"brain"}' x1
+expect "R6 MCP: subagent bm_move learnings to people"   allow ${M}bm_move '{"identifier":"learnings/x.md","destination":"people/x.md","project":"brain"}' x1
+expect "R6 Bash: subagent basic-memory edits decisions/" deny Bash "$(bash_in '~/.local/bin/basic-memory tool edit decisions/x.md --command append --content y --project brain')" x1
+expect "R6 Bash: subagent edits Decisions/ in capitals" deny  Bash "$(bash_in 'bm tool edit Decisions/x.md --command append --content y --project brain')" x1
+expect "R6 Bash: basic-memory delete --recursive"       deny  Bash "$(bash_in 'basic-memory tool delete --recursive --path x --project brain')"
+expect "R5 Write into a space is denied"                deny  Write "$(jq -nc --arg f "$B/learnings/x.md" '{file_path:$f,content:"x"}')"
+ok "R5 the reason names bm" "grep -q 'bm tool write' '$T/reason'"
+expect "R5 Edit by relative path from the brain"        deny  Edit '{"file_path":"me/profile.md","old_string":"a","new_string":"b"}' "" "$B"
+expect "R5 MultiEdit through schema/../me"              deny  MultiEdit "$(jq -nc --arg f "$B/schema/../me/profile.md" '{file_path:$f,edits:[]}')"
+expect "R5 Write into Brain/ in other case is denied"   deny  Write "$(jq -nc --arg f "$(printf '%s' "$B" | sed 's#/brain$#/Brain#')/me/x.md" '{file_path:$f,content:"x"}')"
+expect "R5 Write under brain/schema/ is allowed"        allow Write "$(jq -nc --arg f "$B/schema/learnings.md" '{file_path:$f,content:"x"}')"
+expect "R5 Write of brain/README.md is allowed"         allow Write "$(jq -nc --arg f "$B/README.md" '{file_path:$f,content:"x"}')"
+expect "R5 Write outside the brain is allowed"          allow Write "$(jq -nc --arg f "$DEMO/notes.md" '{file_path:$f,content:"x"}')"
+ok "R6 the guard runs before the project is registered" "[ \"\$(BASIC_MEMORY_CONFIG_DIR='$T/empty' decide Bash \"\$(bash_in 'bm tool delete --recursive --path x')\")\" = deny ]"
+ok "R6 the guard ignores KITSUNE_INNER" "[ \"\$(KITSUNE_INNER=1 decide Bash \"\$(bash_in 'bm tool delete --recursive --path x')\")\" = deny ]"
+
+# ── R4, R13 to R16: the retain ──
+TR="$T/transcript.jsonl"; cp "$HERE/fixtures/transcript.jsonl" "$TR"
+TODAY=$(date +%F)
+retain_in() { jq -nc --arg d "$DEMO" --arg t "$TR" --arg e "${2:-Stop}" --arg s "$1" '{session_id:$s,cwd:$d,hook_event_name:$e,transcript_path:$t}'; }
+OLD_CMD='- [command] npm run smoke checks the deploy (session t, 2026-11-01)'
+NEW_CMD="- [command] npm run smoke:prod checks the deploy (session ret1, $TODAY)"
+jq -nc '{facts:[
+  {what:"demo-repo checks the deploy with npm run smoke:prod",space:"projects",category:"command",search:"demo-repo smoke deploy",kind:"state"},
+  {what:"setopt nullglob changes the zsh no matches behavior",space:"learnings",category:"caveat",search:"zsh glob no matches",kind:"state"},
+  {what:"gh auth fails in the sandbox without GH_TOKEN",space:"learnings",category:"gotcha",search:"gh auth sandbox token",kind:"state"},
+  {what:"Max decided to keep the brain local",space:"decisions",category:"decision",search:"brain local",kind:"state"}],
+  session:{worked_on:["The smoke check of demo-repo"],decided:["Keep both learnings"],open:["Nothing"]}}' > "$FAKE/extract.json"
+jq -nc --arg old "$OLD_CMD" --arg new "$NEW_CMD" --arg day "$TODAY" '{verdicts:[{fact:"F1",verdict:"changes",path:"projects/demo-repo.md"}],ops:[
+  {op:"find_replace",path:"projects/demo-repo.md",find:$old,content:$new},
+  {op:"append",path:"learnings/zsh-globs.md",content:("- [caveat] setopt nullglob changes the behavior (session ret1, " + $day + ")")},
+  {op:"write",path:"learnings/gh-auth-sandbox.md",title:"gh auth in the sandbox",type:"learning",tags:["gh","sandbox"],
+   content:("# gh auth in the sandbox\n\nThe gh CLI in the sandbox.\n\n## Observations\n\n- [gotcha] gh auth fails without GH_TOKEN (session ret1, " + $day + ")")},
+  {op:"append",path:"learnings/does-not-exist.md",content:"- [fix] nowhere"},
+  {op:"append",path:"decisions/subscription.md",content:"- [decision] changed by the retain"},
+  {op:"write",path:"learnings/../decisions/x.md",title:"x",content:"x"}]}' > "$FAKE/triage.json"
+
+C0=$(calls)
+hook brain-retain.sh "$(retain_in ret1)" --force
+C1=$(calls)
+ok "R13 retain exits 0" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+ok "R13 retain made two model calls (extract, triage)" "[ $((C1 - C0)) -eq 2 ]"
+EX=$((C0 + 1)); TRI=$((C0 + 2))
+ok "R16 the injected block did not reach the model" "! grep -q 'SECRET-INJECTED' '$FAKE/prompt.$EX'"
+ok "R16 no compaction summary, bash-mode or local command output reached the model" "! grep -qE 'COMPACT-SUMMARY-TEXT|BASH-INPUT-TEXT|BASH-STDOUT-TEXT|BASH-STDERR-TEXT|LOCAL-STDOUT-TEXT' '$FAKE/prompt.$EX'"
+ok "R16 no tool result, router line, thinking or meta line reached the model" "! grep -qE 'TOOL-RESULT-TEXT|ROUTER-TEXT|THINKING-TEXT|META-LINE-TEXT|SYSTEM-LINE-TEXT' '$FAKE/prompt.$EX'"
+ok "R16 user text and tool names reached the model" "grep -q 'user: ' '$FAKE/prompt.$EX' && grep -q 'npm run smoke:prod, please remember' '$FAKE/prompt.$EX' && grep -q '\[tool: Bash\]' '$FAKE/prompt.$EX'"
+ok "R13 the extract prompt lists the spaces and categories" "grep -q 'learnings (note type learning: gotcha, fix, how-to, caveat)' '$FAKE/prompt.$EX'"
+ok "R13 the triage got the matching note bodies" "grep -q 'npm run smoke checks the deploy' '$FAKE/prompt.$TRI'"
+ok "R14 the decisions fact never reached the triage" "! grep -q 'keep the brain local' '$FAKE/prompt.$TRI'"
+ok "R17 the retain runs on sonnet" "grep -A1 -x -- --model '$FAKE/argv.$EX' | grep -qx sonnet"
+ok "R4 a changed observation is replaced in place" "grep -qF -- '$NEW_CMD' '$B/projects/demo-repo.md' && ! grep -qF -- '$OLD_CMD' '$B/projects/demo-repo.md'"
+ok "R4 a new observation is appended" "grep -q 'setopt nullglob changes the behavior' '$B/learnings/zsh-globs.md'"
+ok "R4 a new note is created with its type and source" "grep -q '^type: learning' '$B/learnings/gh-auth-sandbox.md' && grep -q '^source: session ret1' '$B/learnings/gh-auth-sandbox.md'"
+ok "R14 an edit of a missing note changes nothing and is logged" "[ ! -e '$B/learnings/does-not-exist.md' ] && tail -1 '$B/.kitsune/retain.log' | jq -e '.ops[] | select(.path == \"learnings/does-not-exist.md\") | .result | startswith(\"error\")' >/dev/null"
+ok "R14 decisions/ is never written by the retain" "! grep -q 'changed by the retain' '$B/decisions/subscription.md' && [ ! -e '$B/decisions/x.md' ]"
+ok "R14 the dropped operations are logged with the reason" "tail -1 '$B/.kitsune/retain.log' | jq -e '[.dropped[].reason] | (index(\"decisions/ is Max'\"'\"'s\") != null) and (index(\"path leaves its space\") != null)' >/dev/null"
+ok "R14 the dropped decisions fact is logged" "tail -1 '$B/.kitsune/retain.log' | jq -e '[.dropped[] | select(.fact.space == \"decisions\")] | length == 1' >/dev/null"
+ok "R13 the log has facts, verdicts and ops" "tail -1 '$B/.kitsune/retain.log' | jq -e '(.facts | length == 3) and (.verdicts | length == 1) and (.ops | length >= 4) and .skipped == 1' >/dev/null"
+SNOTE="$B/sessions/$TODAY-demo-repo.md"
+ok "R15 the session note is written" "grep -q '^type: session' '$SNOTE' && grep -q '\[worked-on\] The smoke check of demo-repo' '$SNOTE' && grep -q '\[decided\] Keep both learnings' '$SNOTE' && grep -q '\[open\] Nothing' '$SNOTE'"
+ok "R13 the offset is the transcript's length" "jq -e '.offset == 16 and .pending == []' '$B/.kitsune/retain-ret1.json' >/dev/null"
+ok "R23 state.json for the pane" "jq -e '.facts == 3 and .ops == 4 and .errors >= 3 and .notes.learnings == 3 and (.recent | length == 4) and .recent[0].path' '$B/.kitsune/state.json' >/dev/null"
+ok "R13 the lock is released" "[ ! -d '$B/.kitsune/lock-ret1' ]"
+
+C0=$(calls); hook brain-retain.sh "$(retain_in ret1)"
+ok "R13 a second run without new lines does nothing" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ]"
+head -5 "$HERE/fixtures/transcript.jsonl" >> "$TR"
+C0=$(calls); hook brain-retain.sh "$(retain_in ret1)"
+ok "R13 five new lines stay under the threshold" "[ \$(calls) -eq $C0 ]"
+C0=$(calls); KITSUNE_INNER=1 hook brain-retain.sh "$(retain_in ret1)" --force
+ok "R14 inside a nested call the retain does nothing" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ]"
+mkdir "$B/.kitsune/lock-ret1"
+C0=$(calls); hook brain-retain.sh "$(retain_in ret1)" --force
+ok "R14 under the lock the retain does nothing" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ] && [ -d '$B/.kitsune/lock-ret1' ]"
+rmdir "$B/.kitsune/lock-ret1"
+
+# PreCompact: the short form. One model call, the session note, the facts queued.
+jq -nc '{facts:[{what:"Ghostty is the terminal on the second machine too",space:"me",category:"tool",search:"ghostty terminal",kind:"state"}],
+  session:{worked_on:["The compaction case"],decided:[],open:[]}}' > "$FAKE/extract.json"
+BLOCKS=$(grep -c '^## ' "$SNOTE")
+old_at() { jq -c '.at = "2000-01-01T00:00:00Z"' "$B/.kitsune/state.json" > "$T/state.tmp" && mv "$T/state.tmp" "$B/.kitsune/state.json"; }
+old_at
+C0=$(calls); hook brain-retain.sh "$(retain_in ret1 PreCompact)"
+ok "R23 a PreCompact run updates state.json" "jq -e '.at != \"2000-01-01T00:00:00Z\" and .event == \"PreCompact\" and .facts == 1' '$B/.kitsune/state.json' >/dev/null"
+ok "R13 PreCompact calls the model once" "[ $RC -eq 0 ] && [ \$(calls) -eq $((C0 + 1)) ]"
+ok "R13 PreCompact appends the session note" "[ \$(grep -c '^## ' '$SNOTE') -eq $((BLOCKS + 1)) ] && grep -q 'The compaction case' '$SNOTE'"
+ok "R13 PreCompact queues the facts" "jq -e '.offset == 21 and (.pending | length == 1) and .pending[0].space == \"me\"' '$B/.kitsune/retain-ret1.json' >/dev/null"
+ok "R13 PreCompact leaves the notes alone" "! grep -q 'second machine' '$B/me/profile.md'"
+jq -nc --arg day "$TODAY" '{verdicts:[{fact:"F1",verdict:"unrelated",path:"me/profile.md"}],ops:[{op:"append",path:"me/profile.md",content:("- [tool] Ghostty on the second machine too (session ret1, " + $day + ")")}]}' > "$FAKE/triage.json"
+C0=$(calls); hook brain-retain.sh "$(retain_in ret1)" --force
+ok "R13 the next run triages the queue without a new extract" "[ \$(calls) -eq $((C0 + 1)) ] && grep -q 'Ghostty is the terminal on the second machine' '$FAKE/prompt.$((C0 + 1))'"
+ok "R13 the queued fact is applied and the queue emptied" "grep -q 'Ghostty on the second machine too' '$B/me/profile.md' && jq -e '.pending == []' '$B/.kitsune/retain-ret1.json' >/dev/null"
+echo '{"facts":"not a list"}' > "$FAKE/extract.json"
+cat "$HERE/fixtures/transcript.jsonl" >> "$TR"
+C0=$(calls); hook brain-retain.sh "$(retain_in ret1)" --force
+ok "R14 an answer of the wrong shape changes nothing and is logged" "[ $RC -eq 0 ] && [ \$(calls) -eq $((C0 + 1)) ] && tail -1 '$B/.kitsune/retain.log' | jq -e '.errors[0] | startswith(\"extract: the answer is not the expected JSON\")' >/dev/null"
+
+# The retain's details: an existing note, the Relations section, the reindex marker, the cap.
+jq -nc '{facts:[{what:"zsh quoting matters",space:"learnings",category:"caveat",search:"zsh quoting",kind:"state"}],session:{}}' > "$FAKE/extract.json"
+rt() { # rt <session>: one forced retain over a fresh copy of the transcript
+  cp "$HERE/fixtures/transcript.jsonl" "$T/tr-$1.jsonl"; TR="$T/tr-$1.jsonl"
+  hook brain-retain.sh "$(retain_in "$1")" --force
+  LAST=$(tail -1 "$B/.kitsune/retain.log")
+}
+tri() { jq -nc --argjson o "$1" '{verdicts:[],ops:$o}' > "$FAKE/triage.json"; }
+MARK="$B/.kitsune/last-reindex"; REF_FUTURE="$T/ref-future"; REF_2021="$T/ref-2021"
+touch -t 203001010000 "$REF_FUTURE"; touch -t 202101010000 "$REF_2021"
+printf '# Related\n\nHas relations.\n\n## Observations\n\n- [fact] First (session t, 2026-11-01)\n\n## Relations\n\n- relates_to [[Zsh globs]]\n' \
+  | bm tool write --identifier learnings/related.md --title Related --note-type learning --project brain >/dev/null 2>&1   # through bm, so it is indexed
+touch -t 203001010000 "$MARK"
+tri "$(jq -nc --arg d "$TODAY" '[
+  {op:"write",path:"learnings/zsh-globs.md",title:"Zsh globs",content:("# Zsh globs\n\n## Observations\n\n- [caveat] A write over an existing note is appended (session ret2, " + $d + ")")},
+  {op:"append",path:"learnings/related.md",content:("- [fact] Above the relations (session ret2, " + $d + ")")}]')"
+rt ret2
+ok "R14 a write to an existing note appends its observation lines" "grep -q 'A write over an existing note is appended' '$B/learnings/zsh-globs.md' && grep -q 'Quote every argument that holds a star' '$B/learnings/zsh-globs.md' && printf '%s' \"\$LAST\" | jq -e '(.errors | length == 0) and ([.ops[] | select(.result == \"ok\")] | length == 2)' >/dev/null"
+ok "R4 an append lands above the Relations section" "[ \$(grep -n 'Above the relations' '$B/learnings/related.md' | cut -d: -f1) -lt \$(grep -n '^## Relations' '$B/learnings/related.md' | cut -d: -f1) ] && tail -1 '$B/learnings/related.md' | grep -q 'relates_to'"
+ok "R7 the marker moves after a run that only wrote through bm" "[ '$MARK' -ot '$REF_FUTURE' ]"
+touch -t 202001010000 "$MARK"
+tri '[{"op":"append","path":"learnings/zsh-globs.md","content":"- [caveat] Second append (session ret3, 2026-11-09)"}]'
+rt ret3
+ok "R7 the marker stays when a hand edit is newer than it" "grep -q 'Second append' '$B/learnings/zsh-globs.md' && [ '$MARK' -ot '$REF_2021' ]"
+touch -t 203001010000 "$MARK"
+tri '[{"op":"append","path":"learnings/does-not-exist.md","content":"- [fix] nowhere (session ret4, 2026-11-09)"}]'
+rt ret4
+ok "R7 the marker stays when an operation failed" "[ ! '$MARK' -ot '$REF_FUTURE' ]"
+tri "$(jq -nc '["not an object"] + [range(0;16) | {op:"nope",path:"learnings/zsh-globs.md",content:"x"}]')"
+rt ret5
+ok "R14 the 15-operation cap counts the same list the loop applies" "printf '%s' \"\$LAST\" | jq -e '([.dropped[] | select(.reason | startswith(\"more than 15\"))] | length == 1) and (.dropped | length == 16)' >/dev/null"
+echo 'not json at all' > "$FAKE/triage.json"
+old_at
+rt ret6
+ok "R23 a run whose triage answer is not JSON updates state.json with the error" "jq -e '.at != \"2000-01-01T00:00:00Z\" and .errors > 0 and .ops == 0' '$B/.kitsune/state.json' >/dev/null"
+ok "R14 a triage answer that is not JSON keeps the facts queued" "jq -e '(.pending | length == 1) and .pending[0].what == \"zsh quoting matters\" and (.pending[0].id | not)' '$B/.kitsune/retain-ret6.json' >/dev/null"
+# Two sessions on one day: the session note appears between the check and the write. A bm
+# that writes the note first and then refuses, as bm does for an existing note.
+REAL_BM=$(command -v bm)
+cat > "$T/racebm" <<EOF
+#!/bin/bash
+if [ "\$1 \$2" = "tool write" ]; then
+  id=""; prev=""; for a in "\$@"; do [ "\$prev" = --identifier ] && id=\$a; prev=\$a; done
+  case \$id in sessions/*)
+    printf '# Other\n\nWritten by another session.\n' | "$REAL_BM" tool write --identifier "\$id" --title Other --note-type session --project brain >/dev/null 2>&1
+    echo '{"error":"ALREADY_EXISTS"}'; exit 1 ;;
+  esac
+fi
+exec "$REAL_BM" "\$@"
+EOF
+chmod +x "$T/racebm"
+jq -nc '{facts:[],session:{worked_on:["The race case"],decided:[],open:[]}}' > "$FAKE/extract.json"
+cp "$HERE/fixtures/transcript.jsonl" "$T/tr-race.jsonl"
+KITSUNE_BM="$T/racebm" hook brain-retain.sh "$(jq -nc --arg d "$OTHER" --arg t "$T/tr-race.jsonl" '{session_id:"race1",cwd:$d,hook_event_name:"PreCompact",transcript_path:$t}')"
+RNOTE="$B/sessions/$TODAY-other-repo.md"
+ok "R15 a session note written by another session meanwhile gets the block appended" "grep -q 'Written by another session' '$RNOTE' && grep -q '\[worked-on\] The race case' '$RNOTE' && tail -1 '$B/.kitsune/retain.log' | jq -e '(.errors | length == 0) and .ops[0].op == \"session\" and .ops[0].result == \"ok\"' >/dev/null"
+
+# ── R28: the import ──
+IMP="$T/import"; cp -R "$HERE/fixtures/import" "$IMP"
+STACK="$IMP/docs/shared-stack.md"; REPLIES="$IMP/memory/feedback-replies.md"
+obs() { printf -- '- [%s] %s (import, %s)' "$1" "$2" "$TODAY"; }
+jq -nc --arg a "$(obs where 'Postgres on db.ranger.example port 5432')" --arg b "$(obs command 'npm run deploy deploys to the shared box')" '{notes:[
+  {path:"infrastructure/shared-box.md",title:"Shared box",type:"service",tags:["hetzner"],update:false,
+   body:("# Shared box\n\nThe box the small apps share.\n\n## Observations\n\n" + $a)},
+  {path:"projects/demo-repo.md",update:false,body:("# demo-repo\n\nHEADING-NOT-APPENDED\n\n## Observations\n\n" + $b)},
+  {path:"sessions/2026-11-09-x.md",title:"x",body:"# x"},
+  {path:"learnings/../me/x.md",title:"x",body:"# x"}]}' > "$FAKE/import-shared-stack.json"
+jq -nc --arg a "$(obs decision 'Replies start with the verdict')" --arg b "$(obs preference 'Replies start with the verdict')" '{notes:[
+  {path:"decisions/reply-style.md",title:"Reply style",type:"decision",tags:["writing"],body:("# Reply style\n\nHow replies are worded.\n\n## Observations\n\n" + $a)},
+  {path:"me/replies.md",title:"Replies",type:"profile",tags:["writing"],body:("# Replies\n\nHow Max wants replies.\n\n## Observations\n\n" + $b)}]}' > "$FAKE/import-feedback-replies.json"
+imp() { IOUT=$(bash "$SCRIPTS/brain-import.sh" "$@" 2>"$T/import.err"); IRC=$?; }
+C0=$(calls); imp "$IMP"; N=$(calls)
+ok "R28 import exits 0" "[ $IRC -eq 0 ]"
+ok "R28 one model call per document, MEMORY.md and memory/README.md left out" "[ $N -eq $((C0 + 2)) ] && ! grep -l 'An index, not a document' '$FAKE'/prompt.* >/dev/null 2>&1"
+P1=$(grep -l 'Source file: .*shared-stack.md' "$FAKE"/prompt.* | tail -1)
+ok "R28 the import runs on sonnet with the marker" "N1=\${P1##*.}; grep -A1 -x -- --model \"$FAKE/argv.\$N1\" | grep -qx sonnet && grep -qx 'KITSUNE_INNER=1' \"$FAKE/env.\$N1\""
+ok "R28 the model gets the templates" "grep -q '^# Template: infrastructure' '$P1' && grep -q '^# Template: decisions' '$P1' && ! grep -q '^# Template: sessions' '$P1'"
+ok "R28 the model gets the existing notes, the date and the document" "grep -qx 'projects/demo-repo.md: demo-repo' '$P1' && grep -qx 'Date: $TODAY' '$P1' && grep -q 'db.ranger.example' '$P1' && grep -q '^# Import' '$P1'"
+ok "R28 a new note is written with its type and source" "grep -q '^type: service' '$B/infrastructure/shared-box.md' && grep -qx 'source: $STACK' '$B/infrastructure/shared-box.md' && grep -q 'db.ranger.example port 5432' '$B/infrastructure/shared-box.md'"
+ok "R28 decisions/ is written by the import" "grep -q '^type: decision' '$B/decisions/reply-style.md' && grep -qx 'source: $REPLIES' '$B/decisions/reply-style.md'"
+ok "R28 an existing note gets only the observation lines appended" "grep -q 'npm run deploy deploys to the shared box' '$B/projects/demo-repo.md' && ! grep -q 'HEADING-NOT-APPENDED' '$B/projects/demo-repo.md' && grep -q 'Version one is in progress' '$B/projects/demo-repo.md'"
+ok "R28 sessions/ and a path that leaves its space are refused and logged" "[ ! -e '$B/sessions/2026-11-09-x.md' ] && [ ! -e '$B/me/x.md' ] && grep -q 'refused sessions/2026-11-09-x.md' '$B/.kitsune/brain.log' && grep -q 'refused learnings/../me/x.md: path leaves its space' '$B/.kitsune/brain.log'"
+ok "R28 one printed line per document" "printf '%s\n' \"\$IOUT\" | grep -qxF '$STACK: 1 notes written, 1 updated, 2 refused' && printf '%s\n' \"\$IOUT\" | grep -qxF '$REPLIES: 2 notes written, 0 updated'"
+ok "R28 one log line per document" "[ \$(grep -c 'import $STACK: 1 notes written' '$B/.kitsune/brain.log') -eq 1 ]"
+INFRA_N=$(find "$B/infrastructure" -name '*.md' | wc -l)
+jq -nc --arg a "$(obs where 'Postgres on db.ranger.example port 6432')" '{notes:[{path:"infrastructure/shared-box.md",title:"Shared box",type:"service",tags:["hetzner"],update:true,
+  body:("# Shared box\n\nUPDATE-BODY-NOT-WRITTEN\n\n## Observations\n\n" + $a)}]}' > "$FAKE/import-shared-stack.json"
+jq -nc --arg b "$(obs preference 'No closing pleasantries')" '{notes:[{path:"me/replies.md",update:false,body:("## Observations\n\n" + $b)}]}' > "$FAKE/import-feedback-replies.json"
+cp -R "$B" "$T/brain-before-dry"
+imp "$IMP" --dry-run
+ok "R28 a dry run writes nothing and says what it would do" "[ $IRC -eq 0 ] && diff -r -x .kitsune '$T/brain-before-dry' '$B' >/dev/null && printf '%s' \"\$IOUT\" | grep -q 'would append 1 lines to infrastructure/shared-box.md' && printf '%s' \"\$IOUT\" | grep -q 'would append 1 lines to me/replies.md'"
+imp "$IMP"
+P2=$(grep -l 'Source file: .*shared-stack.md' "$FAKE"/prompt.* | tail -1)
+ok "R28 the second run sees the first run's notes" "grep -qx 'infrastructure/shared-box.md: Shared box' '$P2'"
+ok "R28 a second run with update true appends instead of duplicating or overwriting" "[ $IRC -eq 0 ] && [ \$(find '$B/infrastructure' -name '*.md' | wc -l) -eq $INFRA_N ] && grep -q 'port 6432' '$B/infrastructure/shared-box.md' && grep -q 'port 5432' '$B/infrastructure/shared-box.md' && ! grep -q UPDATE-BODY-NOT-WRITTEN '$B/infrastructure/shared-box.md' && grep -qx 'source: $STACK' '$B/infrastructure/shared-box.md'"
+ok "R28 an append keeps the old observations" "grep -q 'Replies start with the verdict' '$B/me/replies.md' && grep -q 'No closing pleasantries' '$B/me/replies.md'"
+ok "R28 the second run prints the updates" "printf '%s\n' \"\$IOUT\" | grep -qxF '$STACK: 0 notes written, 1 updated' && printf '%s\n' \"\$IOUT\" | grep -qxF '$REPLIES: 0 notes written, 1 updated'"
+ok "R28 every document has a note that names it" "grep -rlx 'source: $STACK' '$B' >/dev/null && grep -rlx 'source: $REPLIES' '$B' >/dev/null"
+jq -nc --arg a "$(obs fact 'Import above the relations')" '{notes:[{path:"learnings/related.md",update:false,body:("## Observations\n\n" + $a)}]}' > "$FAKE/import-feedback-replies.json"
+echo '{"notes":[]}' > "$FAKE/import-shared-stack.json"
+imp "$IMP"
+ok "R28 an appended observation lands above the Relations section" "[ \$(grep -n 'Import above the relations' '$B/learnings/related.md' | cut -d: -f1) -lt \$(grep -n '^## Relations' '$B/learnings/related.md' | cut -d: -f1) ] && tail -1 '$B/learnings/related.md' | grep -q 'relates_to'"
+{ head -c 25000 /dev/zero | tr '\0' 'a'; echo; echo TAILMARK; } > "$T/big.md"
+echo '{"notes":[]}' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 a single file works and is cut to 20,000 characters" "[ $IRC -eq 0 ] && printf '%s' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated' && ! grep -q TAILMARK \"\$(ls -t '$FAKE'/prompt.* | head -1)\""
+echo 'no json here' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 an answer that is not JSON writes nothing and fails" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'nothing written, the answer is not the expected JSON'"
+C0=$(calls); BASIC_MEMORY_CONFIG_DIR="$T/empty" imp "$IMP"
+ok "R12 R28 the import refuses an unregistered brain and says so" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && grep -q 'not registered' '$T/import.err'"
+
+# ── R25: the bootstrap's dry run changes nothing ──
+mkdir -p "$T/bshome"
+GS0=$(git -C "$ROOT" status --porcelain)
+BS=$(HOME="$T/bshome" BASIC_MEMORY_CONFIG_DIR="$T/bshome/.basic-memory" bash "$ROOT/bootstrap/install.sh" --dry-run 2>&1); BRC=$?
+ok "R25 the dry run exits 0" "[ $BRC -eq 0 ]"
+for s in brew uv bm marketplace claude-config settings git brain; do
+  ok "R25 the dry run prints the $s step" "printf '%s\n' \"\$BS\" | grep -q '^== $s: '"
+done
+ok "R25 the dry run would register the brain" "printf '%s' \"\$BS\" | grep -q 'would register $ROOT/brain as the brain project'"
+# brew, code and claude keep their own caches under HOME even for a read, so the check is on what the steps write.
+ok "R25 the dry run writes none of its targets, nor the repo" "[ ! -e '$T/bshome/.claude/settings.json' ] && [ ! -e '$T/bshome/.claude/CLAUDE.md' ] && [ ! -e '$T/bshome/.claude/rules' ] && [ ! -e '$T/bshome/.basic-memory' ] && [ ! -e '$T/bshome/basic-memory' ] && [ \"\$(git -C '$ROOT' status --porcelain)\" = \"\$GS0\" ]"
+ok "R25 --only runs one step" "[ \"\$(HOME='$T/bshome' bash '$ROOT/bootstrap/install.sh' --dry-run --only git | grep -c '^== ')\" -ge 1 ] && ! HOME='$T/bshome' bash '$ROOT/bootstrap/install.sh' --dry-run --only git | grep -q '^== brain'"
+
+# ── R5: no brain script writes a note file by hand ──
+ok "R5 no redirect into the brain folder in the brain scripts" "! grep -nE '>>?[[:space:]]*\"?\\\$\\{?BRAIN_DIR' '$SCRIPTS'/brain-*.sh '$SCRIPTS/_brain.sh'"
+ok "R5 no ignore file inside the brain (Basic Memory would index nothing)" "[ ! -e '$ROOT/brain/.gitignore' ]"
+
+# ── R12: with the marker set, or without bm, every hook exits 0 and prints nothing ──
+C0=$(calls)
+for h in $HOOKS; do
+  KITSUNE_INNER=1 hook "$h" "$(all_in)" --force
+  ok "R12 KITSUNE_INNER: $h exits 0 and prints nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+done
+ok "R12 KITSUNE_INNER: no model call" "[ \$(calls) -eq $C0 ]"
+NOBM_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -x "$d/bm" ] || printf '%s:' "$d"; done)
+: > "$B/.kitsune/brain.log"
+for h in $HOOKS; do
+  HOME="$T/home" PATH="$NOBM_PATH" hook "$h" "$(all_in)" --force
+  ok "R12 no bm: $h exits 0 and prints nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+done
+ok "R12 no bm: the log names the reason" "[ \$(grep -c 'bm not found' '$B/.kitsune/brain.log') -eq 5 ]"
+
+# ── The wiring ──
+HJ="$HERE/../hooks/hooks.json"
+wired() { jq -e --arg e "$1" --arg m "$2" --arg s "$3" '.hooks[$e][] | select((.matcher // "") == $m) | .hooks[] | select(.command | endswith("/scripts/" + $s))' "$HJ" >/dev/null; }
+ok "R7 brief wired on every session start"          "wired SessionStart 'startup|resume|clear|compact|fork' brain-brief.sh"
+ok "R8 recall wired on every prompt"                "wired UserPromptSubmit '' brain-prompt.sh"
+ok "R9 failure recall wired for Bash, Edit, Write"  "wired PostToolUseFailure 'Bash|Edit|Write|MultiEdit' brain-failure.sh"
+ok "R10 subagent brief wired for kitsune: agents only" "wired SubagentStart '^kitsune:' brain-subagent.sh && [ \$(jq '.hooks.SubagentStart | length' '$HJ') -eq 1 ]"
+ok "R13 retain wired async on Stop"                 "jq -e '.hooks.Stop[].hooks[] | select(.command | endswith(\"brain-retain.sh\")) | .async == true and .timeout == 900' '$HJ' >/dev/null"
+ok "R13 retain wired in the foreground on PreCompact" "jq -e '.hooks.PreCompact[].hooks[] | select(.command | endswith(\"brain-retain.sh\")) | (.async | not) and .timeout == 70' '$HJ' >/dev/null"
+for m in Bash 'Write|Edit|MultiEdit' 'mcp__plugin_kitsune_brain__.*'; do
+  ok "R6 guard wired for $m" "wired PreToolUse '$m' brain-guard.sh"
+done
+ok "R24 the plugin ships the brain MCP server through the shim" "jq -e '.mcpServers.brain.args == [\"\${CLAUDE_PLUGIN_ROOT}/scripts/bm.sh\", \"mcp\", \"--project\", \"brain\"]' '$HERE/../.mcp.json' >/dev/null"
+ok "R24 the shim refuses the MCP server before the brain is registered" "! BASIC_MEMORY_CONFIG_DIR='$T/empty' bash '$SCRIPTS/bm.sh' mcp --project brain 2>/dev/null"
+
+# ── R12, R13: every hook ends under its hooks.json timeout when bm hangs ──
+cat > "$T/slowbm" <<'EOF'
+#!/bin/bash
+sleep 30
+EOF
+chmod +x "$T/slowbm"
+export KITSUNE_BRAIN_DB="$T/no-such.db"   # no fast index, so every search takes the bm fallback
+tmo() { jq -r --arg e "$1" --arg s "$2" '[.hooks[$e][].hooks[] | select(.command | endswith("/scripts/" + $s)) | .timeout][0]' "$HJ"; }
+timed() { # timed <label> <event> <script> <json> [args]: exits 0 in less than the hook's timeout
+  local t0 t1 lim; lim=$(tmo "$2" "$3")
+  t0=$(now_ms); KITSUNE_BM="$T/slowbm" hook "$3" "$4" "${@:5}"; t1=$(now_ms)
+  ok "$1 exits 0 in $(( (t1 - t0) / 1000 )) s, under its ${lim} s timeout" "[ $RC -eq 0 ] && [ $(( t1 - t0 )) -lt $(( lim * 1000 )) ]"
+}
+timed "R12 prompt hook with a hanging bm" UserPromptSubmit brain-prompt.sh "$(prompt_in tm1 'why does the unknowable zebra quokka pipeline stall again')"
+timed "R12 failure hook with a hanging bm" PostToolUseFailure brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"tm2",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",error:"zebra quokka pipeline stalled"}')"
+timed "R12 subagent hook with a hanging bm" SubagentStart brain-subagent.sh "$(jq -nc --arg d "$DEMO" --arg t "$HERE/fixtures/transcript.jsonl" '{session_id:"tm3",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x1",agent_type:"kitsune:builder",transcript_path:$t}')"
+jq -nc '{facts:[],session:{worked_on:["Timing case"],decided:[],open:[]}}' > "$FAKE/extract.json"
+timed "R13 PreCompact retain with a hanging bm" PreCompact brain-retain.sh "$(retain_in tm4 PreCompact)"
+t0=$(now_ms); KITSUNE_BM="$T/slowbm" hook brain-prompt.sh "$(prompt_in tm5 'why does the unknowable zebra quokka pipeline stall again')"; t1=$(now_ms)
+ok "R8 the recall with a hanging bm fallback exits 0 in $(( (t1 - t0) / 1000 )) s, under five" "[ $RC -eq 0 ] && [ $(( t1 - t0 )) -lt 5000 ]"
+unset KITSUNE_BRAIN_DB
+
+echo "brain tests: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

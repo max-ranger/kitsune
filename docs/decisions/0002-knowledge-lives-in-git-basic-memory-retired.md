@@ -1,7 +1,7 @@
 # 0002. Project knowledge lives in git; basic-memory is retired
 
 Date: 2026-10-08
-Status: accepted
+Status: superseded by 0026
 
 ## Context
 basic-memory was used as a local markdown vault with a prompt-enforced convention (hubs, tickets, decisions, observations, relations). Measured usage over four months: writes dominated; search 24 calls, graph traversal 6, while Claude read fixed files each session. Remote Claude Code sessions and Cowork cloud sessions cannot see a local vault at all. The three supporting hooks, ~35 lines of global CLAUDE.md, a memory queue with a Stop gate, and a stray `~/basic-memory` folder created by hooks without the env var were the running cost.

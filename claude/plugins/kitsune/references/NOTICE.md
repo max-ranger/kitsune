@@ -21,3 +21,7 @@ The skills in `../skills/` are our own; these files are the reference material t
 ## Also cherry-picked (2026-10-28)
 
 - **DietrichGebert/ponytail** (MIT, Dietrich Gebert), commit `09c434ab73ca43761c5d8b0c5d341926c2fba710` (v5.3.2, 2026-10-18), re-reviewed after Ponytail 5: the scope paragraph, the finish-the-change and moved-code lines and the marker form (the limit and when to upgrade) in `rules/simplicity.md`; the not-checked line in `rules/output.md`; the load pass and the marker ruling in the repo template's `docs/review.md`; the marker ruling in `agents/verifier.md`. Not taken: the codebase map, the band, the levels, the review output format (`docs/decisions/0021`).
+
+## Also ported (2026-11-09)
+
+- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `c58c4bb8cbb30445f824175093d12cd9020d4f2a` (2026-11-09): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`.
