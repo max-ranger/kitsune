@@ -395,6 +395,9 @@ expect "R6 Bash: subagent searches postgres"            allow Bash "$(bash_in 'b
 expect "R6 Bash: subagent searches decisions"           allow Bash "$(bash_in 'bm tool search decisions --project brain')" x1
 expect "R6 Bash: subagent reads a decision"             allow Bash "$(bash_in 'bm tool read decisions/x.md --project brain')" x1
 expect "R6 Bash: subagent deletes with a variable verb"  deny  Bash "$(bash_in 'V=delete; B=bm; $B tool $V --identifier decisions/x.md --project brain')" x1
+expect "R6 Bash: subagent commit message that quotes bm and decisions" allow Bash "$(bash_in 'git commit -m "docs(rules): the bm guard denies a decisions delete"')" x1
+expect "R6 Bash: subagent content that quotes decisions"  allow Bash "$(bash_in 'bm tool edit learnings/x.md --command append --content "see decisions: delete the old line" --project brain')" x1
+expect "R6 Bash: subagent bm by path deletes a decision" deny  Bash "$(bash_in '~/.local/bin/bm tool delete --identifier decisions/x.md --project brain')" x1
 expect "R6 Bash: subagent reads a decision without bm"  allow Bash "$(bash_in 'cat docs/decisions/0001.md')" x1
 expect "R6 Bash: subagent, bm call in a subshell"       deny  Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x; (bm tool delete --identifier decisions/x.md)')" x1
 expect "R6 Bash: subagent, bm call in a command substitution" deny Bash "$(bash_in 'bm tool edit learnings/a.md --command append --content x; echo $(bm tool delete --identifier decisions/x.md)')" x1
