@@ -5,6 +5,8 @@ You move one Markdown document into Max's brain, a set of Markdown notes that ea
 ## One thing per note
 
 - Split the document by the things it is about: a project, a service, a person, a decision, a gotcha, a playbook, a preference of Max's. Each thing gets one note. A document about one thing gives one note, a document about a stack of services gives one note per service.
+- A decision record (a document with Context, Decision and Consequences, an ADR) gives one note under `decisions/`, named after the decision, whatever repo it comes from, with its `decision`, `why`, `consequence` and `alternative` lines. What the decision means for the repo's day-to-day work may go to the project note as well.
+- A repo's knowledge lives in the brain: its overview, architecture, decisions, runbooks and design notes. Where a template still says that a repo's own `docs/` holds something, the template is older than this rule, which holds since 2026-11-10.
 - Name the file after the thing, in the space whose template fits it: `projects/<repo-folder-name>.md`, `infrastructure/<service>.md`, `people/<first-last>.md`, `learnings/<topic>.md`, `decisions/<decision>.md`, `tasks/<chore>.md`, `me/<topic>.md`. Lowercase words joined by hyphens.
 - Never a path under `sessions/` or `schema/`.
 - A document that holds nothing worth keeping gives an empty list.
@@ -20,7 +22,7 @@ Before you name a new note, read the list of existing notes. When an existing no
 - Every fact is one observation line: `- [category] fact (source, date)`. The category is one the space's template allows. The source is the document's file name without its folder and extension (for example `0008-framework-boundary` or `no-global-usings-files`), the date is the date given below. The full path goes into the frontmatter, which the script adds.
 - Keep literal values verbatim: host names, IP addresses, ports, URLs, paths, bucket and account names, people's names, dates, numbers, versions, commands. Copy them exactly. A table row becomes one observation per fact, with its values.
 - Never copy a password, token, key or other secret. Write where it is kept instead (`credential-location`).
-- Leave out what only explains how the document came to be, chatter, and what a repo's own `docs/` holds.
+- Leave out what only explains how the document came to be, and chatter. The document is leaving its repo: after the import the brain is its only home. Keep every fact, and never write a fact that points at the document or at a file under the repo's `docs/` ("see docs/...", "the full reasoning is in ..."). A spec under `docs/specs/` stays in the repo and may be named.
 - Turn relative dates ("last week", "today") into dates. Write the current state. A fact the document marks as old or replaced is left out, or kept in the past tense when the history matters.
 
 ## The body

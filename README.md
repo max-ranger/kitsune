@@ -73,7 +73,7 @@ claude plugin update kitsune@ranger
 | `format-on-save` | PostToolUse Edit/Write | prettier, rustfmt, gofmt, dart format, `dotnet format whitespace` |
 | `track-edits`, `track-skills`, `track-tests` | PostToolUse, PreToolUse Bash | markers under `.git/ranger/` for the gates |
 | `verify-gate` | Stop | **block (at most twice) when code was edited and no test ran after the last edit**. A run counts only when a runner ran as a command whose failure would have failed the whole command, after the edit, in the edited file's repo |
-| `project-context` | SessionStart | points at the repo's `docs/overview.md` |
+| `project-context` | SessionStart | says where knowledge lives (the brain) and what the repo keeps (`docs/overview.md` as a pointer, the specs, the review policy) |
 | `brain-brief` | SessionStart | the brain brief: the `me/` notes, the repo's project note, the notes per space, the three newest session notes. Reads files, no model call |
 | `brain-prompt` | UserPromptSubmit | up to six brain notes that match a prompt of five words or more, none seen in the last ten prompts. On twelve words or more, Haiku suggests one skill from the catalogue (`KITSUNE_ROUTER=off` turns it off) |
 | `brain-failure` | PostToolUseFailure | up to three `learnings/` or `projects/` notes that match the error |
@@ -105,13 +105,13 @@ Unattended: `/kitsune:feature` shapes and, on "go", runs the pipeline in the sam
 
 ## Per-project template
 
-[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `kitsune@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md`, `architecture.md`, `review.md`, `decisions/0001`, `specs/_template/`). The template carries no `.gitignore`: copy [`bootstrap/git/gitignore`](bootstrap/git/gitignore) first.
+[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `kitsune@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md` as a pointer, `review.md`, `specs/_template/`). The template carries no `.gitignore`: copy [`bootstrap/git/gitignore`](bootstrap/git/gitignore) first.
 
 ```bash
 cp -R ~/Code/kitsune/claude/repo-template/. .     # inside the new repo
 ```
 
-Knowledge rule: a fact that describes one repo goes in that repo's `docs/`. Anything else goes in the brain, through `bm tool write` and `bm tool edit`. No auto-memory files ([`claude/rules/brain.md`](claude/rules/brain.md)).
+Knowledge rule: knowledge lives in the brain, the knowledge of each repo included, through `bm tool write` and `bm tool edit`. A repo keeps only `AGENTS.md`, `docs/overview.md` (a pointer), `docs/specs/<feature>/` and `docs/review.md` ([`claude/rules/docs.md`](claude/rules/docs.md), ADR [0027](docs/decisions/0027-repo-knowledge-moves-into-the-brain.md)). No auto-memory files ([`claude/rules/brain.md`](claude/rules/brain.md)).
 
 ## Cowork template
 

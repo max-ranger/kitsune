@@ -10,7 +10,7 @@ The spec is the contract that the plan, the build, the verifier and `/code-revie
 
 ## Process
 
-1. Read `docs/specs/<feature>/intent.md` (required: without one, stop and offer `intent`, unless the user says to skip it), `docs/overview.md`, `docs/architecture.md`, relevant ADRs in `docs/decisions/`, and the code the change touches. Trace the real flow; do not spec from assumptions.
+1. Read `docs/specs/<feature>/intent.md` (required: without one, stop and offer `intent`, unless the user says to skip it), `docs/overview.md`, the brain's project note and the decisions that touch the area (`bm tool search "<words>" --project brain`), and the code the change touches. Trace the real flow; do not spec from assumptions.
 2. Apply the simplicity ladder: every requirement that can be met by existing code, the framework or a native feature says so.
 3. Write `spec.md`. Requirements are numbered and testable ("R3: a member without consent cannot be enrolled; API returns 409"). No file paths and no code snippets: they go stale within days. The one exception is a snippet that encodes a decision more precisely than prose can (a schema, a state machine, a type shape), inlined at that decision.
    Acceptance names the seam each requirement is proven at: the highest existing seam that reaches the behavior, ideally one for the whole feature; a new seam is proposed, not assumed.

@@ -1,7 +1,7 @@
 # 0026. The brain lives in kitsune, and knowledge is pushed into every session
 
 Date: 2026-11-09
-Status: accepted. Supersedes 0002.
+Status: accepted. Supersedes 0002. The knowledge rule (a repo's facts in its `docs/`) is superseded by 0027.
 
 ## Context
 ADR 0002 retired the Basic Memory vault because it was written much and read little: over four months, 24 searches and 6 graph walks against a steady stream of writes. Knowledge moved to each repo's `docs/` and to the private `handbook` repo.

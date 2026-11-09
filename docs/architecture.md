@@ -49,3 +49,4 @@ Four layers, each working without the one above it:
 - The verify gate counts a test run by start time and repo: [0020](decisions/0020-verify-gate-counts-runs-by-start-and-repo.md).
 - One agent guide per repo, in the root: [0023](decisions/0023-one-agent-guide-per-repo-in-the-root.md).
 - The brain lives in kitsune, its content stays off git, and cloud and Cowork sessions cannot read it: [0026](decisions/0026-the-brain-lives-in-kitsune.md).
+- Repo knowledge lives in the brain too; a repo keeps its agent guide, a pointer, its specs and its review policy: [0027](decisions/0027-repo-knowledge-moves-into-the-brain.md).
