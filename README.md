@@ -121,6 +121,8 @@ Knowledge rule: a fact that describes one repo goes in that repo's `docs/`. Anyt
 
 From `claude-plugins-official`: `frontend-design`, `claude-md-management`, `claude-code-setup`, `context7`, `typescript-lsp`. Marketplace `impeccable` ([pbakaus/impeccable](https://github.com/pbakaus/impeccable)). Marketplace `dart-flutter` ([flutter/agent-plugins](https://github.com/flutter/agent-plugins)): the Dart MCP server plus Flutter and Dart skills, whose stack defaults `rules/dart.md` overrides. Marketplace `vue-skills` ([vuejs-ai/skills](https://github.com/vuejs-ai/skills)): `vue-best-practices`, `vue-pinia-best-practices`, `vue-router-best-practices`, `vue-testing-best-practices`, `vue-debug-guides`, `create-adaptable-composable`. Per project, not global: Supabase's `supabase` and `postgres-best-practices` in Pegasus only.
 
+Versions checked 2026-11-10. The official plugins match upstream (`frontend-design` 1.1.1, the rest 1.0.0, `context7` by commit). `vue-skills` clarified the v-memo guidance in `vue-best-practices` on 2026-10-23 with no version bump. `dart-flutter` is 1.0.7 on both sides, and upstream rewrote `flutter-add-widget-preview` for Flutter 3.47 behind the same number. `impeccable` is installed at 3.5.0 from June 2026 while upstream is at 4.8.2: 24 commands, a deterministic slop detector, `/impeccable init` writing `PRODUCT.md`, and a marketplace source that now adds SessionStart, PostToolUse and Stop hooks. Updating it is Max's call ([ADR 0027](docs/decisions/0027-fourth-review-round-upstream-refresh.md)).
+
 Reviewed and not installed: see ADRs [0003](docs/decisions/0003-own-the-tooling-as-the-ranger-claude-plugin.md), [0016](docs/decisions/0016-second-review-cherry-pick-text-install-nothing.md) and [0021](docs/decisions/0021-third-review-round-ponytail-5.md).
 
 ## Maintaining this repo
@@ -137,16 +139,16 @@ Not tracked here, on purpose: the brain's notes and its `brain/.kitsune/` state,
 
 Pinned copies inside the plugin. Re-sync deliberately against a re-reviewed commit, never auto-fetch.
 
-- `skills/emil-design-eng`: [emilkowalski/skill](https://github.com/emilkowalski/skill). Local patch: our own `description` and the course-promo block removed.
-- `claude/rules/web-interface.md`: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (`command.md`, MIT, pinned `e3d624b`, brand-voice rules pruned).
-- `references/`: [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, pinned `1401c8b`): definition of done, spec and plan skeletons, interview method, fresh-context review.
-- `skills/grill`, `skills/diagnosing-bugs`, `rules/testing.md`, the module tests in `rules/simplicity.md`, the merge-danger section of the PR templates: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, pinned `49dd158`), distilled.
-- `references/writing-good-tests.md`, the claims-and-evidence table, the plan additions, the builder check, two verifier clauses: [obra/superpowers](https://github.com/obra/superpowers) (MIT, pinned `bb92a77`), distilled.
-- `references/writing-for-baseline-delta.md`: [dotnet/skills](https://github.com/dotnet/skills) (MIT, pinned `10d85e2`), verbatim.
-- `rules/simplicity.md`: ladder idea from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT), rewritten. The scope paragraph, the marker form and the load pass in the repo template's review policy from Ponytail 5 (pinned `09c434a`), distilled.
-- `rules/output.md`: ideas from [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT), rewritten. The not-checked line from Ponytail 5, distilled.
+- `skills/emil-design-eng`: [emilkowalski/skill](https://github.com/emilkowalski/skill) (MIT, pinned `715c180`). Local patch: our own `description`, `user-invocable: false` and the initial-response block removed.
+- `claude/rules/web-interface.md`: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (`command.md`, MIT, pinned `434b7f9`, brand-voice rules pruned).
+- `references/`: [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, pinned `301b02b`): definition of done, spec and plan skeletons, interview method, fresh-context review.
+- `skills/grill`, `skills/diagnosing-bugs`, `rules/testing.md`, the module tests in `rules/simplicity.md`, the merge-danger section of the PR templates: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, pinned `4ae2317`), distilled.
+- `references/writing-good-tests.md`, the claims-and-evidence table, the plan additions, the builder check, two verifier clauses: [obra/superpowers](https://github.com/obra/superpowers) (MIT, pinned `22f0b46`), distilled.
+- `references/writing-for-baseline-delta.md`: [dotnet/skills](https://github.com/dotnet/skills) (MIT, pinned `96c3d68`), verbatim.
+- `rules/simplicity.md`: ladder idea from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) (MIT), rewritten. The scope paragraph, the marker form and the load pass in the repo template's review policy from Ponytail 5 (pinned `96608e0`), distilled.
+- `rules/output.md`: ideas from [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT), rewritten. The not-checked line from Ponytail 5, distilled. The no-idioms clause in `rules/writing.md` is from the same source.
 - `rules/writing.md`: patterns from [blader/humanizer](https://github.com/blader/humanizer) (MIT), rewritten.
-- `rules/flutter-ui.md`: [expo/skills](https://github.com/expo/skills) (MIT, pinned `7ddc1f5`), rewritten for Flutter.
-- `prompts/retain-extract.md`, `prompts/retain-triage.md`, `prompts/framing.md`: the retain and consolidation flow and the injection framing of [vectorize-io/hindsight](https://github.com/vectorize-io/hindsight) (MIT, pinned `c58c4bb`), rewritten for Basic Memory.
+- `rules/flutter-ui.md`: [expo/skills](https://github.com/expo/skills) (MIT, pinned `a9e5bd3`), rewritten for Flutter.
+- `prompts/retain-extract.md`, `prompts/retain-triage.md`, `prompts/framing.md`: the retain and consolidation flow and the injection framing of [vectorize-io/hindsight](https://github.com/vectorize-io/hindsight) (MIT, pinned `58e8ccf`), rewritten for Basic Memory.
 - `scripts/config-protection.sh`: idea from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT), rewritten in bash.
 - Brand art: Max's own.
