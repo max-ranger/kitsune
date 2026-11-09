@@ -14,7 +14,7 @@ Lazy about the solution, never about the change: finish every part the scope nam
 
 Never on the chopping block: trust-boundary validation, data-loss handling, security, accessibility, and the project's design system (a native element never beats an existing component from the project's own system).
 
-A check on hostile input fails closed: it names what may pass, and every other character counts against the input. A second bypass found in the same check means the check has the wrong shape. The fix changes the approach, not the list of cases.
+A check on hostile input fails closed: it names what may pass, and every other character counts against the input. A second bypass found in the same check means the check has the wrong shape. The fix changes the approach, not the list of cases. Failing closed still never denies what a rule or the spec asks agents to do. When a finding can be read two ways, the fix takes the reading that keeps those working, not the stricter one.
 
 Three tests for any module or abstraction: the deletion test (delete it; if complexity vanishes it was a pass-through, if it reappears across N callers it earned its keep), the interface is the test surface (needing to test past the interface means the module is the wrong shape), and one adapter is a hypothetical seam, two adapters are a real one (no seam until something actually varies across it).
 
