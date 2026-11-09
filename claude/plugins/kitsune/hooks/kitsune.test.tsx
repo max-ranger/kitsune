@@ -168,7 +168,14 @@ type World = {
   agentIds?: string[]
   // The pipeline file reads as half written JSON.
   garbled?: boolean
+  // The text of the brain's state file, which exists only when this is set.
+  brain?: string
 }
+
+// Basic Memory's config names the brain, so the mod reads its state file there.
+const HOME = '/home/max'
+const BM_CONFIG = `${HOME}/.basic-memory/config.json`
+const BRAIN_FILE = '/home/max/notes/brain/.kitsune/state.json'
 
 // Stands in for the 64 px icon: a whole 1x1 PNG, base64, since the engine checks the header.
 const ICON = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -204,9 +211,13 @@ function setup(on: On, world: World) {
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('fs.exists', (_, e) => ({
-    value: e.path.endsWith('pipeline.json') ? !!world.file && (!world.filePath || e.path === world.filePath) : (e.path === WORKTREE && !world.vanished) || e.path === '/repo',
+    value: e.path.endsWith('pipeline.json')
+      ? !!world.file && (!world.filePath || e.path === world.filePath)
+      : (e.path === WORKTREE && !world.vanished) || e.path === '/repo' || e.path === BM_CONFIG || (e.path === BRAIN_FILE && world.brain !== undefined),
   }))
   on('fs.read', (_, e) => {
+    if (e.path === BM_CONFIG) return { value: JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` }, brain: { path: '/home/max/notes/brain/' } } }) }
+    if (e.path === BRAIN_FILE) return { value: world.brain ?? '' }
     if (e.path.endsWith('/.claude-plugin/icon-64.png')) {
       if (world.noIcon || e.as !== 'bytes') throw new Error(`ENOENT: ${e.path}`)
       return { value: { base64: ICON } }
@@ -235,6 +246,7 @@ function setup(on: On, world: World) {
   })
   on('process.run', (_, e) => {
     const line = e.argv.join(' ')
+    if (line === 'printenv HOME') return run(`${HOME}\n`)
     if (line.includes('--show-toplevel')) return run(`${world.toplevel ?? '/repo'}\n`)
     if (line.includes('--absolute-git-dir')) return run(`${world.absoluteGitDir ?? '/repo/.git'}\n`)
     if (line.includes('--git-common-dir')) return run(`${world.commonDir ?? '/repo/.git'}\n`)
@@ -1717,5 +1729,137 @@ test('two presses on a step row without a redraw between fold it again', async (
   // Both presses reach the handler of the same draw.
   await Promise.all([ui.press({ key: 'alpha/build' }), ui.press({ key: 'alpha/build' })])
   expect(await ui.findAll(AGENT_ROWS)).toEqual([])
+  await ui.unmount()
+})
+
+// --- the brain (R23 of the second-brain spec)
+
+const BRAIN = {
+  at: '2026-10-30T11:48:00Z',
+  session: 's1',
+  facts: 5,
+  ops: 3,
+  errors: 0,
+  notes: { me: 2, projects: 9, decisions: 0, learnings: 1 },
+  recent: [
+    { at: '2026-10-30T11:48:00Z', op: 'edit', path: 'projects/kitsune.md' },
+    { at: '2026-10-30T11:48:00Z', op: 'write', path: 'learnings/supabase-rls.md' },
+    { at: '2026-10-30T11:48:00Z', op: 'edit', path: 'me/max.md' },
+    { at: '2026-10-30T10:30:00Z', op: 'write', path: 'sessions/2026-10-30-kitsune.md' },
+    { at: '2026-10-30T10:30:00Z', op: 'edit', path: 'tasks/brain-pane.md' },
+    { at: '2026-10-30T09:00:00Z', op: 'write', path: 'people/anna.md' },
+  ],
+}
+
+const brainLines = async (ui: { findAll: (q: { type: string }) => Promise<Array<{ text: string }>> }): Promise<string[]> => {
+  const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+  return texts.slice(texts.findIndex(text => text === 'Brain'))
+}
+
+test('the brain section under the runs shows notes per space, the last retain and five recent writes', async ($, on) => {
+  const world: World = { file: DONE, brain: JSON.stringify(BRAIN) }
+  setup(on, world)
+  await start($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await brainLines(ui)).toEqual([
+      'Brain',
+      'notes: me 2 · projects 9 · decisions 0 · learnings 1',
+      'last retain 12m ago: 5 facts, 3 ops, 0 errors',
+      '12m ago · edit · projects/kitsune.md',
+      '12m ago · write · learnings/supabase-rls.md',
+      '12m ago · edit · me/max.md',
+      '1h30m ago · write · sessions/2026-10-30-kitsune.md',
+      '1h30m ago · edit · tasks/brain-pane.md',
+    ])
+    expect((await ui.find({ type: 'Text', text: /No brain state/ }))).toBeFalsy()
+    await ui.unmount()
+  }
+})
+
+test('without the brain state file the section is one dim line', async ($, on) => {
+  setup(on, { file: DONE })
+  await start($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    expect(texts.at(-1)).toBe('No brain state yet')
+    expect((await ui.find({ type: 'Text', text: 'No brain state yet' }))?.props.dimColor).toBe(true)
+    expect(texts.filter(text => /Brain|last retain|notes:/.test(text))).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('a brain state file that is not a retain\'s state shows the one line too', async ($, on) => {
+  setup(on, { file: DONE, brain: JSON.stringify({ feature: 'alpha' }) })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(element => element.text).at(-1)).toBe('No brain state yet')
+  await ui.unmount()
+})
+
+test('the brain section redraws when its file changes on the poll, the same file or one half written redraws nothing', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', () => {
+    redraws += 1
+    return { value: undefined }
+  })
+  const world: World = { file: DONE }
+  const { clock } = setup(on, world)
+  await start($)
+  redraws = 0
+  await clock.advance(5000)
+  expect(redraws).toBe(0)
+
+  world.brain = JSON.stringify(BRAIN)
+  await clock.advance(5000)
+  expect(redraws).toBe(1)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await brainLines(ui)).toContain('last retain 12m ago: 5 facts, 3 ops, 0 errors')
+  await ui.unmount()
+
+  redraws = 0
+  await clock.advance(5000)
+  expect(redraws).toBe(0)
+
+  world.brain = '{"at":"2026-10'
+  await clock.advance(5000)
+  expect(redraws).toBe(0)
+
+  world.brain = JSON.stringify({ ...BRAIN, at: '2026-10-30T12:00:00Z', facts: 1, ops: 1, errors: 2 })
+  await clock.advance(5000)
+  expect(redraws).toBe(1)
+  const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await brainLines(again)).toContain('last retain 0m ago: 1 fact, 1 op, 2 errors')
+  await again.unmount()
+
+  world.brain = undefined
+  await clock.advance(5000)
+  expect(redraws).toBe(2)
+  const gone = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await gone.findAll({ type: 'Text' })).map(element => element.text).at(-1)).toBe('No brain state yet')
+  await gone.unmount()
+})
+
+test('with no brain project in Basic Memory\'s config the state file is read from the checkout\'s brain folder', async ($, on) => {
+  const read: string[] = []
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('process.run', (_, e) => (e.argv.join(' ') === 'printenv HOME' ? run(`${HOME}\n`) : gitDir(_, e)))
+  on('fs.exists', (_, e) => ({ value: e.path === BM_CONFIG || e.path.endsWith('/brain/.kitsune/state.json') }))
+  on('fs.read', (_, e) => {
+    read.push(e.path)
+    return { value: e.path === BM_CONFIG ? JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` } } }) : JSON.stringify(BRAIN) }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  const brainRead = read.filter(path => path.endsWith('/brain/.kitsune/state.json'))
+  expect(brainRead.length).toBe(1)
+  expect(brainRead[0]!.startsWith(HOME)).toBe(false)
+  expect(brainRead[0]).not.toContain('..')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await brainLines(ui)).toContain('last retain 12m ago: 5 facts, 3 ops, 0 errors')
   await ui.unmount()
 })

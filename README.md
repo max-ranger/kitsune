@@ -7,60 +7,53 @@
 > and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
 
 One user, one machine, the Max subscription. Nothing hosted, no API key, no cron.
-What is true now: [docs/overview.md](docs/overview.md). What is being built: [docs/specs/agent-os/](docs/specs/agent-os/).
+What is true now: [docs/overview.md](docs/overview.md). The latest feature: [docs/specs/second-brain/](docs/specs/second-brain/).
 
 ## Contents
 
 1. [Install](#install)
-2. [The `kitsune` plugin](#the-kitsune-plugin)
-3. [How a change flows](#how-a-change-flows)
-4. [Per-project template](#per-project-template)
-5. [Cowork template](#cowork-template)
-6. [Third-party plugins in use](#third-party-plugins-in-use)
-7. [Maintaining this repo](#maintaining-this-repo)
-8. [Credits](#credits)
+2. [Setup](#setup)
+3. [The `kitsune` plugin](#the-kitsune-plugin)
+4. [The brain](#the-brain)
+5. [How a change flows](#how-a-change-flows)
+6. [Per-project template](#per-project-template)
+7. [Cowork template](#cowork-template)
+8. [Third-party plugins in use](#third-party-plugins-in-use)
+9. [Maintaining this repo](#maintaining-this-repo)
+10. [Credits](#credits)
 
 ## Install
 
-Install Claude Code, then copy the global config into place. Nothing is symlinked: the repo is the record, the live copy is yours to keep in sync.
+Install Claude Code, clone this repo to `~/Code/kitsune`, then run the bootstrap. Nothing is symlinked: the repo is the record, and the script copies into `~/.claude` only the files that differ.
 
 ```bash
-curl -fsSL https://claude.ai/install.sh | bash       # macOS / Linux
-```
-```powershell
-irm https://claude.ai/install.ps1 | iex              # Windows
+curl -fsSL https://claude.ai/install.sh | bash
+git clone git@github.com:max-ranger/kitsune.git ~/Code/kitsune
+bash ~/Code/kitsune/bootstrap/install.sh --dry-run   # what it would change
+bash ~/Code/kitsune/bootstrap/install.sh
 ```
 
-```bash
-# macOS / Linux
-mkdir -p ~/.claude/rules ~/.claude/docs
-cp    claude/CLAUDE.md      ~/.claude/CLAUDE.md
-cp    claude/settings.json  ~/.claude/settings.json
-cp -R claude/rules/.        ~/.claude/rules/
-cp -R claude/docs/.         ~/.claude/docs/
-```
-```powershell
-# Windows
-"rules", "docs" | ForEach-Object { New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\$_" | Out-Null }
-Copy-Item claude\CLAUDE.md     "$env:USERPROFILE\.claude\CLAUDE.md"
-Copy-Item claude\settings.json "$env:USERPROFILE\.claude\settings.json"
-Copy-Item -Recurse -Force claude\rules\* "$env:USERPROFILE\.claude\rules\"
-Copy-Item -Recurse -Force claude\docs\*  "$env:USERPROFILE\.claude\docs\"
-```
+It installs the Homebrew packages, `uv` and Basic Memory, adds this checkout as the `ranger` marketplace and installs `kitsune@ranger`, copies `claude/CLAUDE.md`, `claude/rules/` and `claude/docs/` into `~/.claude`, merges `claude/settings.json` into the live settings (the repo's keys win, the allow lists are joined, the live `ranger` marketplace entry stays), and registers `brain/` as the Basic Memory project `brain`. `--only <step>` runs one step. Windows has `bootstrap/install.ps1` with the same steps.
 
 - [`claude/CLAUDE.md`](claude/CLAUDE.md): global instructions, about 30 lines. Everything detailed is a rule.
-- [`claude/rules/`](claude/rules): always-on `output.md`, `simplicity.md`, `git.md`, `docs.md`, `testing.md`, `writing.md`. Path-scoped, loaded only when matching files are touched: `csharp.md`, `dart.md`, `flutter-ui.md`, `typescript.md`, `vue.md`, `web-interface.md`.
+- [`claude/rules/`](claude/rules): always-on `output.md`, `simplicity.md`, `git.md`, `docs.md`, `brain.md`, `testing.md`, `writing.md`. Path-scoped, loaded only when matching files are touched: `csharp.md`, `dart.md`, `flutter-ui.md`, `typescript.md`, `vue.md`, `web-interface.md`.
 - [`claude/settings.json`](claude/settings.json): model, output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
 - [`claude/docs/loop-engineering.md`](claude/docs/loop-engineering.md): the rule for unattended loops. [`claude/prompts/`](claude/prompts): paste-in prompt snippets.
+
+## Setup
+
+[`bootstrap/`](bootstrap) holds the machine setup: the Brewfile, the winget manifest, the VS Code settings and keybindings, the PowerShell profile, the project `.gitignore` template, the .NET install script, and the two install scripts. [`bootstrap/README.md`](bootstrap/README.md) has the steps for macOS and Windows and the manual ones (git identity, SSH signing, .NET).
+
+A new machine is one clone of kitsune plus a copy of the `brain/` folder from the old one, then `bootstrap/install.sh`. The machine ADRs (0004, 0006, 0007, 0009, 0012, 0015) are in [`docs/decisions/`](docs/decisions).
 
 ## The `kitsune` plugin
 
 [`claude/plugins/kitsune/`](claude/plugins/kitsune), published by [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) at the repo root as marketplace `ranger`. `settings.json` declares the marketplace and enables the plugin, so Claude Code installs it on startup. To force it:
 
 ```bash
-claude plugin marketplace add max-ranger/kitsune      # GitHub (new machines, cloud sessions)
+claude plugin marketplace add max-ranger/kitsune      # GitHub (cloud sessions)
 claude plugin install kitsune@ranger
-# dev machine: point the marketplace at the checkout instead, and sessions load the plugin from it
+# a machine with a checkout (what bootstrap/install.sh does): sessions load the plugin from it
 claude plugin marketplace add ~/Code/kitsune
 # a machine installed from GitHub, after a release: bump "version" in .claude-plugin/plugin.json, then
 claude plugin update kitsune@ranger
@@ -80,16 +73,27 @@ claude plugin update kitsune@ranger
 | `format-on-save` | PostToolUse Edit/Write | prettier, rustfmt, gofmt, dart format, `dotnet format whitespace` |
 | `track-edits`, `track-skills`, `track-tests` | PostToolUse, PreToolUse Bash | markers under `.git/ranger/` for the gates |
 | `verify-gate` | Stop | **block (at most twice) when code was edited and no test ran after the last edit**. A run counts only when a runner ran as a command whose failure would have failed the whole command, after the edit, in the edited file's repo |
-| `project-context` | SessionStart | points at the repo's `docs/overview.md` and at the handbook repo |
+| `project-context` | SessionStart | points at the repo's `docs/overview.md` |
+| `brain-brief` | SessionStart | the brain brief: the `me/` notes, the repo's project note, the notes per space, the three newest session notes. Reads files, no model call |
+| `brain-prompt` | UserPromptSubmit | up to six brain notes that match a prompt of five words or more, none seen in the last ten prompts. On twelve words or more, Haiku suggests one skill from the catalogue (`KITSUNE_ROUTER=off` turns it off) |
+| `brain-failure` | PostToolUseFailure | up to three `learnings/` or `projects/` notes that match the error |
+| `brain-subagent` | SubagentStart `kitsune:` | the project note and the matching learnings for the plugin's agents |
+| `brain-guard` | PreToolUse Bash, Write/Edit, brain MCP tools | **deny a hand-written file in `brain/`, a folder-wide delete, and an agent's write under `decisions/`** |
+| `brain-retain` | Stop (background), PreCompact | extracts the facts worth keeping on Sonnet, triages each against the matching notes, and edits them in place. Debounced: 40 new transcript lines, or 10 and ten minutes |
 
 All PreToolUse decisions are JSON on stdout with `exit 0`. An `exit 2` would discard the JSON and turn every ask into a silent block. The git gates parse the whole command with [`scripts/_git-cmd.sh`](claude/plugins/kitsune/scripts/_git-cmd.sh) and judge each git invocation in the repo it targets (ADR [0018](docs/decisions/0018-git-gates-parse-the-command.md)). No gate accepts a bypass or evidence the agent can produce on its own (ADR [0019](docs/decisions/0019-gates-ignore-evidence-the-agent-forges.md)).
 
-**On the menu:** `/kitsune:feature`, `/kitsune:pipeline <feature>`, `/kitsune:queue <feature>` and `/kitsune`. Bare `/feature`, `/pipeline` and `/queue` also run while no other command has the name. Every other skill sets `user-invocable: false`: the model and the agents call it, and asking in words works, such as "open a PR" ([ADR 0025](docs/decisions/0025-one-kitsune-plugin-with-a-short-menu.md)).
+**On the menu:** `/kitsune:feature`, `/kitsune:pipeline <feature>`, `/kitsune:queue <feature>`, `/kitsune:brain`, `/kitsune:task <what>` and `/kitsune`. Bare `/feature`, `/pipeline` and `/queue` also run while no other command has the name. Every other skill sets `user-invocable: false`: the model and the agents call it, and asking in words works, such as "open a PR" ([ADR 0025](docs/decisions/0025-one-kitsune-plugin-with-a-short-menu.md)).
 
-**Skills** (`skills/`): `feature` (`/kitsune:feature`, one shaping conversation, one approval, then intent, spec, plan and rulings are written together), `retro` (for the mod after a merge, spawns the retro agent), `pipeline` (`/kitsune:pipeline <feature>`, send-back when the branch has an open PR, otherwise build, review, fix, verify and ship as subagents with three fix rounds in all, a fix after verify is verified again, ends in a published PR or a report), `intent` (writes `docs/specs/<feature>/intent.md`), `spec` (one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (opens a published PR), `emil-design-eng` (vendored, see credits).
-**Agents** (`agents/`): `builder` (implements the plan with the inner test loop, never commits), `reviewer` (`/code-review` and `/security-review` on the diff, returns blocking findings), `verifier` (proves the spec's acceptance section with real command output, boots the app and leaves evidence under `docs/specs/<feature>/evidence/` in a private repo or in the session scratchpad for a public one, never edits code), `shipper` (one semantic commit, push, `pr`, or one more commit and a reply on a send-back), `retro` (after a merge, at most three rule-change PRs tied to evidence). All five run in permission mode `auto` behind the gates. Model per stage: [`references/model-routing.md`](claude/plugins/kitsune/references/model-routing.md).
-**Mod** (`hooks/register.tsx`, TypeScript, runs inside Claude Code): `/kitsune` opens a pane with the latest pipeline run of the session (feature, stage, minutes, tokens, fix rounds, blockers, PR) and its runbook, up to five earlier runs as one line each, and the queue. `/kitsune:queue <feature>` lines features up and the mod starts the next pipeline when the session is idle. Every denial during a run is appended to `<git common dir>/ranger/run-logs/<feature>.log`. The pane opens itself when a run starts. Its first row is the plugin icon with `running` or `idle` beside it. Under it the latest run shows as a runbook of fixed steps (shape, build, review, verify and ship, or fix, review, verify and ship for a send-back), each row unfolds into the agents that ran in that step, a box shows the agent working now, and up to five earlier runs show as one line each. With no run on, the pane is drawn again only when something it shows changes. The status line shows feature, stage, agent and elapsed. A watcher polls the run's PR every two minutes: an owner comment starts a send-back, at most three per PR, and a merge cleans up the PR's branch and starts the retro. It decides no permission, and the gates and skills keep working if it fails to load. Tests: `claude plugin test claude/plugins/kitsune`.
+**Skills** (`skills/`): `feature` (`/kitsune:feature`, one shaping conversation, one approval, then intent, spec, plan and rulings are written together), `retro` (for the mod after a merge, spawns the retro agent), `pipeline` (`/kitsune:pipeline <feature>`, send-back when the branch has an open PR, otherwise build, review, fix, verify and ship as subagents with three fix rounds in all, a fix after verify is verified again, ends in a published PR or a report), `intent` (writes `docs/specs/<feature>/intent.md`), `spec` (one grill round, then stops for approval), `grill` (stress-test a plan or stack choice in batched rounds with recommended answers), `adr` (writes `docs/decisions/NNNN-slug.md`), `diagnosing-bugs` (red-capable loop before any hypothesis), `pr` (opens a published PR), `emil-design-eng` (vendored, see credits), `brain` (`/kitsune:brain`, the brain's state, a search, or a consolidation pass over one space), `task` (`/kitsune:task <what>`, runs a chore from its playbook under `tasks/` in the brain or drafts one, and confirms every send, post, delete or payment in chat first). [`references/catalogue.md`](claude/plugins/kitsune/references/catalogue.md) lists every skill and agent for the router, generated by `scripts/catalogue.sh`.
+**Agents** (`agents/`): `builder` (implements the plan with the inner test loop, never commits), `reviewer` (`/code-review` and `/security-review` on the diff, returns blocking findings), `verifier` (proves the spec's acceptance section with real command output, boots the app and leaves evidence under `docs/specs/<feature>/evidence/` in a private repo or in the session scratchpad for a public one, never edits code), `shipper` (one semantic commit, push, `pr`, or one more commit and a reply on a send-back), `retro` (after a merge, at most three rule-change PRs tied to evidence), `operator` (runs an unattended playbook and stops before the first outward-facing step). All six run in permission mode `auto` behind the gates. Model per stage: [`references/model-routing.md`](claude/plugins/kitsune/references/model-routing.md).
+**Mod** (`hooks/register.tsx`, TypeScript, runs inside Claude Code): `/kitsune` opens a pane with the latest pipeline run of the session (feature, stage, minutes, tokens, fix rounds, blockers, PR) and its runbook, up to five earlier runs as one line each, and the queue. `/kitsune:queue <feature>` lines features up and the mod starts the next pipeline when the session is idle. Every denial during a run is appended to `<git common dir>/ranger/run-logs/<feature>.log`. The pane opens itself when a run starts. Its first row is the plugin icon with `running` or `idle` beside it. Under it the latest run shows as a runbook of fixed steps (shape, build, review, verify and ship, or fix, review, verify and ship for a send-back), each row unfolds into the agents that ran in that step, a box shows the agent working now, and up to five earlier runs show as one line each. With no run on, the pane is drawn again only when something it shows changes. The status line shows feature, stage, agent and elapsed. A watcher polls the run's PR every two minutes: an owner comment starts a send-back, at most three per PR, and a merge cleans up the PR's branch and starts the retro. It decides no permission, and the gates and skills keep working if it fails to load. A Brain section at the bottom shows the notes per space, the last retain with its facts, operations and errors, and the last five writes. Tests: `claude plugin test claude/plugins/kitsune`.
+**MCP server** (`.mcp.json`): `brain`, Basic Memory's stdio server for the `brain` project, started through `scripts/bm.sh`, which finds `bm` without the session's `PATH` and refuses to start before the brain project is registered.
 **References** (`references/`): vendored, pinned material the skills cite (see credits).
+
+## The brain
+
+[`brain/`](brain) is Max's second brain: the Basic Memory project `brain`, one Markdown note per thing in eight spaces (`me`, `projects`, `decisions`, `infrastructure`, `people`, `learnings`, `sessions`, `tasks`). Git tracks only its shape, the README, the templates in `brain/schema/` and one `.gitkeep` per space. The notes stay on the machine. The hooks above push it into every session and write it back. [`scripts/brain-import.sh <file or folder>`](claude/plugins/kitsune/scripts/brain-import.sh) turns Markdown documents into notes on Sonnet, updating a note that already covers the subject. Why: [ADR 0026](docs/decisions/0026-the-brain-lives-in-kitsune.md). How it is read and written: [`brain/README.md`](brain/README.md).
 
 ## How a change flows
 
@@ -101,17 +105,17 @@ Unattended: `/kitsune:feature` shapes and, on "go", runs the pipeline in the sam
 
 ## Per-project template
 
-[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `kitsune@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md`, `architecture.md`, `review.md`, `decisions/0001`, `specs/_template/`). The template carries no `.gitignore`: copy the one from dotfiles first.
+[`claude/repo-template/`](claude/repo-template) seeds a new repo: `AGENTS.md` (the agent guide), `CLAUDE.md` (the single line `@AGENTS.md`), `.claude/settings.json` (committed, with `kitsune@ranger` from this marketplace so cloud sessions get the gates too), and `docs/` (`overview.md`, `architecture.md`, `review.md`, `decisions/0001`, `specs/_template/`). The template carries no `.gitignore`: copy [`bootstrap/git/gitignore`](bootstrap/git/gitignore) first.
 
 ```bash
 cp -R ~/Code/kitsune/claude/repo-template/. .     # inside the new repo
 ```
 
-Knowledge rule: describes one repo, that repo's `docs/`. Spans repos or has no repo, the `handbook` repo. No external memory tool.
+Knowledge rule: a fact that describes one repo goes in that repo's `docs/`. Anything else goes in the brain, through `bm tool write` and `bm tool edit`. No auto-memory files ([`claude/rules/brain.md`](claude/rules/brain.md)).
 
 ## Cowork template
 
-[`claude/cowork-template/project-instructions.md`](claude/cowork-template/project-instructions.md): for a Cowork project whose folder is the repo. Sparring-partner role, Cowork never writes code, and what it writes under `docs/`. The handoff to Claude Code is the spec file.
+[`claude/cowork-template/project-instructions.md`](claude/cowork-template/project-instructions.md): for a Cowork project whose folder is the repo. Sparring-partner role, Cowork never writes code, and what it writes under `docs/`. The handoff to Claude Code is the spec file. Cowork cannot read the brain, so its cross-repo context is what Max pastes in.
 
 ## Third-party plugins in use
 
@@ -122,12 +126,12 @@ Reviewed and not installed: see ADRs [0003](docs/decisions/0003-own-the-tooling-
 ## Maintaining this repo
 
 1. Make the change in the live location or here.
-2. Copy it the other way so both match.
+2. Copy it the other way so both match. From here to the live copy: `bash bootstrap/install.sh --only claude-config` and `--only settings`.
 3. Run `bash test.sh`, commit, push.
 4. Plugin changes: on this machine the plugin loads from the checkout (`claude plugin list` shows it), so a new session picks up whatever branch is checked out. Keep the checkout on `main` outside builds. Bump `version` in the plugin manifest for each release. A machine that installed from GitHub runs `claude plugin update kitsune@ranger`.
 5. Skill changes: check them against [`references/writing-for-baseline-delta.md`](claude/plugins/kitsune/references/writing-for-baseline-delta.md) first. The description decides whether a skill ever loads.
 
-Not tracked here, on purpose: `~/.claude/projects/`, `~/.claude/plugins/` (restored via `enabledPlugins`), `.git/ranger/` in every repo (gate markers), caches and session state.
+Not tracked here, on purpose: the brain's notes and its `brain/.kitsune/` state, `~/.claude/projects/`, `~/.claude/plugins/` (restored via `enabledPlugins`), `~/.basic-memory/` (Basic Memory's config and its index, rebuilt by `bm reindex`), `.git/ranger/` in every repo (gate markers), caches and session state.
 
 ## Credits
 
@@ -143,5 +147,6 @@ Pinned copies inside the plugin. Re-sync deliberately against a re-reviewed comm
 - `rules/output.md`: ideas from [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT), rewritten. The not-checked line from Ponytail 5, distilled.
 - `rules/writing.md`: patterns from [blader/humanizer](https://github.com/blader/humanizer) (MIT), rewritten.
 - `rules/flutter-ui.md`: [expo/skills](https://github.com/expo/skills) (MIT, pinned `7ddc1f5`), rewritten for Flutter.
+- `prompts/retain-extract.md`, `prompts/retain-triage.md`, `prompts/framing.md`: the retain and consolidation flow and the injection framing of [vectorize-io/hindsight](https://github.com/vectorize-io/hindsight) (MIT, pinned `c58c4bb`), rewritten for Basic Memory.
 - `scripts/config-protection.sh`: idea from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT), rewritten in bash.
 - Brand art: Max's own.

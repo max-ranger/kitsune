@@ -15,10 +15,14 @@ bash claude/plugins/kitsune/tests/git-gates.test.sh      # commit, push and revi
 bash claude/plugins/kitsune/tests/verify-gate.test.sh
 bash claude/plugins/kitsune/tests/config-protection.test.sh
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
+bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
+bash claude/plugins/kitsune/tests/catalogue.test.sh
+bash claude/plugins/kitsune/scripts/catalogue.sh --check # the committed catalogue matches the skills and agents
+bash bootstrap/install.sh --dry-run                      # what the machine setup would change, changes nothing
 claude plugin validate claude/plugins/kitsune
 claude plugin validate .
 claude plugin test claude/plugins/kitsune
-shellcheck -S warning claude/plugins/kitsune/scripts/*.sh
+shellcheck -S warning claude/plugins/kitsune/scripts/*.sh bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
 ```
 
 Test a single hook by piping synthetic input:
@@ -41,3 +45,5 @@ See `docs/architecture.md`. Hooks are wired in `claude/plugins/kitsune/hooks/hoo
 - Live config in `~/.claude` and the copies under `claude/` drift unless copied by hand. Change one, copy to the other, commit here.
 - Vendored third-party text under `references/` and in some skills is pinned. Re-sync deliberately against a re-reviewed commit, never auto-fetch. Credits are in the README.
 - Files written for people outside this chat follow `claude/rules/writing.md`: no semicolons, no em dashes, no arrows.
+- The brain's content is never committed. Git tracks only `brain/README.md`, `brain/schema/` and the `.gitkeep` files, by the rule in the root `.gitignore`. Tests use a throwaway brain with its own `BASIC_MEMORY_CONFIG_DIR`.
+- The plugin's hooks are live from this checkout, the brain hooks included: a broken brain script reaches every new session on the machine. They fail open and stay off until the `brain` project is registered.

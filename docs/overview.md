@@ -1,18 +1,20 @@
 # Kitsune, overview
 
-**What:** Max Ranger's personal agent OS for Claude Code. The `kitsune` plugin (deterministic gates, SDLC skills, the pipeline agents, the mod), the global `CLAUDE.md` and rules, the repo template for new projects, and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
-**State:** 2026-11-02: repo created on 2026-10-29, the Claude tooling moved here from dotfiles (plugin 2.1.1, ADRs 0001 to 0023). The agent OS is specified in [specs/agent-os/](specs/agent-os/), and all six steps are built and merged: `/kitsune:feature` shapes with one approval and hands over to `/kitsune:pipeline`, which runs build, review, fix, verify and ship as subagents, and the mod shows the latest run as a runbook of fixed steps that unfold into their agents, a box with the agent working now, five earlier runs as one line each, the feature queue and the denials. All of it is one plugin, `kitsune` 3.3.1 (ADR 0025). The session that ran a pipeline watches its PR: a comment starts a send-back, a merge cleans up and starts a retro, and after that session closed Max asks for them in words. The loop has run for real once, on the PR of step 6: the merge started the cleanup and the retro, the retro opened one rule PR, and the cleanup missed the branch because it assumed `feat/<feature>`. That is fixed, the mod, the shipper and the skills follow the PR's head branch. The desktop app draws the plugin icon inside the pane's SVG. Next is the proof run on a real Argos ask.
-**Stack:** bash and jq hooks, markdown skills and rules, JSON manifests, later one TypeScript mod. No build step. Runs inside Claude Code (desktop app and CLI) on the Max subscription. No API key, no server, no cron.
+**What:** Max Ranger's personal agent OS for Claude Code. The `kitsune` plugin (deterministic gates, SDLC skills, the pipeline agents, the mod, the brain hooks), the global `CLAUDE.md` and rules, the brain, the machine setup, the repo template for new projects, and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
+**State:** 2026-11-09: the second brain is built on `feat/second-brain` ([specs/second-brain/](specs/second-brain/), ADR 0026), plugin 4.0.0. The brain is a Basic Memory project in `brain/`: one note per thing, in eight spaces, content kept off git. Hooks push it into every session (a brief at start, matching notes per prompt, gotchas on a failed command, a short brief for the plugin's agents) and a retain on Sonnet writes back what a session learned, changing notes in place. A router on Haiku suggests a skill for long prompts, `/kitsune:task` runs chores from playbooks in the brain, and the pane shows the brain. The machine setup moved here as `bootstrap/`, and the old cross-repo notes and the auto-memory files are imported into the brain. Max retires the two repos that held them after checking the import. Before that, the agent OS ([specs/agent-os/](specs/agent-os/)) was built and merged in six steps: `/kitsune:feature` shapes with one approval and hands over to `/kitsune:pipeline`, which runs build, review, fix, verify and ship as subagents, and the session that ran it watches the PR for send-backs, the cleanup and the retro.
+**Stack:** bash and jq hooks, markdown skills and rules, JSON manifests, one TypeScript mod, Basic Memory for the brain. No build step. Runs inside Claude Code (desktop app and CLI) on the Max subscription. No API key, no server, no cron.
 **Load:** one person, one machine, up to three sessions at once, one per app.
 
 ## Where things are
 
 - Architecture: [architecture.md](architecture.md)
-- Decisions: [decisions/](decisions/). 0001 to 0023 came from dotfiles and keep their numbers. New ones continue from 0024.
-- Specs in flight: [specs/agent-os/](specs/agent-os/)
+- Decisions: [decisions/](decisions/). 0001 to 0023 came with the Claude tooling, 0004, 0006, 0007, 0009, 0012 and 0015 with the machine setup, all with their numbers. New ones continue from 0027.
+- Specs in flight: [specs/second-brain/](specs/second-brain/). Done: [specs/agent-os/](specs/agent-os/)
+- The brain: `brain/` (README and templates in git, the notes and `brain/.kitsune/` state on the machine only), registered in `~/.basic-memory/config.json` as the project `brain`
+- Machine setup: `bootstrap/` (`install.sh`, `install.ps1`, the Brewfile, winget, VS Code, PowerShell, the `.gitignore` template, .NET)
 - Review policy: [review.md](review.md)
 - Plugin: `claude/plugins/kitsune/` (shell hooks in `scripts/`, the mod in `hooks/register.tsx`, `skills/`, `agents/`, vendored `references/`, `tests/`)
-- Global config, copied by hand to `~/.claude`: `claude/CLAUDE.md`, `claude/rules/`, `claude/settings.json`, `claude/docs/`
+- Global config, copied to `~/.claude` by `bootstrap/install.sh`: `claude/CLAUDE.md`, `claude/rules/`, `claude/settings.json` (merged), `claude/docs/`
 - Repo template for new projects: `claude/repo-template/`
 - Cowork project instructions: `claude/cowork-template/`
 - Brand: `assets/brand/` (icon and two splash arts)

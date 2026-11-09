@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentNow, AgentRun, LogLine, Run, Stage } from '../types'
+import type { AgentNow, AgentRun, BrainState, LogLine, Run, Stage } from '../types'
 
 // The mod shows and logs the kitsune pipeline. It decides no permission:
 // the classifier and the gates do that. State comes from the file the pipeline
@@ -59,6 +59,11 @@ let lastActive = ''
 // Polls in a row that found the file unreadable. Past the cap the file counts as absent.
 let unreadable = 0
 const UNREADABLE_CAP = 3
+// The brain's state file, found once per session start, its text as last read and what the pane draws of it.
+// Module state like the icon: never in state, and the next poll reads it again after a reload.
+let brainFile = ''
+let brainText: string | null = null
+let brain: BrainState | null = null
 
 const isActive = (run: Pick<Run, 'stage' | 'started'>, now: number): boolean => ACTIVE.has(run.stage) && now - Date.parse(run.started) < STALE_MS
 
@@ -115,6 +120,66 @@ async function readState($: EngineInterface): Promise<PipelineFile | null | type
 async function readPipelineFile($: EngineInterface): Promise<PipelineFile | null> {
   const state = await readState($)
   return state === UNREADABLE ? null : state
+}
+
+// Basic Memory's `brain` project names the folder, else it is the checkout's brain/ beside the plugin.
+// ranger: shortcut — reads ~/.basic-memory only and ignores BASIC_MEMORY_CONFIG_DIR. Read it too once a machine moves the config.
+async function findBrain($: EngineInterface): Promise<void> {
+  let dir = `${$.plugin.root.replace(/\/+$/, '').split('/').slice(0, -3).join('/')}/brain`
+  try {
+    const home = (await $.process.run(['printenv', 'HOME'])).stdout.trim()
+    const config = `${home}/.basic-memory/config.json`
+    if (home.startsWith('/') && (await $.fs.exists(config))) {
+      const path = (JSON.parse(await $.fs.read(config)) as { projects?: { brain?: { path?: unknown } } })?.projects?.brain?.path
+      if (typeof path === 'string' && path.startsWith('/')) dir = path.replace(/\/+$/, '')
+    }
+  } catch {
+    // no readable config: the checkout's brain/
+  }
+  brainFile = `${dir}/.kitsune/state.json`
+}
+
+const count = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
+
+// The state file's text as the pane draws it: null when it is not a retain's state, UNREADABLE when it is no JSON.
+function brainState(text: string): BrainState | null | typeof UNREADABLE {
+  let raw: Record<string, unknown>
+  try {
+    raw = JSON.parse(text) as Record<string, unknown>
+  } catch {
+    return UNREADABLE
+  }
+  if (!raw || typeof raw !== 'object' || typeof raw.at !== 'string') return null
+  const at = raw.at
+  const notes = raw.notes && typeof raw.notes === 'object' && !Array.isArray(raw.notes) ? (raw.notes as Record<string, unknown>) : {}
+  const recent = Array.isArray(raw.recent) ? (raw.recent as Array<Record<string, unknown> | null>) : []
+  return {
+    at,
+    facts: count(raw.facts),
+    ops: count(raw.ops),
+    errors: count(raw.errors),
+    notes: Object.fromEntries(Object.entries(notes).filter(([, n]) => typeof n === 'number')) as Record<string, number>,
+    recent: recent
+      .filter(write => typeof write?.op === 'string' && typeof write?.path === 'string')
+      .slice(0, 5)
+      .map(write => ({ at: typeof write!.at === 'string' ? write!.at : at, op: write!.op as string, path: write!.path as string })),
+  }
+}
+
+// On the run file's poll. The same text redraws nothing, and a file caught half written keeps what is drawn.
+async function syncBrain($: EngineInterface): Promise<void> {
+  let text: string | null
+  try {
+    text = brainFile && (await $.fs.exists(brainFile)) ? await $.fs.read(brainFile) : null
+  } catch {
+    return
+  }
+  if (text === brainText) return
+  const next = text === null ? null : brainState(text)
+  if (next === UNREADABLE) return
+  brainText = text
+  brain = next
+  $.ui.invalidate('ui.render')
 }
 
 const showAgent = (agent: AgentNow | null, active: Run | null): agent is AgentNow =>
@@ -654,17 +719,24 @@ export const register: Register = on => {
     unreadable = 0
     icon = await readIcon($)
     await findGitDir($)
+    await findBrain($)
+    brainText = null
+    brain = null
     await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: pipelines, queue, run log' })
     stopPolling?.()
     stopBeat?.()
     stopBeat = null
-    const stopSync = $.clock.every(POLL_MS, () => sync($)).cancel
+    const stopSync = $.clock.every(POLL_MS, async () => {
+      await sync($)
+      await syncBrain($)
+    }).cancel
     const stopWatch = $.clock.every(WATCH_MS, () => watchTick($)).cancel
     stopPolling = () => {
       stopSync()
       stopWatch()
     }
     await sync($)
+    await syncBrain($)
     return next(e)
   })
 
@@ -863,6 +935,27 @@ export const register: Register = on => {
     }
     // What runs now: the agent, else the stage with the orchestrator, and the run's last denials.
     // The spinner is there only while a run is on, so a retro after the run moves nothing.
+    const ago = (at: string) => `${Number.isNaN(Date.parse(at)) ? '?' : mins(now - Date.parse(at))} ago`
+    const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+    // The brain under the earlier runs: notes per space, the last retain and its last five writes.
+    const brainRows = brain
+      ? [
+          <Text key="brain">Brain</Text>,
+          <Text key="brain/notes">notes: {Object.entries(brain.notes).map(([space, n]) => `${space} ${n}`).join(' · ') || 'none'}</Text>,
+          <Text key="brain/retain">
+            {`last retain ${ago(brain.at)}: ${counted(brain.facts, 'fact')}, ${counted(brain.ops, 'op')}, ${counted(brain.errors, 'error')}`}
+          </Text>,
+          ...brain.recent.map((write, index) => (
+            <Text key={`brain/recent/${index}`} dimColor>
+              {`${ago(write.at)} · ${write.op} · ${write.path}`}
+            </Text>
+          )),
+        ]
+      : [
+          <Text key="brain" dimColor>
+            No brain state yet
+          </Text>,
+        ]
     const box = (active || showAgent(agent, active)) && (
       <Box key="now" borderStyle="round" borderDimColor paddingX={1} flexDirection="column">
         {showAgent(agent, active) ? (
@@ -898,6 +991,7 @@ export const register: Register = on => {
         {box}
         {earlier.map(runLine)}
         {waiting.length > 0 && <Text dimColor>Queue: {waiting.join(', ')}</Text>}
+        {brainRows}
       </Box>
     )
   })

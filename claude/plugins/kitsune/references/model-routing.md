@@ -12,5 +12,10 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 | Ship (`/pr`) | `sonnet` | default | mechanical |
 | Retro after a merge | `opus` | high | judgment, fresh context |
 | Classification inside the mod | `haiku` | default | cheapest |
+| Brain retain (the Stop and PreCompact hook, nested `claude -p`) | `sonnet` | default | judging facts against notes needs care, and it runs in the background |
+| Brain import (`brain-import.sh`) | `sonnet` | default | turns documents into notes of the brain's shape |
+| Brain consolidation (`/kitsune:brain consolidate`) | `sonnet` | default | the same triage as the retain, over one space |
+| Router (the UserPromptSubmit hook) | `haiku` | default | runs on the prompt path, so latency decides |
+| Operator (unattended playbooks) | `sonnet` | default | terminal and connector work, stops before anything outward-facing |
 
 How it is applied: an agent file's frontmatter carries the stage's default. The orchestrator overrides it per call through the Agent tool's `model` parameter, which outranks the file. The bounded-fix rule is decided by the orchestrator from the finding: one cause, named files, a signal that will say whether the fix worked.

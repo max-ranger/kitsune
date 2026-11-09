@@ -51,6 +51,14 @@
   "skipWorkflowUsageWarning": true,
   "permissions": {
     "allow": [
+      "Bash(bm reindex *)",
+      "Bash(bm tool context *)",
+      "Bash(bm tool edit *)",
+      "Bash(bm tool find *)",
+      "Bash(bm tool list *)",
+      "Bash(bm tool read *)",
+      "Bash(bm tool search *)",
+      "Bash(bm tool write *)",
       "Bash(curl -s http://localhost*)",
       "Bash(curl -sf http://localhost*)",
       "Bash(docker --context ranger exec ranger-postgres psql *)",

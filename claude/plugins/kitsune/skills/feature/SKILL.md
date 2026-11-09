@@ -12,7 +12,7 @@ The failure this skill exists to remove is five stops before the first line of c
 ## Process
 
 0. Size gate. Fixes, chores and changes under half a day get no files: say so in one line and do the work. If `docs/specs/<feature>/intent.md` or `spec.md` already exists, continue from the first missing or unapproved file and never redo an approved one.
-1. Read before asking: `docs/overview.md`, `docs/architecture.md`, the ADRs that touch the area, `AGENTS.md`, and the code the change reaches. Trace the real flow and list what the change must touch: callers, tests, fixtures, config, exports. Anything that can be looked up is looked up, in the repo, its docs, the handbook or the web. Max is asked only for decisions.
+1. Read before asking: `docs/overview.md`, `docs/architecture.md`, the ADRs that touch the area, `AGENTS.md`, and the code the change reaches. Trace the real flow and list what the change must touch: callers, tests, fixtures, config, exports. Anything that can be looked up is looked up, in the repo, its docs, the brain or the web. Max is asked only for decisions.
 2. State the hypothesis in one sentence with a confidence number. Below about 70 percent, add what is missing.
 3. Ask the whole frontier in one numbered round. Order it by damage: the premise first (does this need to exist, and is the problem what Max thinks it is), then every hard-to-reverse choice (stack, data model, hosting, identity, public contracts) with its door and blast radius, then scope, then detail. Include once: what would make this a failure even if it technically works, and what would make Max wince if it were built wrong. Format per question:
 

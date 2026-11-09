@@ -43,6 +43,20 @@ export type Run = {
   updated: number
 }
 
+// The brain's state file, brain/.kitsune/state.json, as the retain writes it and the pane reads it.
+export type BrainWrite = { at: string; op: string; path: string }
+
+export type BrainState = {
+  at: string
+  facts: number
+  ops: number
+  errors: number
+  // Notes per space, in the order the retain wrote them.
+  notes: Record<string, number>
+  // Newest first, at most five.
+  recent: BrainWrite[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
     kitsune: {

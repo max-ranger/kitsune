@@ -1,0 +1,2 @@
+init: {'name': 'Basic Memory', 'version': '4.1.3'}
+tools: ['bm_context', 'bm_delete', 'bm_edit', 'bm_find', 'bm_list', 'bm_man', 'bm_move', 'bm_project', 'bm_read', 'bm_schema', 'bm_search', 'bm_write']

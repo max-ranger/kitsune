@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "ranger",
-  "description": "Kitsune: Max Ranger's personal agent OS for Claude Code. One plugin: deterministic gates, SDLC skills, the pipeline agents and the mod (pane, queue, run log).",
+  "description": "Kitsune: Max Ranger's personal agent OS for Claude Code. One plugin: deterministic gates, SDLC skills, the pipeline agents, the mod (pane, queue, run log) and the second brain (hooks that push Basic Memory notes into every session and write them back).",
   "owner": {
     "name": "Maximilian Ranger",
     "url": "https://github.com/max-ranger"
@@ -10,7 +10,7 @@
     {
       "name": "kitsune",
       "source": "./claude/plugins/kitsune",
-      "description": "Hooks (security, commit, review and verify gates, design pre-trigger, config protection, project context), the feature and pipeline skills, the pipeline agents, and the mod: a pane for the runs, a queue of features, a run log of every denial, a status line entry.",
+      "description": "Hooks (security, commit, review and verify gates, design pre-trigger, config protection, project context, the brain's brief, recall, router, retain and guard), the feature, pipeline, brain and task skills, the pipeline agents and the operator, the brain MCP server, and the mod: a pane for the runs and the brain, a queue of features, a run log of every denial, a status line entry.",
       "category": "workflow",
       "tags": [
         "hooks",
@@ -18,7 +18,8 @@
         "gates",
         "mod",
         "pipeline",
-        "agent-os"
+        "agent-os",
+        "second-brain"
       ]
     }
   ],

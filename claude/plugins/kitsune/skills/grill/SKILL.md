@@ -19,7 +19,7 @@ Map the decisions as a tree: every decision branches into the ones that hang off
 
 Order the round by damage: premise first ("does this need to exist, and is the problem what you think it is"), then anything hard to reverse (stack, data model, hosting, identity, public contracts), then scope, then detail. For each hard-to-reverse item say whether it is a one-way or two-way door and what the blast radius is.
 
-Facts are your job, never Max's: look in the repo, the docs, the handbook, the web. Ask only for decisions. A question whose answer depends on another open question waits for the next round.
+Facts are your job, never Max's: look in the repo, the docs, the brain, the web. Ask only for decisions. A question whose answer depends on another open question waits for the next round.
 
 Also ask, once: what would make this a failure even if it technically works, and what would make you wince if it were built wrong.
 

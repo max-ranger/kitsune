@@ -1,8 +1,8 @@
 {
   "name": "kitsune",
   "displayName": "Kitsune",
-  "version": "3.3.1",
-  "description": "Max Ranger's agent OS for Claude Code. Hooks: security gate, secure commits, commit hygiene, pre-commit checks, format on save, review gate, verify gate, design pre-trigger, config and suppression protection, project context. Skills: feature, pipeline and queue on the menu, intent, spec, grill, adr, pr, retro, diagnosing-bugs and emil-design-eng for the model and the agents. Agents: builder, reviewer, verifier, shipper, retro. Mod: pane, run log, queue, status line, and the watcher that starts send-backs and cleans up after a merge.",
+  "version": "4.0.0",
+  "description": "Max Ranger's agent OS for Claude Code. Hooks: security gate, secure commits, commit hygiene, pre-commit checks, format on save, review gate, verify gate, design pre-trigger, config and suppression protection, project context, and the brain hooks (brief, recall, failure recall, subagent brief, router, retain, guard). Skills: feature, pipeline, queue, brain and task on the menu, intent, spec, grill, adr, pr, retro, diagnosing-bugs and emil-design-eng for the model and the agents. Agents: builder, reviewer, verifier, shipper, retro, operator. MCP server: brain (Basic Memory). Mod: pane with a brain section, run log, queue, status line, and the watcher that starts send-backs and cleans up after a merge.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "Maximilian Ranger",
@@ -18,6 +18,8 @@
     "solo-dev",
     "mod",
     "pipeline",
-    "agent-os"
+    "agent-os",
+    "second-brain",
+    "basic-memory"
   ]
 }
