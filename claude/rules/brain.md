@@ -23,4 +23,6 @@ Before guessing about a project, a service, a host, a person or a past decision,
 - Tickets, timelines and logs. `git log`, PRs and issues are that record.
 - Secrets: passwords, tokens, keys. A note says where a secret is kept, never the secret.
 
+The brain's content never enters git. A committed file (evidence, a test fixture, a spec) and a PR text show counts, paths and timings, never a note's text, an injected `<kitsune_brain>` block or a retain's fact list.
+
 Claude Code's auto-memory files under `~/.claude/projects/*/memory/` are not written any more. What would go there goes in the brain.
