@@ -4,6 +4,8 @@
 
 Kitsune is Max Ranger's personal agent OS for Claude Code. It holds the `kitsune` plugin (deterministic gates, SDLC skills, the pipeline agents, the mod, the brain hooks), the global `CLAUDE.md` and rules, the brain, the machine setup, the repo template for new projects, and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed PR. One user, one machine, the Max subscription. Nothing here is symlinked: the live copies sit in `~/.claude`, this repo is the record, and the plugin is read from this checkout through this repo's marketplace.
 
+**Load:** one person, one machine, up to three sessions at once, one per app.
+
 The specs of the features built here are under `docs/specs/`. Everything else about the repo (what it is, its layers, its state, its decisions) is in the brain, in the project note the session brief carries.
 
 ## Commands
@@ -37,7 +39,37 @@ Hooks are wired in `claude/plugins/kitsune/hooks/hooks.json` and implemented in 
 
 ## Knowledge
 
-Knowledge lives in the brain, the Basic Memory project `brain` in `brain/` of this checkout: the hooks bring the project note into the session, more comes from `bm tool search`, and new facts go there through `bm tool write` and `bm tool edit`. This repo keeps only `AGENTS.md`, `docs/overview.md` (a pointer), `docs/specs/<feature>/` and `docs/review.md`. Nothing else is written under `docs/`.
+Knowledge lives in the brain, the Basic Memory project `brain` in `brain/` of this checkout: the hooks bring the project note into the session, more comes from `bm tool search`, and new facts go there through `bm tool write` and `bm tool edit`. This repo keeps only `AGENTS.md` and `docs/specs/<feature>/`. Nothing else is written under `docs/`.
+
+## Review
+
+What `/code-review`, the verifier agent and a human reviewer check on every change in this repo.
+Findings are **Blocking** (must fix before merge) or **Nit** (optional).
+
+### Passes
+
+1. **Hook scripts**: `shellcheck -S warning` clean. Every PreToolUse decision is JSON on stdout with `exit 0`. An `exit 2` discards the JSON.
+2. **Gates**: each gate has a pass path and a deny path exercised with synthetic input in a temp git repo (`tests/`). A changed gate changes its test.
+3. **Plugin**: `claude plugin validate` passes for the plugin and for the marketplace.
+4. **Correctness against the spec**: every requirement in `docs/specs/<feature>/spec.md` is met. Departures from `plan.md` are reflected in the plan.
+5. **Simplicity**: the ladder was climbed. No speculative abstraction, no drive-by refactor, no new dependency for one call.
+6. **Agents and skills**: a new or changed skill was checked against `references/writing-for-baseline-delta.md`. The description decides whether it ever loads.
+7. **Docs**: `spec.md` and `plan.md` reflect the change. A change to a boundary or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. The README reflects an install or usage change.
+
+### Exclusions
+
+- Formatting. Vendored text under `references/` is reviewed at sync time, not per change.
+
+### Blocking by default
+
+- A hook that can block without printing a reason.
+- A Stop hook without a bound.
+- A gate that accepts a bypass or evidence the agent can produce on its own.
+- Secrets or machine-local paths in tracked files.
+- A mod hook that approves what a deny gate refused.
+- A brain hook that can block a session: every `brain-*.sh` but the guard exits 0 on every path and prints nothing or one well-formed injection.
+- A hook or script that writes a note file in `brain/` by hand instead of through `bm tool write` or `bm tool edit`.
+- A nested model call without `KITSUNE_INNER=1` and `--setting-sources ""`.
 
 ## Conventions & Gotchas
 

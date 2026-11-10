@@ -11,7 +11,7 @@ Capture *why* before *what*. Output is `docs/specs/<feature>/intent.md`; nothing
 ## Process
 
 0. Size gate: fixes, chores and changes under half a day get no intent file. Say so in one line and proceed without one. An existing `intent.md` for the feature means the next step is `spec`, not a second interview.
-1. Read `docs/overview.md` if it exists and the brain's project note (`bm tool read projects/<repo>.md --project brain`). Skip the interview for anything you can answer from the repo.
+1. Read `AGENTS.md` and the brain's project note (`bm tool read projects/<repo>.md --project brain`). Skip the interview for anything you can answer from the repo.
 2. Hypothesize the intent with a confidence number ("I think you want X, ~70%").
 3. Ask **one** question at a time, each with your best guess attached, so a "yes" is enough. Stop asking at ~95% confidence or when the user says "go". Method: `${CLAUDE_PLUGIN_ROOT}/references/interview-method.md`.
 4. Listen for "want vs. should want": name the difference once, let the user decide. Ask once what would make this a failure even if it technically works, and what would make the user wince if it were built wrong; those become constraints.

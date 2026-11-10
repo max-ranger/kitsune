@@ -155,7 +155,7 @@ The seam for the hooks is the one the gates use: synthetic hook JSON piped into 
 - R26: the files are present under `bootstrap/`.
 - R27: `grep` over the plugin for `ANTHROPIC_API_KEY`, `crontab`, `launchd` finds nothing.
 - R28: `brain-import.sh` on a folder with two fixture documents and the fake model writes the notes it returns, then on the same folder updates instead of duplicating. The live import over the handbook and the auto-memory folders ends with a count: every source file has a note whose `source` names it (`bm tool find` by frontmatter).
-- R29: `grep -ri handbook` over `claude/`, `README.md` and `docs/overview.md` finds only this spec.
+- R29: `grep -ri handbook` over `claude/`, `README.md` and `AGENTS.md` finds only this spec.
 - R30: the files exist, say what this spec says, and `grep -n 'handbook\|No external memory tool' claude/CLAUDE.md claude/rules/docs.md` finds nothing.
 
 Live, by the verifier on this machine after the import: a new session in the kitsune repo shows the brief, a prompt about Supabase shows the learning, and one real retain over this session's own transcript leaves a session note and at least one logged operation.

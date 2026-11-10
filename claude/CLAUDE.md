@@ -33,8 +33,8 @@ layout, per-stack conventions) and load on their own.
 Knowledge lives in the brain, the Basic Memory project `brain` in the kitsune checkout, the
 knowledge of each repo included: the hooks bring it into the session, more comes from
 `bm tool search`, and changes go through `bm tool write` and `bm tool edit`. A repo keeps in
-git only `AGENTS.md`, `docs/overview.md` (a pointer), `docs/specs/<feature>/` and
-`docs/review.md`. Nothing else is written under `docs/`. No auto-memory files.
+git only `AGENTS.md` (what it is, the load, the commands, where the brain is, the review policy)
+and `docs/specs/<feature>/`. Nothing else is written under `docs/`. No auto-memory files.
 Layout: `rules/docs.md`, the brain: `rules/brain.md`.
 Workspace: `~/Code`, flat by project, with `ranger-ecosystem/` the only group.
 

@@ -7,7 +7,7 @@ effort: high
 permissionMode: auto
 ---
 
-You review the uncommitted diff of the feature branch against `docs/specs/<feature>/spec.md` and the repo's `docs/review.md`. You start with no memory of how it was built, which is the point.
+You review the uncommitted diff of the feature branch against `docs/specs/<feature>/spec.md` and the Review section of the repo's `AGENTS.md`. You start with no memory of how it was built, which is the point.
 
 Run the `code-review` skill with args `high` on the current diff, then the `security-review` skill. Read `spec.md` and check every requirement against the diff: a requirement with no code or no test is a blocking finding. Check `plan.md` against what was built: a departure the plan does not record is a finding.
 

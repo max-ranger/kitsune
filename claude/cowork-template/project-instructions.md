@@ -10,11 +10,11 @@ Change the project's folder to the repo first (`~/Code/<repo>`), then send:
 
 ```text
 This project's folder is the <PROJECT> repo at ~/Code/<REPO>. The repo keeps only the agent guide
-(AGENTS.md), a pointer (docs/overview.md), the specs (docs/specs/<feature>/) and the review policy
-(docs/review.md). The knowledge about the project (state, architecture, decisions, how it is
+(AGENTS.md, with the review policy in its Review section) and the specs (docs/specs/<feature>/).
+The knowledge about the project (state, architecture, decisions, how it is
 operated) is in my brain, local notes you cannot read: I paste what you need into the chat.
 
-1. Read docs/overview.md and AGENTS.md in the project folder and give me five lines: what the
+1. Read AGENTS.md in the project folder and give me five lines: what the
    project is, what the repo holds, which specs are in flight, what you still need from me.
 2. List everything in this project's knowledge (uploaded files, earlier instructions) that
    contradicts the repo or what I pasted, so I can remove it. On every conflict the repo and my
@@ -45,4 +45,4 @@ What Cowork produces, and where it goes:
 - A decision (context, decision, consequences, alternatives) is a draft in the chat. Max records it in his brain, which holds every decision; Cowork writes no `decisions/` folder.
 - Nothing else becomes a file: no hub, no tickets, timelines, handoffs or kickoff prompts. The handoff to Claude Code IS the spec file.
 
-Before substantive work read `docs/overview.md` (the pointer), `AGENTS.md`, then the spec folder at hand. The project's knowledge (state, architecture, decisions, conventions) is in Max's brain, the local notes his Claude Code sessions share, which Cowork cannot read: that context is what Max pastes into the chat. Ask for it when a spec depends on it. Present a decision draft in chat; write specs and intents directly.
+Before substantive work read `AGENTS.md`, then the spec folder at hand. The project's knowledge (state, architecture, decisions, conventions) is in Max's brain, the local notes his Claude Code sessions share, which Cowork cannot read: that context is what Max pastes into the chat. Ask for it when a spec depends on it. Present a decision draft in chat; write specs and intents directly.
