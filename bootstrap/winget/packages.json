@@ -1,6 +1,6 @@
 {
   "$schema": "https://aka.ms/winget-packages.schema.2.0.json",
-  "CreationDate": "2026-08-03T00:00:00.000-00:00",
+  "CreationDate": "2026-11-10T00:00:00.000-00:00",
   "Sources": [
     {
       "SourceDetails": {
@@ -20,6 +20,9 @@
           "PackageIdentifier": "FiloSottile.age"
         },
         {
+          "PackageIdentifier": "DenoLand.Deno"
+        },
+        {
           "PackageIdentifier": "Schniz.fnm"
         },
         {
@@ -29,19 +32,10 @@
           "PackageIdentifier": "pnpm.pnpm"
         },
         {
-          "PackageIdentifier": "BurntSushi.ripgrep.MSVC"
-        },
-        {
           "PackageIdentifier": "koalaman.shellcheck"
         },
         {
-          "PackageIdentifier": "Starship.Starship"
-        },
-        {
           "PackageIdentifier": "astral-sh.uv"
-        },
-        {
-          "PackageIdentifier": "Microsoft.VisualStudioCode"
         },
         {
           "PackageIdentifier": "Docker.DockerDesktop"
@@ -53,16 +47,10 @@
           "PackageIdentifier": "Fork.Fork"
         },
         {
-          "PackageIdentifier": "JetBrains.Toolbox"
-        },
-        {
           "PackageIdentifier": "Google.Chrome"
         },
         {
           "PackageIdentifier": "Anthropic.Claude"
-        },
-        {
-          "PackageIdentifier": "Spotify.Spotify"
         },
         {
           "PackageIdentifier": "Zoom.Zoom"

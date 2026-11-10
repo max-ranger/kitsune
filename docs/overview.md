@@ -11,7 +11,7 @@
 - Decisions: [decisions/](decisions/). 0001 to 0023 came with the Claude tooling, 0004, 0006, 0007, 0009, 0012 and 0015 with the machine setup, all with their numbers. New ones continue from 0027.
 - Specs in flight: [specs/second-brain/](specs/second-brain/). Done: [specs/agent-os/](specs/agent-os/)
 - The brain: `brain/` (README and templates in git, the notes and `brain/.kitsune/` state on the machine only), registered in `~/.basic-memory/config.json` as the project `brain`
-- Machine setup: `bootstrap/` (`install.sh`, `install.ps1`, the Brewfile, winget, VS Code, PowerShell, the `.gitignore` template, .NET)
+- Machine setup: `bootstrap/` (`install.sh`, `install.ps1`, the Brewfile, winget, PowerShell, the `.gitignore` template, .NET)
 - Review policy: [review.md](review.md)
 - Plugin: `claude/plugins/kitsune/` (shell hooks in `scripts/`, the mod in `hooks/register.tsx`, `skills/`, `agents/`, vendored `references/`, `tests/`)
 - Global config, copied to `~/.claude` by `bootstrap/install.sh`: `claude/CLAUDE.md`, `claude/rules/`, `claude/settings.json` (merged), `claude/docs/`

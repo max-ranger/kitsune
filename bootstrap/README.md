@@ -39,6 +39,8 @@ The steps of `install.sh`, each one runnable alone with `--only <step>`:
 
 Then the manual steps below: git identity and signing, the .NET SDK.
 
+The bootstrap carries no editor config: the editor is Claude Code, and the VS Code and JetBrains setup left with the other tools no longer in use.
+
 ## Windows
 
 Not run on this machine. The first run on Windows is its test.
@@ -51,7 +53,7 @@ pwsh -File C:\Code\kitsune\bootstrap\install.ps1 -DryRun
 pwsh -File C:\Code\kitsune\bootstrap\install.ps1
 ```
 
-[`install.ps1`](install.ps1) has the same steps, with `winget import` of [`winget/packages.json`](winget/packages.json) in place of Homebrew, plus `vscode` (settings, keybindings and the Brewfile's `vscode` extensions) and `profile` (the PowerShell profile, copied to both Windows PowerShell and PowerShell 7). Open a new shell after the `winget` step so the new tools are on `PATH`, then run it again.
+[`install.ps1`](install.ps1) has the same steps, with `winget import` of [`winget/packages.json`](winget/packages.json) in place of Homebrew, plus `profile` (the PowerShell profile, copied to both Windows PowerShell and PowerShell 7). Open a new shell after the `winget` step so the new tools are on `PATH`, then run it again.
 
 What winget does not have:
 
@@ -63,9 +65,8 @@ What winget does not have:
 | `sops` | `sops-v*.exe` from the [releases page](https://github.com/getsops/sops/releases) onto `PATH` |
 | `font-hack-nerd-font` | download from [nerdfonts.com](https://www.nerdfonts.com/font-downloads) and install |
 | `flutter` | the [flutter.dev](https://docs.flutter.dev/get-started/install/windows) installer |
-| `git-filter-repo` | `uv tool install git-filter-repo` |
 | `npm "@playwright/cli"` | `npm i -g @playwright/cli` after Node through fnm |
-| `cocoapods`, `whisper.cpp`, `appcleaner`, `dockdoor`, `boring-notch` | none, skipped |
+| `appcleaner`, `dockdoor`, `boring-notch` | none, skipped |
 
 When the Brewfile gains or loses a package, change `winget/packages.json` and this table with it.
 
@@ -87,7 +88,7 @@ git config --global gpg.ssh.allowedSignersFile ~/.config/git/allowed_signers
 
 Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once as a signing key. On Windows, if signing fails, set `gpg.ssh.program` to `C:/Windows/System32/OpenSSH/ssh-keygen.exe`.
 
-**.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS into `~/.dotnet` from Microsoft's installer and does nothing when .NET is there. `bash bootstrap/scripts/install-dotnet.sh STS` or `10.0` picks another line. On Windows: `winget install Microsoft.DotNet.SDK.10`.
+**.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS into `~/.dotnet` from Microsoft's `dotnet-install.sh` and does nothing when .NET is there. `bash bootstrap/scripts/install-dotnet.sh STS` or `10.0` picks another line. A second line next to the first is one run of `dotnet-install.sh --channel <line> --install-dir ~/.dotnet` by hand, because the script stops when `dotnet` is already there. Not through Homebrew (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)). On Windows: `winget install Microsoft.DotNet.SDK.10`.
 
 **A new repo's `.gitignore`.** [`git/gitignore`](git/gitignore) is the template for every project: `cp ~/Code/kitsune/bootstrap/git/gitignore ./.gitignore`. It is not a global ignore file, because its `packages/` and `build/` rules would hide new files in a monorepo.
 
@@ -97,9 +98,8 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 
 | File | Where it goes |
 |---|---|
-| `Brewfile` | `brew bundle` (CLIs, apps, fonts, VS Code extensions, one npm package). Keeps only tools in use (ADR [0004](../docs/decisions/0004-brewfile-keeps-only-tools-in-use.md)) |
+| `Brewfile` | `brew bundle` (CLIs, apps, the Terminal font). Keeps only tools in use (ADR [0004](../docs/decisions/0004-brewfile-keeps-only-tools-in-use.md)), and no .NET SDK (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)) |
 | `winget/packages.json` | `winget import` on Windows (ADR [0009](../docs/decisions/0009-winget-as-windows-package-manager.md)) |
-| `vscode/settings.json`, `vscode/keybindings.json` | `~/Library/Application Support/Code/User/` on the Mac, `%APPDATA%\Code\User\` on Windows. On the Mac copy them by hand |
 | `powershell/Microsoft.PowerShell_profile.ps1` | both PowerShell profile folders, by `install.ps1` |
 | `git/gitignore` | each new repo's `.gitignore` |
 | `scripts/install-dotnet.sh` | run once per Mac |
