@@ -90,7 +90,7 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 
 **.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS SDK into `~/.dotnet` with Microsoft's `dotnet-install.sh`, puts `~/.dotnet` first on `PATH` and does nothing when that SDK is already there. `bash bootstrap/scripts/install-dotnet.sh STS` or `8.0` installs another line next to the first. A pkg or Homebrew dotnet elsewhere is left alone and loses to `~/.dotnet` on `PATH`. Not through Homebrew (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)). On Windows: `winget install Microsoft.DotNet.SDK.10`.
 
-**Prompt.** starship runs from `~/.zshrc` with `eval "$(starship init zsh)"` and from the PowerShell profile. Its config is a preset, not a tracked file: `starship preset nerd-font-symbols -o ~/.config/starship.toml`, which needs the Hack Nerd Font from the Brewfile.
+**Prompt.** starship runs from `~/.zshrc` with `eval "$(starship init zsh)"` and from the PowerShell profile. Its config is [`starship.toml`](starship.toml), the `nerd-font-symbols` preset as generated, which needs the Hack Nerd Font from the Brewfile: `cp ~/Code/kitsune/bootstrap/starship.toml ~/.config/starship.toml`, the same path on Windows under the user profile. A live change is copied back here by hand.
 
 **A new repo's `.gitignore`.** [`git/gitignore`](git/gitignore) is the template for every project: `cp ~/Code/kitsune/bootstrap/git/gitignore ./.gitignore`. It is not a global ignore file, because its `packages/` and `build/` rules would hide new files in a monorepo.
 
@@ -103,6 +103,7 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 | `Brewfile` | `brew bundle` (CLIs, apps, the Terminal font). Keeps only tools in use (ADR [0004](../docs/decisions/0004-brewfile-keeps-only-tools-in-use.md)), and no .NET SDK (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)) |
 | `winget/packages.json` | `winget import` on Windows (ADR [0009](../docs/decisions/0009-winget-as-windows-package-manager.md)) |
 | `powershell/Microsoft.PowerShell_profile.ps1` | both PowerShell profile folders, by `install.ps1` |
+| `starship.toml` | `~/.config/starship.toml`, copied by hand |
 | `git/gitignore` | each new repo's `.gitignore` |
 | `scripts/install-dotnet.sh` | run once per SDK line, on each Mac |
 
