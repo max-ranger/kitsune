@@ -38,8 +38,8 @@ Three layers, each working without the one above it (see `docs/architecture.md`)
 Pipeline per feature:
 
 1. Shape, in Max's session: questions in one round, "go", files written.
-2. Build, fresh context, plan only: the builder implements, running the inner test loop.
-3. Review, fresh context: `/code-review`, `/simplify`, `/security-review` on the diff. Blocking findings go back to the builder (bounded fix on `sonnet` when one signal names one cause, else `opus`).
+2. Build, fresh context, plan only: the builder implements, running the inner test loop, then runs `/simplify` on its diff before the final test, lint and type-check run.
+3. Review, fresh context: `/code-review`, `/security-review` on the diff. Blocking findings go back to the builder (bounded fix on `sonnet` when one signal names one cause, else `opus`).
 4. Verify, fresh context: the verifier runs the suite, the gates' evidence checks, and the boot-and-smoke step. A fix that follows it ends in a new verify run.
 5. Ship: `/pr` with the record of R8.
 6. Max: run it, merge or send back.

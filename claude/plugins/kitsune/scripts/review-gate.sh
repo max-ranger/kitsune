@@ -44,7 +44,7 @@ for i in $COMMITS; do
   WHERE=""
   [ "$MK_GITDIR" != "$SESSION_GITDIR" ] && WHERE=" in $(gc_git "$i" rev-parse --show-toplevel 2>/dev/null), which is not this session's repo (a review counts only for the repo of the session that ran it: commit from a session there),"
   jq -nc --arg n "$N" --arg w "$WHERE" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",
-    permissionDecisionReason:("Review gate: " + $n + " source file(s) staged" + $w + " and no /code-review has run since the last commit. Run /simplify (optional) and then /code-review on the current diff, fix the blocking findings, then commit again. Docs-only commits are exempt. Only Max can bypass this gate, by launching Claude Code with RANGER_SKIP_REVIEW=1; setting it in the command does nothing.")}}'
+    permissionDecisionReason:("Review gate: " + $n + " source file(s) staged" + $w + " and no /code-review has run since the last commit. Run /simplify and then /code-review on the current diff, fix the blocking findings, then commit again. Docs-only commits are exempt. Only Max can bypass this gate, by launching Claude Code with RANGER_SKIP_REVIEW=1; setting it in the command does nothing.")}}'
   exit 0
 done
 exit 0
