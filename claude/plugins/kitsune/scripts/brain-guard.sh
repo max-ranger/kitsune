@@ -114,10 +114,14 @@ case $TOOL in
       print $rec ? "recursive" : $bad ? "deny" : $found ? "ok" : "none";' 2>/dev/null)
     [ "$VERDICT" = recursive ] && deny "$RECURSIVE"
     if [ -n "$AGENT" ]; then
-      # Whatever the tokenizer concluded: a subagent command that runs bm, names decisions and
-      # carries a write verb anywhere is denied as a whole. Reads (search, read, context) pass.
-      if [ -n "$MENTION" ] && printf '%s' "$STRIPPED" | grep -qi decisions \
-        && printf '%s' "$STRIPPED" | grep -qiwE 'write|edit|move|delete'; then
+      # Whatever the tokenizer concluded: a subagent command that runs bm (as a command word,
+      # by path, or as the value of an assignment), names decisions and carries a write verb
+      # is denied as a whole. Quoted strings are left out of this check, so a commit message or
+      # a --content value that mentions bm and decisions does not trip it. Reads pass.
+      NOQUOTE=$(printf '%s' "$CMD" | perl -0777 -pe 's/"(?:[^"\\]|\\.)*"/ /g; s/\x27[^\x27]*\x27/ /g')
+      if printf '%s' "$NOQUOTE" | grep -qiE '(^|[;&|(`[:space:]]|\$\()([^[:space:];&|]*/)?(bm|basic-memory)(\.sh)?([[:space:]]|$)|=([^[:space:];&|]*/)?(bm|basic-memory)(\.sh)?([[:space:]]|$|;)' \
+        && printf '%s' "$NOQUOTE" | grep -qi decisions \
+        && printf '%s' "$NOQUOTE" | grep -qiwE 'write|edit|move|delete'; then
         deny "$DECISIONS A subagent command that calls bm, names decisions and writes, edits, moves or deletes is denied as a whole."
       fi
       case $VERDICT in
