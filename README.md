@@ -1,4 +1,4 @@
-<p align="center"><img width="1254" height="1254" alt="Kitsune" src="https://github.com/user-attachments/assets/aaa6a46e-1129-4211-af83-f50a7c824f63" /></p>
+<p align="center"><img src="assets/brand/splash-2.webp" width="1254" height="1254" alt="Kitsune"></p>
 
 # Kitsune
 
@@ -148,3 +148,5 @@ Pinned copies inside the plugin. Re-sync deliberately against a re-reviewed comm
 - `prompts/retain-extract.md`, `prompts/retain-triage.md`, `prompts/framing.md`: the retain and consolidation flow and the injection framing of [vectorize-io/hindsight](https://github.com/vectorize-io/hindsight) (MIT, pinned `58e8ccf`), rewritten for Basic Memory.
 - `scripts/config-protection.sh`: idea from [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT), rewritten in bash.
 - Brand art: Max's own.
+
+<p align="center"><img src="assets/brand/icon.webp" width="160" alt="Kitsune"></p>
