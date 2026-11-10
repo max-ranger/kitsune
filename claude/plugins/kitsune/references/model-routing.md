@@ -5,7 +5,7 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 | Stage | Model | Effort | Why |
 |---|---|---|---|
 | Shape (`/feature`, with Max) | the session's own, `fable` | xhigh | judgment, Max's session |
-| Build | `opus` | medium | the SWE-Bench Pro gap between Opus and Sonnet is the metric closest to "implement a plan in a real repo" |
+| Build, including the simplify pass at its end | `opus` | medium | the SWE-Bench Pro gap between Opus and Sonnet is the metric closest to "implement a plan in a real repo" |
 | Bounded fix: one finding names one cause and the files it is in | `sonnet` | default | Anthropic's own use case for Sonnet: a well-defined fix |
 | Review (`/code-review`, `/security-review`) | `opus` | high | judgment |
 | Verify, boot and smoke | `sonnet` | default | terminal work, where Sonnet leads |
