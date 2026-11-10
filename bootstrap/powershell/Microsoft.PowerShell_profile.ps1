@@ -7,3 +7,8 @@
 if (Get-Command fnm -ErrorAction SilentlyContinue) {
   fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression
 }
+
+# starship: cross-shell prompt (keep last so it owns the prompt function)
+if (Get-Command starship -ErrorAction SilentlyContinue) {
+  starship init powershell | Out-String | Invoke-Expression
+}
