@@ -3,13 +3,14 @@
 One rule: knowledge lives in the brain (`rules/brain.md`), the knowledge of each repo included. A repo keeps in git only what agents and reviewers need next to the code:
 
 ```
-AGENTS.md                the agent guide: commands, conventions, gotchas (`CLAUDE.md` is the single line `@AGENTS.md`)
+AGENTS.md                the agent guide (`CLAUDE.md` is the single line `@AGENTS.md`): what the repo is and the load it is built for,
+                         the commands, where the brain's notes are, the review policy (its Review section), conventions and gotchas
 docs/
-  overview.md            a pointer: what the repo is, the load it is built for, where the brain's notes are, where the specs are
   specs/<feature>/       intent.md, spec.md, plan.md, rulings.md   (slug names, no dates)
   plans/                 plan-mode drafts (`plansDirectory`), gitignored scratch; the accepted plan is copied to specs/<feature>/plan.md
-  review.md              the review policy /code-review and the verifier follow
 ```
+
+A repo that still has `docs/overview.md` or `docs/review.md` folds them into `AGENTS.md` on its next change (the Load line into Project, the policy into a Review section, as in `claude/repo-template/AGENTS.md`) and deletes the two files.
 
 Everything else is a note in the brain. The repo's project note (`projects/<repo>.md`) holds what the repo is, its architecture, its state and its conventions. A decision is a note under `decisions/`, a service or host under `infrastructure/`, a how-to or a gotcha under `learnings/`, a recurring chore under `tasks/`. A session writes them through `bm tool write` and `bm tool edit`, never as a file in the repo. A file that code or CI reads (a parity list a test checks, a rule table, reference material the code cites) is a contract, not knowledge: it stays where the code finds it.
 
@@ -22,6 +23,6 @@ Scale by change size:
 
 Data that must not enter git (tester data, customer documents, database dumps) lives in `~/Code/assets/test-data/<project>/` or `~/Code/backups/`, with a README that says why. A repo's own privacy rule beats this layout: a note that would break it stays outside git.
 
-What never becomes a file in a repo: tickets, timelines, handoffs, session logs, and knowledge. `git log`, PRs and issues are the record, the brain holds the knowledge. The pointer says what the repo is, the project note says what is true now. History lives in git.
+What never becomes a file in a repo: tickets, timelines, handoffs, session logs, and knowledge. `git log`, PRs and issues are the record, the brain holds the knowledge. The agent guide says what the repo is and the load it is built for, the project note says what is true now. History lives in git.
 
 Cowork writes only under `docs/specs/` (intent, spec). It cannot read or write the brain: a decision it reaches is drafted in chat and Max records it. Claude Code implements. The handoff between them is the spec file, not a kickoff prompt.
