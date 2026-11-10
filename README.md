@@ -42,9 +42,9 @@ It installs the Homebrew packages, `uv` and Basic Memory, adds this checkout as 
 
 ## Setup
 
-[`bootstrap/`](bootstrap) holds the machine setup: the Brewfile, the winget manifest, the VS Code settings and keybindings, the PowerShell profile, the project `.gitignore` template, the .NET install script, and the two install scripts. [`bootstrap/README.md`](bootstrap/README.md) has the steps for macOS and Windows and the manual ones (git identity, SSH signing, .NET).
+[`bootstrap/`](bootstrap) holds the machine setup: the Brewfile, the winget manifest, the PowerShell profile, the project `.gitignore` template, and the two install scripts. [`bootstrap/README.md`](bootstrap/README.md) has the steps for macOS and Windows and the manual one (git identity and SSH signing).
 
-A new machine is one clone of kitsune plus a copy of the `brain/` folder from the old one, then `bootstrap/install.sh`. The machine ADRs (0004, 0006, 0007, 0009, 0012, 0015) are in [`docs/decisions/`](docs/decisions).
+A new machine is one clone of kitsune plus a copy of the `brain/` folder from the old one, then `bootstrap/install.sh`. The machine ADRs (0004, 0006, 0007, 0009, 0012, 0015, 0027) are in [`docs/decisions/`](docs/decisions).
 
 ## The `kitsune` plugin
 

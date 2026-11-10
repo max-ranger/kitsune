@@ -22,7 +22,7 @@ bash bootstrap/install.sh --dry-run                      # what the machine setu
 claude plugin validate claude/plugins/kitsune
 claude plugin validate .
 claude plugin test claude/plugins/kitsune
-shellcheck -S warning claude/plugins/kitsune/scripts/*.sh bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
+shellcheck -S warning claude/plugins/kitsune/scripts/*.sh bootstrap/install.sh
 ```
 
 Test a single hook by piping synthetic input:

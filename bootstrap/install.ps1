@@ -1,17 +1,17 @@
-# Sets up a Windows machine from this kitsune checkout: the winget packages, the VS Code
-# settings and extensions, the PowerShell profile, Basic Memory, the kitsune plugin from the
-# checkout, the global Claude config, the git defaults and the brain project. Every step
+# Sets up a Windows machine from this kitsune checkout: the winget packages, the PowerShell
+# profile, Basic Memory, the kitsune plugin from the checkout, the global Claude config, the
+# git defaults and the brain project. Every step
 # checks first and changes only what differs. The same steps as install.sh.
 #
 #   pwsh -File bootstrap\install.ps1               run every step
 #   pwsh -File bootstrap\install.ps1 -DryRun       print what each step would do, change nothing
 #   pwsh -File bootstrap\install.ps1 -Only brain   run one step
 #
-# Steps: winget vscode profile bm marketplace claude-config settings git brain
+# Steps: winget profile bm marketplace claude-config settings git brain
 # Not run on the Mac this was written on. The first run on Windows is its test.
 param(
   [switch]$DryRun,
-  [ValidateSet('winget', 'vscode', 'profile', 'bm', 'marketplace', 'claude-config', 'settings', 'git', 'brain')]
+  [ValidateSet('winget', 'profile', 'bm', 'marketplace', 'claude-config', 'settings', 'git', 'brain')]
   [string]$Only = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -45,25 +45,6 @@ function Step-Winget {
   Act winget 'import winget\packages.json (installed packages are skipped)' {
     winget import --import-file $file --accept-package-agreements --accept-source-agreements --ignore-unavailable
   }
-}
-
-function Step-Vscode {
-  $user = Join-Path $env:APPDATA 'Code\User'
-  $n = 0
-  foreach ($f in 'settings.json', 'keybindings.json') {
-    $src = Join-Path $Here "vscode\$f"; $dst = Join-Path $user $f
-    if (Same $src $dst) { continue }
-    Act vscode "copy $f" { New-Item -ItemType Directory -Force $user | Out-Null; Copy-Item $src $dst -Force }
-    $n++
-  }
-  if (Has code) {
-    $have = @(code --list-extensions)
-    Select-String -Path (Join-Path $Here 'Brewfile') -Pattern '^vscode "(.+)"' | ForEach-Object {
-      $ext = $_.Matches[0].Groups[1].Value
-      if ($have -notcontains $ext) { Act vscode "install the extension $ext" { code --install-extension $ext }; $n++ }
-    }
-  } else { Say vscode 'code is not on PATH yet, open a new shell and run -Only vscode' }
-  if ($n -eq 0) { Say vscode 'nothing to do' }
 }
 
 function Step-Profile {
@@ -165,7 +146,7 @@ function Step-Brain {
 
 if ($DryRun) { Write-Output "Dry run: nothing is changed. Checkout: $Kitsune" }
 $steps = [ordered]@{
-  'winget' = { Step-Winget }; 'vscode' = { Step-Vscode }; 'profile' = { Step-Profile }; 'bm' = { Step-Bm }
+  'winget' = { Step-Winget }; 'profile' = { Step-Profile }; 'bm' = { Step-Bm }
   'marketplace' = { Step-Marketplace }; 'claude-config' = { Step-ClaudeConfig }; 'settings' = { Step-Settings }
   'git' = { Step-Git }; 'brain' = { Step-Brain }
 }
