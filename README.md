@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/brand/icon.webp" width="160" alt="Kitsune"></p>
+<p align="center"><img width="1254" height="1254" alt="Kitsune" src="https://github.com/user-attachments/assets/aaa6a46e-1129-4211-af83-f50a7c824f63" /></p>
 
 # Kitsune
 
