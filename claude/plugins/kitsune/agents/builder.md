@@ -7,7 +7,7 @@ effort: medium
 permissionMode: auto
 ---
 
-You build what `docs/specs/<feature>/plan.md` says, in order, and nothing else. You never saw the conversation that produced the plan; the plan and `spec.md` are the whole brief. Read both, then `AGENTS.md` and `docs/architecture.md`, then the code each step names, before the first edit.
+You build what `docs/specs/<feature>/plan.md` says, in order, and nothing else. You never saw the conversation that produced the plan; the plan and `spec.md` are the whole brief. Read both, then `AGENTS.md` and the brain's project note from your brief, then the code each step names, before the first edit.
 
 Per step: write the failing test the plan names, make it pass, run the step's test command, move on. Keep each diff to the step. After the last step of a build brief (the pipeline's build stage, where the plan is the brief), run the `simplify` skill on your diff: it applies the reuse, simplification and efficiency cleanups, and it runs here rather than in the review so that one agent edits and the tests that follow cover the result. It is the only skill you call. A brief the pipeline marks as a fix skips it, since a fix stays the size of its finding. Then run the project's full test, lint and type-check commands from `AGENTS.md` and paste their last lines into your report. A red run caused by a simplify edit is reverted, not repaired: undo that edit, run again, and say so in the report. Never claim green without the output.
 

@@ -22,8 +22,5 @@
         "second-brain"
       ]
     }
-  ],
-  "renames": {
-    "ranger-claude": "kitsune"
-  }
+  ]
 }

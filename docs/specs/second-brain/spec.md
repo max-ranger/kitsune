@@ -50,7 +50,7 @@ Setup
 
 - R24 **The plugin ships the MCP server.** The plugin registers Basic Memory's stdio MCP server for the `brain` project, through a shim that finds the `bm` binary without relying on the session's PATH.
 - R25 **One bootstrap.** `bootstrap/install.sh` on macOS and Linux installs the Homebrew packages, `uv` and Basic Memory, registers the checkout as the `ranger` marketplace and installs the plugin, copies the global `CLAUDE.md`, rules and docs into `~/.claude` and merges the settings while keeping the local marketplace path, registers the brain project, removes Basic Memory's default project and its empty default folder. The `git` step sets `init.defaultBranch` in `~/.gitconfig` when it is unset, the one write outside `~/.claude`, `~/.basic-memory` and the checkout besides brew and uv. `--dry-run` prints every step and changes nothing, `--only <step>` runs one step. Running it twice changes nothing the second time. Before the merge only the dry run and `--only brain` run on this machine. The full run is Max's after the merge.
-- R26 **Dotfiles live here.** The machine-setup files of the dotfiles repo (Brewfile, winget packages, VS Code settings and keybindings, PowerShell profile, global gitignore, .NET install script, the Windows install steps) and its machine ADRs live under `bootstrap/` and `docs/decisions/`, with their numbers, and the kitsune README carries the setup steps the dotfiles README carried.
+- R26 **The machine setup lives here.** The machine-setup files (Brewfile, winget packages, PowerShell profile, the project gitignore template, .NET install script, the Windows install steps) live under `bootstrap/`, and the kitsune README carries the setup steps. The decisions behind the setup are notes in the brain.
 - R27 **Subscription only.** No cron, server, daemon or API key. Every model call is a Claude Code session, subagent or nested `claude -p` on the login.
 
 Migration
@@ -60,7 +60,7 @@ Migration
 
 Docs
 
-- R30 **The knowledge rule.** `claude/CLAUDE.md`, `claude/rules/docs.md`, a new `claude/rules/brain.md` (when to search, how to write, what goes where, what never becomes a note), the README, the cowork template and the repo template describe the brain. `project-context` no longer points at the handbook. ADR 0026 supersedes ADR 0002 and names what changed: push instead of fetch, update instead of append, and the brain inside the harness.
+- R30 **The knowledge rule.** `claude/CLAUDE.md`, `claude/rules/docs.md`, a new `claude/rules/brain.md` (when to search, how to write, what goes where, what never becomes a note), the README, the cowork template and the repo template describe the brain. `project-context` no longer points at the handbook. A decision note in the brain names what changed: push instead of fetch, update instead of append, and the brain inside the harness.
 
 ## Design
 
@@ -152,10 +152,10 @@ The seam for the hooks is the one the gates use: synthetic hook JSON piped into 
 - R23: `claude plugin test` with a `state.json` fixture shows the brain section. Without the file shows the one line.
 - R24: `.mcp.json` validates with the plugin, and a live session lists the `brain` MCP server's tools.
 - R25: `bash bootstrap/install.sh --dry-run` prints every step and `git status` is clean after it. `--only brain` registers the project on this machine and a second `--only brain` prints that there is nothing to do. The full second-run check is Max's after the merge.
-- R26: the files are present under `bootstrap/` and the ADRs under `docs/decisions/` with their numbers.
+- R26: the files are present under `bootstrap/`.
 - R27: `grep` over the plugin for `ANTHROPIC_API_KEY`, `crontab`, `launchd` finds nothing.
 - R28: `brain-import.sh` on a folder with two fixture documents and the fake model writes the notes it returns, then on the same folder updates instead of duplicating. The live import over the handbook and the auto-memory folders ends with a count: every source file has a note whose `source` names it (`bm tool find` by frontmatter).
-- R29: `grep -ri handbook` over `claude/`, `README.md` and `docs/overview.md` finds only ADR 0002, ADR 0026 and this spec.
+- R29: `grep -ri handbook` over `claude/`, `README.md` and `docs/overview.md` finds only this spec.
 - R30: the files exist, say what this spec says, and `grep -n 'handbook\|No external memory tool' claude/CLAUDE.md claude/rules/docs.md` finds nothing.
 
 Live, by the verifier on this machine after the import: a new session in the kitsune repo shows the brief, a prompt about Supabase shows the learning, and one real retain over this session's own transcript leaves a session note and at least one logged operation.

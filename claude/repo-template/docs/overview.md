@@ -1,19 +1,14 @@
-# <Project> — overview
+# <Project>
 
-<!-- The hub. Describes what is TRUE NOW; history lives in git. Rewrite in place. -->
+<!-- A pointer, not a hub. What the repo is, in words that rarely change. The state, the architecture,
+     the decisions and the conventions live in the brain's project note. Rewrite in place. -->
 
 **What:** <one sentence: what it is, for whom>
-**State:** <phase; what works; what is next>
-**Stack:** <runtime, framework, data store, hosting — one line each>
 **Load:** <who runs it and how many at once: one person running a script, or N users and M processes; reviews judge scale against this>
 
 ## Where things are
 
-- Architecture: [architecture.md](architecture.md)
-- Decisions: [decisions/](decisions/)
+- Knowledge (state, architecture, decisions, conventions, how to operate): the brain, Basic Memory project `brain` in the kitsune checkout, note `projects/<repo>.md` (`bm tool read projects/<repo>.md --project brain`, more with `bm tool search`)
 - Specs in flight: [specs/](specs/)
 - Review policy: [review.md](review.md)
-
-## Conventions worth knowing
-
-- <project-specific rule that is not derivable from the code>
+- Agent guide: [../AGENTS.md](../AGENTS.md)

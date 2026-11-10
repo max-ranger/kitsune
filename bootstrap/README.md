@@ -2,7 +2,7 @@
 
 Sets up a machine from this checkout: packages, the global Claude config, the kitsune plugin, Basic Memory and the brain. One clone of kitsune plus a copy of the `brain/` folder makes a machine complete.
 
-Every step checks first and changes only what differs. A second run prints `nothing to do` for each step. Copy, never symlink: the repo is the record, and a live change is copied back here by hand (ADR [0006](../docs/decisions/0006-copy-based-setup-no-symlinks.md)).
+Every step checks first and changes only what differs. A second run prints `nothing to do` for each step. Copy, never symlink: the repo is the record, and a live change is copied back here by hand.
 
 ## macOS
 
@@ -39,7 +39,7 @@ The steps of `install.sh`, each one runnable alone with `--only <step>`:
 
 Then the manual steps below: git identity and signing, the .NET SDK.
 
-The bootstrap carries no editor config: the editor is Claude Code, and the VS Code and JetBrains setup left with the other tools no longer in use.
+The bootstrap carries no editor config: the editor is Claude Code.
 
 ## Windows
 
@@ -72,7 +72,7 @@ When the Brewfile gains or loses a package, change `winget/packages.json` and th
 
 ## Manual steps
 
-**Git identity and signing.** One SSH key, `~/.ssh/ssh-key`, authenticates pushes and signs commits (ADR [0007](../docs/decisions/0007-ssh-commit-signing-one-key-for-auth-and-signing.md)).
+**Git identity and signing.** One SSH key, `~/.ssh/ssh-key`, authenticates pushes and signs commits.
 
 ```bash
 git config --global user.name  "Maximilian Ranger"
@@ -88,7 +88,7 @@ git config --global gpg.ssh.allowedSignersFile ~/.config/git/allowed_signers
 
 Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once as a signing key. On Windows, if signing fails, set `gpg.ssh.program` to `C:/Windows/System32/OpenSSH/ssh-keygen.exe`.
 
-**.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS SDK into `~/.dotnet` with Microsoft's `dotnet-install.sh`, puts `~/.dotnet` first on `PATH` and does nothing when that SDK is already there. `bash bootstrap/scripts/install-dotnet.sh STS` or `8.0` installs another line next to the first. A pkg or Homebrew dotnet elsewhere is left alone and loses to `~/.dotnet` on `PATH`. Not through Homebrew (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)). On Windows: `winget install Microsoft.DotNet.SDK.10`.
+**.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS SDK into `~/.dotnet` with Microsoft's `dotnet-install.sh`, puts `~/.dotnet` first on `PATH` and does nothing when that SDK is already there. `bash bootstrap/scripts/install-dotnet.sh STS` or `8.0` installs another line next to the first. A pkg or Homebrew dotnet elsewhere is left alone and loses to `~/.dotnet` on `PATH`. Not through Homebrew: its cask is community-maintained and holds one SDK line at a time. On Windows: `winget install Microsoft.DotNet.SDK.10`.
 
 **Prompt.** starship runs from `~/.zshrc` with `eval "$(starship init zsh)"` and from the PowerShell profile. Its config is [`starship.toml`](starship.toml), the `nerd-font-symbols` preset as generated, which needs the Hack Nerd Font from the Brewfile: `cp ~/Code/kitsune/bootstrap/starship.toml ~/.config/starship.toml`, the same path on Windows under the user profile. A live change is copied back here by hand.
 
@@ -100,11 +100,11 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 
 | File | Where it goes |
 |---|---|
-| `Brewfile` | `brew bundle` (CLIs, apps, the Terminal font). Keeps only tools in use (ADR [0004](../docs/decisions/0004-brewfile-keeps-only-tools-in-use.md)), and no .NET SDK (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)) |
-| `winget/packages.json` | `winget import` on Windows (ADR [0009](../docs/decisions/0009-winget-as-windows-package-manager.md)) |
+| `Brewfile` | `brew bundle` (CLIs, apps, the Terminal font). Keeps only tools in use, and no .NET SDK (see the manual steps) |
+| `winget/packages.json` | `winget import` on Windows |
 | `powershell/Microsoft.PowerShell_profile.ps1` | both PowerShell profile folders, by `install.ps1` |
 | `starship.toml` | `~/.config/starship.toml`, copied by hand |
 | `git/gitignore` | each new repo's `.gitignore` |
 | `scripts/install-dotnet.sh` | run once per SDK line, on each Mac |
 
-Workspace layout: one folder, `~/Code` (`C:\Code` on Windows), flat by project, with `ranger-ecosystem/` the only group (ADR [0015](../docs/decisions/0015-flat-code-workspace.md)).
+Workspace layout: one folder, `~/Code` (`C:\Code` on Windows), flat by project, with `ranger-ecosystem/` the only group.

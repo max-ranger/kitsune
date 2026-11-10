@@ -16,7 +16,7 @@ Git tracks only the shape: this README, the templates in `schema/` and one `.git
 |---|---|---|
 | `me/` | Max's profile, preferences, habits and tools | `profile` |
 | `projects/` | one note per repo or product, named after the repo folder | `project` |
-| `decisions/` | cross-repo decisions. Only Max writes here | `decision` |
+| `decisions/` | every decision Max took, about one repo or across repos. Only Max writes here | `decision` |
 | `infrastructure/` | servers, services, domains, backups | `service` |
 | `people/` | one note per person | `person` |
 | `learnings/` | gotchas and how-tos, each with its fix | `learning` |

@@ -20,7 +20,7 @@ permalink: brain/schema/decisions
 
 # Template: decisions
 
-Decisions that span repos or have no repo. A decision about one repo belongs in that repo's `docs/decisions/` as an ADR, not here.
+Every decision Max took: about one repo, across repos or with no repo. A repo keeps no ADR files of its own; its decisions are notes here, and the `adr` skill writes them after Max approved the text.
 
 ## Note type
 
@@ -35,7 +35,7 @@ Decisions that span repos or have no repo. A decision about one repo belongs in 
 
 ## Create or update
 
-- Only Max writes here, by hand or by asking for it in a session. No hook and no subagent writes under `decisions/`.
+- Only Max writes here, by hand or by approving a note's text in a session (the `adr` skill, from the main session). No hook and no subagent writes under `decisions/`.
 - Update a note when Max changes the decision, and keep the old one as an `alternative` with the date it was dropped.
 - Never record a guess about what Max would decide.
 
