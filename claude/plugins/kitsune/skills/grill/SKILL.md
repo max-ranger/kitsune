@@ -10,14 +10,16 @@ Attack the idea before the code exists. The failures that cost the most were nev
 
 ## How
 
-Map the decisions as a tree: every decision branches into the ones that hang off it. Work it in **rounds**. The frontier is every decision whose prerequisites are settled. Ask the whole frontier in one round, numbered, each with your recommended answer, worded so that "yes" accepts the recommendation.
+Map the decisions as a tree: every decision branches into the ones that hang off it. Work it in **rounds**. The frontier is every decision whose prerequisites are settled. Ask the whole frontier in one round, as option pick boxes through the AskUserQuestion tool, never as questions in chat text. Per question: a header of at most twelve characters, the question in one sentence, two to four options with your recommended answer first and marked `(Recommended)`, and in each option's description what it costs if it is the wrong pick. Multi-select where the answers are not exclusive. The tool adds "Other" for a free answer, so no option for it. The tool takes four questions per call, so a larger frontier is several calls in the same turn, the most damaging first.
+
+Order the round by damage: premise first ("does this need to exist, and is the problem what you think it is"), then anything hard to reverse (stack, data model, hosting, identity, public contracts), then scope, then detail. For each hard-to-reverse item say in the question whether it is a one-way or two-way door and what the blast radius is.
+
+Without the tool (a harness that lacks it) the round goes in chat, numbered, worded so that "yes" accepts the recommendation:
 
 ```
 ❓ Q1 — <title>: <the question; options if there are any>
 ➡️ <your recommendation, and the cost if it is wrong>
 ```
-
-Order the round by damage: premise first ("does this need to exist, and is the problem what you think it is"), then anything hard to reverse (stack, data model, hosting, identity, public contracts), then scope, then detail. For each hard-to-reverse item say whether it is a one-way or two-way door and what the blast radius is.
 
 Facts are your job, never Max's: look in the repo, the docs, the brain, the web. Ask only for decisions. A question whose answer depends on another open question waits for the next round.
 

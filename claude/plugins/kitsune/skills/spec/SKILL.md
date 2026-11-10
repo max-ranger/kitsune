@@ -16,7 +16,7 @@ The spec is the contract that the plan, the build, the verifier and `/code-revie
    Acceptance names the seam each requirement is proven at: the highest existing seam that reaches the behavior, ideally one for the whole feature; a new seam is proposed, not assumed.
 4. List **areas of concern** honestly: what could go wrong, what you are unsure about, what needs a decision (`adr`).
 5. Run one `grill` round on the spec before asking for approval, inline, in the round format from `${CLAUDE_PLUGIN_ROOT}/skills/grill/SKILL.md` (read the file; do not invoke the grill skill as a second step): premise, every hard-to-reverse choice (stack, data model, hosting, identity, public contracts) with its door and blast radius, and what would make this a failure even if it technically works. Facts are looked up, only decisions are asked. If the design is large, a fresh-context builder check (`${CLAUDE_PLUGIN_ROOT}/references/interview-method.md`, "Builder check") lists what a builder would still have to guess.
-6. Present the spec in chat as a short summary (requirements + concerns + the grill questions), then **stop the turn**. No plan, no code until the user approves. If they approve, set `Status: approved` and tell them the next step is plan mode.
+6. Present the spec in chat as a short summary (requirements + concerns), then ask the grill round through the pick boxes, which ends the turn. Without the tool, the questions go under the summary and the turn **stops** there. No plan, no code until the user approves. If they approve, set `Status: approved` and tell them the next step is plan mode.
 
 ## File
 
