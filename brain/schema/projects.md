@@ -64,7 +64,7 @@ Max's agent OS for Claude Code: gates, skills, agents, the mod and the brain.
 ## Observations
 
 - [what] Plugin and global config for Claude Code, one user, one machine (session 1a2b, 2026-11-09)
-- [state] The brain is being built on the feat/second-brain branch (session 1a2b, 2026-11-09)
+- [state] In daily use, the plugin loaded from the checkout on main (session 1a2b, 2026-11-09)
 - [command] bash test.sh runs every suite, validate and shellcheck (session 1a2b, 2026-11-09)
 - [gotcha] The plugin loads from the checkout, so the checked out branch is live in every session (session 1a2b, 2026-11-09)
 

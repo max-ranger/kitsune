@@ -29,7 +29,7 @@ Intent: ./intent.md
 
 ## Design
 
-Three layers, each working without the one above it (see `docs/architecture.md`):
+Three layers, each working without the one above it (the brain's project note describes them):
 
 1. **Gates**: the existing classic hooks, unchanged. In unattended mode (`permissionMode: auto` in a subagent) every `ask` ends as a deny that carries the hook's reason (R4, measured 2026-10-29 under both `dontAsk` and `auto`, see `rulings.md`). Interactive sessions keep today's behaviour.
 2. **Skills and agents**: one shaping skill replaces `/intent`, `/spec` and plan mode as the entry point (the three skills stay for use by hand). An orchestrator skill runs the pipeline. Agent files `builder`, `reviewer`, `verifier`, `shipper` carry model, effort, tools and permission mode in their frontmatter. The verifier gains a boot-and-smoke step that uses the project's run instructions from `AGENTS.md`.

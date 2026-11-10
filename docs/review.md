@@ -11,7 +11,7 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 4. **Correctness against the spec**: every requirement in `docs/specs/<feature>/spec.md` is met. Departures from `plan.md` are reflected in the plan.
 5. **Simplicity**: the ladder was climbed. No speculative abstraction, no drive-by refactor, no new dependency for one call.
 6. **Agents and skills**: a new or changed skill was checked against `references/writing-for-baseline-delta.md`. The description decides whether it ever loads.
-7. **Docs**: `docs/` and the ADRs reflect the change when it alters a boundary or a decision. The README reflects an install or usage change.
+7. **Docs**: `spec.md` and `plan.md` reflect the change. A change to a boundary or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. The README reflects an install or usage change.
 
 ## Exclusions
 
@@ -21,7 +21,7 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 
 - A hook that can block without printing a reason.
 - A Stop hook without a bound.
-- A gate that accepts a bypass or evidence the agent can produce on its own (ADR 0019).
+- A gate that accepts a bypass or evidence the agent can produce on its own.
 - Secrets or machine-local paths in tracked files.
 - A mod hook that approves what a deny gate refused.
 - A brain hook that can block a session: every `brain-*.sh` but the guard exits 0 on every path and prints nothing or one well-formed injection.

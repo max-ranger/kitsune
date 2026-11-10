@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Installs the .NET SDK into ~/.dotnet with Microsoft's dotnet-install.sh, never through Homebrew
-# (ADR 0027). dotnet-install.sh skips a version that is already in ~/.dotnet, so a second run
-# changes nothing, and another channel installs next to the first. A pkg or Homebrew dotnet
-# elsewhere on the machine is left alone: ~/.dotnet goes first on PATH and wins.
+# Installs the .NET SDK into ~/.dotnet with Microsoft's dotnet-install.sh, never through Homebrew,
+# whose cask holds one SDK line at a time. dotnet-install.sh skips a version that is already in
+# ~/.dotnet, so a second run changes nothing, and another channel installs next to the first. A pkg
+# or Homebrew dotnet elsewhere on the machine is left alone: ~/.dotnet goes first on PATH and wins.
 #
 #   bash bootstrap/scripts/install-dotnet.sh          the latest LTS SDK
 #   bash bootstrap/scripts/install-dotnet.sh STS      the latest standard-term SDK
