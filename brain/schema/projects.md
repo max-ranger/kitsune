@@ -34,7 +34,7 @@ One note per repo or product. It says what the thing is, where it stands and wha
 
 - `what`: what the project is and who it is for.
 - `state`: where it stands now: released, in progress, paused, retired.
-- `convention`: a rule the project follows that its own docs do not already state.
+- `convention`: a rule the project follows, including the non-obvious structure (entry points, boundaries, data flow) and how it is operated.
 - `gotcha`: a trap in this project, with its fix.
 - `command`: a command worth knowing, with what it does.
 - `person`: who works on it and in which role.
@@ -44,7 +44,7 @@ One note per repo or product. It says what the thing is, where it stands and wha
 
 - Create the note the first time a session works in a repo that has none.
 - Update `state` and `next` in place when they change. A new value replaces the old line.
-- Never copy what the repo's `docs/` already says. Point to it instead.
+- The repo keeps only its agent guide, its specs and its review policy in git. Everything else about it (what it is, its architecture, its state, its conventions, how it is operated) is in this note or in a decision, infrastructure or learnings note. Name a spec by its path; copy nothing from it.
 
 ## Example
 

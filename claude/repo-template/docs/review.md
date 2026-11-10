@@ -11,7 +11,7 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 4. **Simplicity** — the simplicity ladder was climbed; no speculative abstraction, no drive-by refactor, no new dependency for one call. A `ranger: shortcut` marker that names its limit is a decision, not a finding, unless the expected load already crosses it.
 5. **Load** — judged against the load the repo declares (one person running a script, or many users and processes at once): check-then-write races, work every process repeats, lists that only grow, a query per item. The review says which load it assumed.
 6. **Tests** — new behavior has tests that fail without the change; existing tests pass.
-7. **Docs** — `docs/` and the ADRs reflect the change when it alters architecture or a decision.
+7. **Docs** — `spec.md` and `plan.md` reflect the change. A change to the architecture or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`.
 
 ## Exclusions
 
