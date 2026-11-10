@@ -1,44 +1,37 @@
 #!/usr/bin/env bash
-# Install the .NET SDK on a fresh machine.
+# Installs the .NET SDK into ~/.dotnet with Microsoft's dotnet-install.sh, never through Homebrew
+# (ADR 0027). dotnet-install.sh skips a version that is already in ~/.dotnet, so a second run
+# changes nothing, and another channel installs next to the first. A pkg or Homebrew dotnet
+# elsewhere on the machine is left alone: ~/.dotnet goes first on PATH and wins.
 #
-# .NET is NOT managed by Homebrew in this setup — it's installed via
-# Microsoft's official dotnet-install.sh, pinned to the latest stable LTS
-# release by default. Idempotent: skips if a .NET SDK is already installed.
-#
-# Usage: ./scripts/install-dotnet.sh [channel]
-#   channel defaults to LTS (latest long-term-support release, e.g. .NET 10).
-#   Examples:  ./scripts/install-dotnet.sh STS     # latest standard-term
-#              ./scripts/install-dotnet.sh 10.0    # pin a specific line
+#   bash bootstrap/scripts/install-dotnet.sh          the latest LTS SDK
+#   bash bootstrap/scripts/install-dotnet.sh STS      the latest standard-term SDK
+#   bash bootstrap/scripts/install-dotnet.sh 8.0      one line, next to the others
 set -euo pipefail
 
 CHANNEL="${1:-LTS}"
 INSTALL_DIR="$HOME/.dotnet"
-
-if command -v dotnet >/dev/null 2>&1; then
-  echo "✓ .NET already installed: $(dotnet --version) ($(command -v dotnet))"
-  echo "  Nothing to do. Remove it first, or run dotnet-install.sh manually, to change versions."
-  exit 0
-fi
-
-echo "Installing .NET SDK (channel: $CHANNEL) into $INSTALL_DIR ..."
-TMP="$(mktemp)"
-curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$TMP"
-chmod +x "$TMP"
-"$TMP" --channel "$CHANNEL" --install-dir "$INSTALL_DIR"
-rm -f "$TMP"
-
-# Ensure DOTNET_ROOT + PATH are set for zsh (guarded so it's idempotent).
 ZSHRC="$HOME/.zshrc"
-if ! grep -q 'DOTNET_ROOT' "$ZSHRC" 2>/dev/null; then
+
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$TMP"
+bash "$TMP" --channel "$CHANNEL" --install-dir "$INSTALL_DIR"
+
+# DOTNET_ROOT names the folder with the dotnet host. It and the global tools go first on PATH.
+if grep -qF 'DOTNET_ROOT="$HOME/.dotnet"' "$ZSHRC" 2>/dev/null; then
+  :
+elif grep -q 'DOTNET_ROOT' "$ZSHRC" 2>/dev/null; then
+  echo "$ZSHRC sets DOTNET_ROOT to another folder. Point it at $INSTALL_DIR by hand."
+else
   {
     echo ''
-    echo '# .NET SDK (installed via kitsune/bootstrap/scripts/install-dotnet.sh)'
-    echo "export DOTNET_ROOT=\"$INSTALL_DIR\""
-    echo 'export PATH="$DOTNET_ROOT:$PATH"'
+    echo '# .NET SDK in ~/.dotnet (kitsune bootstrap/scripts/install-dotnet.sh)'
+    echo 'export DOTNET_ROOT="$HOME/.dotnet"'
+    echo 'export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"'
   } >> "$ZSHRC"
-  echo "✓ Added DOTNET_ROOT + PATH to $ZSHRC"
-else
-  echo "• DOTNET_ROOT already configured in $ZSHRC — left as is"
+  echo "Added DOTNET_ROOT and PATH to $ZSHRC, open a new shell."
 fi
 
-echo "Done. Open a new shell (or: source \"$ZSHRC\"), then verify with: dotnet --version"
+echo "SDKs in $INSTALL_DIR:"
+"$INSTALL_DIR/dotnet" --list-sdks
