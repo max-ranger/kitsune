@@ -18,6 +18,8 @@ brew "pnpm"
 brew "shellcheck"
 # Editor of encrypted files
 brew "sops"
+# Cross-shell prompt for astronauts
+brew "starship"
 # Extremely fast Python package installer and resolver, written in Rust
 brew "uv"
 # Supabase CLI

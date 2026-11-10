@@ -35,6 +35,9 @@
           "PackageIdentifier": "koalaman.shellcheck"
         },
         {
+          "PackageIdentifier": "Starship.Starship"
+        },
+        {
           "PackageIdentifier": "astral-sh.uv"
         },
         {
