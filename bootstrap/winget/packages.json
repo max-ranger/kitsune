@@ -38,9 +38,6 @@
           "PackageIdentifier": "astral-sh.uv"
         },
         {
-          "PackageIdentifier": "Microsoft.DotNet.SDK.10"
-        },
-        {
           "PackageIdentifier": "Docker.DockerDesktop"
         },
         {

@@ -29,8 +29,6 @@ cask "boring-notch", trusted: true
 cask "claude"
 # Window peeking utility app
 cask "dockdoor"
-# .NET SDK, into /usr/local/share/dotnet
-cask "dotnet-sdk"
 # UI toolkit for building applications for mobile, web and desktop
 cask "flutter"
 # The Terminal font (Clear Dark profile)
