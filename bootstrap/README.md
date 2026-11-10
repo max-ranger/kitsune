@@ -90,6 +90,8 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 
 **.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS SDK into `~/.dotnet` with Microsoft's `dotnet-install.sh`, puts `~/.dotnet` first on `PATH` and does nothing when that SDK is already there. `bash bootstrap/scripts/install-dotnet.sh STS` or `8.0` installs another line next to the first. A pkg or Homebrew dotnet elsewhere is left alone and loses to `~/.dotnet` on `PATH`. Not through Homebrew (ADR [0027](../docs/decisions/0027-dotnet-sdk-from-microsofts-installer-not-homebrew.md)). On Windows: `winget install Microsoft.DotNet.SDK.10`.
 
+**Prompt.** starship runs from `~/.zshrc` with `eval "$(starship init zsh)"` and from the PowerShell profile. Its config is a preset, not a tracked file: `starship preset nerd-font-symbols -o ~/.config/starship.toml`, which needs the Hack Nerd Font from the Brewfile.
+
 **A new repo's `.gitignore`.** [`git/gitignore`](git/gitignore) is the template for every project: `cp ~/Code/kitsune/bootstrap/git/gitignore ./.gitignore`. It is not a global ignore file, because its `packages/` and `build/` rules would hide new files in a monorepo.
 
 **Synergy** shares keyboard and mouse between the Mac and the Windows PC. On the Mac it comes from the [download page](https://symless.com/synergy/download), on Windows from winget.
