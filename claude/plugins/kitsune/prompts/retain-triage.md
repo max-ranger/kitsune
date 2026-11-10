@@ -20,6 +20,7 @@ Never judge by wording alone. Judge by what the fact and the observation are abo
 - `changes`: `find_replace` with `find` set to the old observation line, copied exactly, and `content` set to the new line.
 - `ends`: `find_replace` with `find` set to the old line, copied exactly, and `content` empty, or the past-tense line.
 - When unsure between `changes` and `unrelated`, append. A duplicate is easier to repair than a lost fact.
+- `ops` may be empty. When every fact repeats what the notes already say, answer with the verdicts and no operations. That is the normal answer, not a failure.
 
 ## The shape of an operation
 
