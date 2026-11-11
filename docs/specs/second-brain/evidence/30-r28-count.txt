@@ -1,3 +1,0 @@
-handbook files: 14
-total source files: 54
-hit=54 miss=0
