@@ -16,6 +16,7 @@ claude plugin test claude/plugins/kitsune                      # the mod tests, 
 bash claude/plugins/kitsune/tests/git-gates.test.sh      # commit, push and review gates against throwaway repos
 bash claude/plugins/kitsune/tests/verify-gate.test.sh
 bash claude/plugins/kitsune/tests/config-protection.test.sh
+bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
 bash claude/plugins/kitsune/tests/catalogue.test.sh
