@@ -136,7 +136,10 @@ brain_strip() {
 # brain_model <alias> <prompt-file> <input-file> <seconds>: one nested claude -p call on the
 # session's login. No tools, no settings sources (so no plugin hook fires inside it), no
 # session persistence, one turn, KITSUNE_INNER=1 as a second guard. Runs from the temp
-# folder so no project's CLAUDE.md is read. Prints the answer text, nothing on error or timeout.
+# folder so no project's CLAUDE.md is read. CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 keeps
+# the update check and the telemetry out of the call: measured on Claude Code 2.1.312, they held
+# a Haiku call for 3 to 5 s before the request went out, past the router's 6 s bound every time.
+# Prints the answer text, nothing on error or timeout.
 brain_model() {
   local alias=$1 pf=$2 inf=$3 secs=$4 cl prompt out rc
   cl=$(command -v claude 2>/dev/null)
@@ -145,7 +148,7 @@ brain_model() {
   prompt="$(cat "$pf")
 
 $(cat "$inf")"
-  out=$(cd "${TMPDIR:-/tmp}" && export KITSUNE_INNER=1 && brain_bound "$secs" "$cl" -p "$prompt" \
+  out=$(cd "${TMPDIR:-/tmp}" && export KITSUNE_INNER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 && brain_bound "$secs" "$cl" -p "$prompt" \
     --model "$alias" --output-format json --max-turns 1 --no-session-persistence \
     --tools "" --setting-sources "" --disable-slash-commands </dev/null 2>/dev/null)
   rc=$?
