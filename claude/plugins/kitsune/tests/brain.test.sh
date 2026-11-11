@@ -578,6 +578,9 @@ ok "R7 the marker stays when an operation failed" "[ ! '$MARK' -ot '$REF_FUTURE'
 tri "$(jq -nc '["not an object"] + [range(0;16) | {op:"nope",path:"learnings/zsh-globs.md",content:"x"}]')"
 rt ret5
 ok "R14 the 15-operation cap counts the same list the loop applies" "printf '%s' \"\$LAST\" | jq -e '([.dropped[] | select(.reason | startswith(\"more than 15\"))] | length == 1) and (.dropped | length == 16)' >/dev/null"
+tri '[{"op":"write","path":"projects/cleanup-2026-11-11.md","title":"Cleanup 2026-11-11","content":"# Cleanup 2026-11-11\n\nA log.\n\n## Observations\n\n- [state] Branches cleaned (session ret8, 2026-11-11)"}]'
+rt ret8
+ok "R14 a new note named after a date is refused as a log" "[ ! -e '$B/projects/cleanup-2026-11-11.md' ] && printf '%s' \"\$LAST\" | jq -e '[.dropped[].reason] | index(\"a note named after a date is a log, not a thing\") != null' >/dev/null"
 echo 'not json at all' > "$FAKE/triage.json"
 old_at
 rt ret6

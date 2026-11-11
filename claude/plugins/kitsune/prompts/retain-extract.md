@@ -23,6 +23,7 @@ Do not keep:
 - What is true only for this moment: what is on screen, which test is failing right now.
 - A guess, a plan nobody agreed to, or anything the assistant said that Max did not confirm.
 - The same fact twice. Merge related statements into one fact.
+- The record of the work itself: which PRs merged, which branches were cleaned, which files moved. The session summary below covers that. Keep only what the work changed about a thing (a new state, a new convention, a gotcha).
 
 ## How to write a fact
 
