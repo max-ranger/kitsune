@@ -158,6 +158,10 @@ type World = {
   noBranch?: boolean
   // The run's local branch, feat/alpha unless the test says otherwise.
   branch?: string
+  // origin still has the run's branch after the pruned fetch.
+  remote?: boolean
+  // What the container cleanup script prints: the names it removed, one per line.
+  removed?: string
   // `gh pr view` stays out until the test calls gate.releaseGh.
   holdGh?: boolean
   // `ui.open` answers { isPlaced: false } with this reason, as the engine does for an unasked pane on a narrow terminal.
@@ -271,7 +275,12 @@ function setup(on: On, world: World) {
     }
     // Any checkout asked by path, the primary one included, is on the run's branch unless the test says otherwise.
     if (line.startsWith('git -C ') && line.endsWith(' branch --show-current')) return run(`${world.otherWorktreeBranch ?? 'feat/alpha'}\n`)
+    if (line === `git rev-parse --verify --quiet refs/remotes/origin/${world.branch ?? 'feat/alpha'}`) return world.remote ? run('rtip7\n') : run('', 1)
     if (line.startsWith('git rev-parse --verify')) return world.noBranch || line !== `git rev-parse --verify --quiet refs/heads/${world.branch ?? 'feat/alpha'}` ? run('', 1) : run('tip7\n')
+    if (e.argv[0] === 'bash' && e.argv[1]?.endsWith('/scripts/cleanup-containers.sh')) {
+      seen.commands.push(`cleanup-containers ${e.argv.slice(2).join(' ')}`)
+      return run(world.removed ?? '', world.failing?.includes('cleanup-containers') ? 1 : 0)
+    }
     if (line === 'git branch --show-current') return run(`${world.head ?? 'feat/alpha'}\n`)
     seen.commands.push(line)
     if (world.vanished && !pruned && line === 'git branch -D feat/alpha') return run('', 1)
@@ -427,7 +436,7 @@ test('a merge in the primary checkout moves to the base, deletes the branch, mar
   const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED })
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch develop', 'git merge --ff-only origin/develop', 'git branch -D feat/alpha'])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch develop', 'git merge --ff-only origin/develop', 'git branch -D feat/alpha', 'cleanup-containers repo feat/alpha'])
   expect(seen.submitted).toEqual([RETRO])
   expect(seen.toasts[0]).toContain('merged')
 
@@ -451,7 +460,7 @@ test('a merged PR from a branch other than feat/<feature> moves off that branch 
   const { clock, seen, own } = setup(on, { file: DONE, pr: { ...MERGED, headRefName: STEP }, head: STEP, branch: STEP })
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch develop', 'git merge --ff-only origin/develop', `git branch -D ${STEP}`])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch develop', 'git merge --ff-only origin/develop', `git branch -D ${STEP}`, `cleanup-containers repo ${STEP}`])
   expect(seen.commands).not.toContain('git branch -D feat/alpha')
   expect(seen.toasts.at(-1)).toContain(`${STEP} is deleted`)
   expect(seen.submitted).toEqual([RETRO])
@@ -461,7 +470,7 @@ test('a merged PR whose branch is gone already deletes nothing, claims no deleti
   const { clock, seen, own } = setup(on, { file: DONE, pr: { ...MERGED, headRefName: STEP }, noBranch: true, head: 'develop' })
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch'])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', `cleanup-containers repo ${STEP}`])
   expect(seen.toasts.at(-1)).toContain(`${STEP} was gone already`)
   expect(seen.toasts.join('\n')).not.toContain('deleted')
   expect(seen.submitted).toEqual([RETRO])
@@ -474,6 +483,54 @@ test('gh naming no head branch falls back to feat/<feature>', async ($, on) => {
   await clock.advance(TWO_MINUTES)
   expect(seen.commands).toContain('git branch -D feat/alpha')
   expect(seen.toasts.at(-1)).toContain('feat/alpha is deleted')
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('a merge deletes the branch on origin too, once origin\'s tip is in the PR', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED, remote: true })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch develop', 'git merge --ff-only origin/develop', 'git branch -D feat/alpha', 'git merge-base --is-ancestor rtip7 head7', 'git push origin --delete feat/alpha', 'cleanup-containers repo feat/alpha'])
+  expect(seen.toasts.at(-1)).toContain('origin/feat/alpha is deleted too')
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('origin\'s branch with commits the merged PR lacks stays, and the cleanup still finishes', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED, remote: true, exitCodes: { 'git merge-base --is-ancestor rtip7': 1 } })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).not.toContain('git push origin --delete feat/alpha')
+  expect(seen.commands).toContain('git branch -D feat/alpha')
+  expect(seen.toasts.at(-1)).toContain('origin/feat/alpha has commits the merged PR does not')
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('origin\'s branch stays when the PR head is unknown, and the toast says it could not be checked', async ($, on) => {
+  const { headRefOid: _, ...noHead } = MERGED
+  const { clock, seen, own } = setup(on, { file: DONE, pr: noHead, remote: true, noBranch: true, head: 'develop' })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands.some(line => line.startsWith('git merge-base'))).toBe(false)
+  expect(seen.commands).not.toContain('git push origin --delete feat/alpha')
+  expect(seen.toasts.at(-1)).toContain('origin/feat/alpha stays')
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('a merge removes the containers named for the branch and counts them in the toast', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED, removed: 'repo-feat-alpha-db\nrepo-feat-alpha_default\n' })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).toContain('cleanup-containers repo feat/alpha')
+  expect(seen.toasts.at(-1)).toContain('2 containers, networks or volumes of feat/alpha removed')
+  expect(seen.submitted).toEqual([RETRO])
+})
+
+test('containers that cannot be removed do not stop the cleanup or the retro', async ($, on) => {
+  const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED, failing: ['cleanup-containers'] })
+  await own($)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.commands).toContain('git branch -D feat/alpha')
+  expect(seen.toasts.at(-1)).toContain('could not be removed')
   expect(seen.submitted).toEqual([RETRO])
 })
 
@@ -495,7 +552,7 @@ test('a merge in the session\'s own worktree detaches at the base and keeps the 
   })
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch --detach origin/develop', 'git branch -D feat/alpha'])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7', 'git switch --detach origin/develop', 'git branch -D feat/alpha', 'cleanup-containers repo feat/alpha'])
   expect(seen.toasts[0]).toContain('archiving the session removes it')
   expect(seen.commands).not.toContain(`git worktree remove ${WORKTREE}`)
 })
@@ -528,7 +585,7 @@ test('local commits the PR did not carry keep the branch', async ($, on) => {
   const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED, failing: ['git merge-base'] })
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7'])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7'])
   expect(seen.submitted).toEqual([])
   expect(seen.toasts[0]).toContain('stays')
 })
@@ -538,7 +595,7 @@ test('a PR head git does not know is a failure that retries, not local commits',
   const { clock, seen, own } = setup(on, world)
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7'])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'git fetch origin refs/pull/7/head', 'git merge-base --is-ancestor tip7 head7'])
   expect(seen.toasts[0]).toContain('retrying')
   expect(seen.submitted).toEqual([])
   world.exitCodes = {}
@@ -801,11 +858,12 @@ test('a session that left the run\'s worktree removes it before the branch', asy
   await clock.advance(TWO_MINUTES)
   expect(seen.commands).toEqual([
     'git worktree prune',
-    'git fetch',
+    'git fetch --prune',
     'git fetch origin refs/pull/7/head',
     'git merge-base --is-ancestor tip7 head7',
     `git worktree remove ${WORKTREE}`,
     'git branch -D feat/alpha',
+    'cleanup-containers repo feat/alpha',
   ])
   expect(seen.submitted).toEqual([RETRO])
 })
@@ -819,10 +877,11 @@ test('a worktree that moved to another branch is not removed, and the run\'s bra
   await clock.advance(TWO_MINUTES)
   expect(seen.commands).toEqual([
     'git worktree prune',
-    'git fetch',
+    'git fetch --prune',
     'git fetch origin refs/pull/7/head',
     'git merge-base --is-ancestor tip7 head7',
     'git branch -D feat/alpha',
+    'cleanup-containers repo feat/alpha',
   ])
   expect(seen.toasts[0]).toContain('stays')
   expect(seen.submitted).toEqual([RETRO])
@@ -924,7 +983,7 @@ test('a branch Max deleted by hand is not fetched, checked or deleted, and the r
   const { clock, seen, own } = setup(on, { file: DONE, pr: MERGED, noBranch: true, head: 'main' })
   await own($)
   await clock.advance(TWO_MINUTES)
-  expect(seen.commands).toEqual(['git worktree prune', 'git fetch'])
+  expect(seen.commands).toEqual(['git worktree prune', 'git fetch --prune', 'cleanup-containers repo feat/alpha'])
   expect(seen.submitted).toEqual([RETRO])
 })
 

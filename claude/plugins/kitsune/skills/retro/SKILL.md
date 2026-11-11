@@ -13,11 +13,13 @@ You only hand over. Do not read the evidence yourself: the agent's fresh context
 The mod's sentence means its cleanup is done, so skip to "The retro". When Max asks by hand, find the merged PR as in step 1 of "The retro", then run the mod's cleanup first, with the mod's guards, using its `headRefOid`, `baseRefName` and `headRefName`. The branch below is that `headRefName`, which is `feat/<feature>` when the pipeline created it. No merged PR: say so in one line and stop.
 
 1. `git status --porcelain` is empty. Otherwise say the tree is not clean and stop, with no cleanup and no retro.
-2. `git worktree prune`, then `git fetch`.
+2. `git worktree prune`, then `git fetch --prune`.
 3. If `refs/heads/<headRefName>` exists: `git fetch origin refs/pull/<number>/head`, then `git merge-base --is-ancestor <local tip> <headRefOid>`. Exit 1 means local commits the PR did not carry: the branch stays, say so and stop, with no retro. Any other non-zero exit: say so and stop.
 4. If HEAD is on `<headRefName>`, move off it. In the primary checkout, where `git rev-parse --absolute-git-dir` equals `git rev-parse --path-format=absolute --git-common-dir`: `git switch <base>`, then `git merge --ff-only origin/<base>`. A base that cannot fast-forward stays as it is, and you say so. In a worktree: `git switch --detach origin/<base>`.
 5. Find the worktree that has `<headRefName>` checked out, from `git worktree list --porcelain`. If it is neither this session's checkout nor the primary one, `git worktree remove <path>`, never with `--force`. A failure stops here. This session's own worktree stays, and you say that archiving the session removes it.
 6. `git branch -D <headRefName>`, if the branch exists. Touch no other branch.
+7. If `refs/remotes/origin/<headRefName>` still exists after the pruned fetch: `git merge-base --is-ancestor <its tip> <headRefOid>`, and on exit 0 `git push origin --delete <headRefName>`. Any other exit: the remote branch stays, say so.
+8. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup-containers.sh" <project> <headRefName>`, where `<project>` is the folder name of the primary checkout: it removes the containers, networks and volumes named `<project>-<branch slug>` (rules/git.md) and prints them. Without docker it removes nothing and exits 0.
 
 ## The retro
 

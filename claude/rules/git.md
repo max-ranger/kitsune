@@ -13,3 +13,14 @@
   (e2e) is green; never push to `main` (the security gate denies it). A hotfix is a PR into `main`, then `main` is merged
   back into `develop`.
 - Elsewhere: branch for anything that is not a trivial fix; push to `main` only on personal repos and only when asked.
+- Names: a branch is `<type>/<slug>` with the commit types above, a worktree folder is the slug, and neither carries a
+  generated id. The desktop app starts a side session on `claude/<slug>-<six hex>`: the folder is the app's, the branch is
+  the session's, so `git branch -m <type>/<slug>` before the first push (the security gate refuses the push until then).
+- Containers a task starts (`docker run`, `docker compose`, a test database, a throwaway tool) are named
+  `<project>-<reason or branch slug>`, as in `argos-e2e-db` or `kitsune-feat-second-brain`: `--name` on `docker run`, `-p` on
+  `docker compose` (or `name:` in its file), never Docker's made-up names. One that exists for one branch carries the branch
+  slug, so the cleanup below finds it.
+- After a PR is merged the repo and the machine are clean: the branch is deleted locally and on origin, its worktree is
+  removed, and the containers, networks and volumes named `<project>-<branch slug>` (alone or as a prefix) are removed. The
+  mod does this for a pipeline run; a session outside the pipeline does it itself when Max says "merged", with
+  `bash ~/Code/kitsune/claude/plugins/kitsune/scripts/cleanup-containers.sh <project> <branch>` for the containers.

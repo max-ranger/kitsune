@@ -416,7 +416,8 @@ async function housekeeping($: EngineInterface, run: Run, branch: string, base: 
   }
   // A worktree folder that vanished would otherwise still hold the branch against the switch and the delete.
   await git('worktree', 'prune')
-  const fetched = await git('fetch')
+  // --prune: a branch GitHub or the step below deleted leaves no origin/<branch> behind.
+  const fetched = await git('fetch', '--prune')
   if (fetched.exitCode !== 0) return failed($, feature, 'git fetch', fetched.stderr)
 
   // -D is needed for a squash merge, so check by hand that it loses no commit the PR did not carry.
@@ -464,6 +465,25 @@ async function housekeeping($: EngineInterface, run: Run, branch: string, base: 
     const deleted = await git('branch', '-D', branch)
     if (deleted.exitCode !== 0) return failed($, feature, 'git branch -D', deleted.stderr)
   }
+  // No repo of Max's deletes head branches on merge, so origin keeps the branch: it goes once its tip is in the PR.
+  const remote = await git('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`)
+  if (remote.exitCode === 0 && !head) {
+    notes += ` origin/${branch} stays: the PR's head is unknown, so it cannot be checked.`
+  } else if (remote.exitCode === 0) {
+    const carried = await git('merge-base', '--is-ancestor', remote.stdout.trim(), head)
+    if (carried.exitCode === 0) {
+      const pushed = await git('push', 'origin', '--delete', branch)
+      notes += pushed.exitCode === 0 ? ` origin/${branch} is deleted too.` : ` origin/${branch} could not be deleted, so delete it by hand.`
+    } else {
+      notes += ` origin/${branch} has commits the merged PR does not, so it stays.`
+    }
+  }
+  // What docker holds under the branch's name goes with it (rules/git.md). No docker is not a failure: the script exits 0.
+  const project = primary.split('/').pop() ?? ''
+  const containers = await $.process.run(['bash', `${$.plugin.root}/scripts/cleanup-containers.sh`, project, branch])
+  const removed = containers.stdout.trim()
+  if (containers.exitCode !== 0) notes += ` Some containers of ${branch} could not be removed: ${containers.stderr.trim().slice(0, 120)}`
+  else if (removed) notes += ` ${removed.split('\n').length} containers, networks or volumes of ${branch} removed.`
 
   await patch($, feature, { merged: true, watch: 'off', stage: 'merged' }, now)
   toasted.delete(feature)
