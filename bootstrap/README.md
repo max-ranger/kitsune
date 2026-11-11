@@ -46,14 +46,26 @@ The bootstrap carries no editor config: the editor is Claude Code.
 Not run on this machine. The first run on Windows is its test.
 
 ```powershell
+# 1. Git, which Claude Code needs too. Open a new shell after it, so git is on PATH.
 winget install Git.Git
+# 2. Claude Code. Open a new shell after it as well.
 irm https://claude.ai/install.ps1 | iex
+# 3. Kitsune, then the brain folder from the old machine or a backup, if there is one
 git clone https://github.com/max-ranger/kitsune.git C:\Code\kitsune
-pwsh -File C:\Code\kitsune\bootstrap\install.ps1 -DryRun
-pwsh -File C:\Code\kitsune\bootstrap\install.ps1
+Copy-Item -Recurse -Force \path\to\old\brain\* C:\Code\kitsune\brain\
+# 4. Everything else. Windows PowerShell 5.1 is enough, pwsh works too.
+powershell -ExecutionPolicy Bypass -File C:\Code\kitsune\bootstrap\install.ps1 -DryRun    # read what it would do
+powershell -ExecutionPolicy Bypass -File C:\Code\kitsune\bootstrap\install.ps1
 ```
 
-[`install.ps1`](install.ps1) has the same steps, with `winget import` of [`winget/packages.json`](winget/packages.json) in place of Homebrew, plus `profile` (the PowerShell profile, copied to both Windows PowerShell and PowerShell 7). Open a new shell after the `winget` step so the new tools are on `PATH`, then run it again.
+[`install.ps1`](install.ps1) has the steps of `install.sh` with `-DryRun` and `-Only <step>`, two of them different:
+
+| Step | Does on Windows |
+|---|---|
+| `winget` | in place of `brew`: checks every identifier in [`winget/packages.json`](winget/packages.json) with `winget list` and installs the missing ones, one `winget install` each, so a wrong identifier fails alone |
+| `profile` | in place of `uv`, which comes from winget: copies [`powershell/Microsoft.PowerShell_profile.ps1`](powershell/Microsoft.PowerShell_profile.ps1) to both profile folders (Windows PowerShell and PowerShell 7) and [`starship.toml`](starship.toml) to `~\.config\starship.toml` |
+
+The other six do what their macOS twins do. `jq` (for `settings`) and `uv` (for `bm`) come from winget, `claude` and `bm` land in `~\.local\bin`: the script looks in those folders when a tool is not on `PATH` yet, so one run gets through every step. The `git` step adds the `gpg.ssh.program` hint from the manual steps to its signing note. `winget/packages.json` also holds what only Windows needs: PowerShell 7 and Synergy.
 
 What winget does not have:
 
@@ -90,7 +102,7 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 
 **.NET SDK.** [`scripts/install-dotnet.sh`](scripts/install-dotnet.sh) installs the latest LTS SDK into `~/.dotnet` with Microsoft's `dotnet-install.sh`, puts `~/.dotnet` first on `PATH` and does nothing when that SDK is already there. `bash bootstrap/scripts/install-dotnet.sh STS` or `8.0` installs another line next to the first. A pkg or Homebrew dotnet elsewhere is left alone and loses to `~/.dotnet` on `PATH`. Not through Homebrew: its cask is community-maintained and holds one SDK line at a time. On Windows: `winget install Microsoft.DotNet.SDK.10`.
 
-**Prompt.** starship runs from `~/.zshrc` with `eval "$(starship init zsh)"` and from the PowerShell profile. Its config is [`starship.toml`](starship.toml), the `nerd-font-symbols` preset as generated, which needs the Hack Nerd Font from the Brewfile: `cp ~/Code/kitsune/bootstrap/starship.toml ~/.config/starship.toml`, the same path on Windows under the user profile. A live change is copied back here by hand.
+**Prompt.** starship runs from `~/.zshrc` with `eval "$(starship init zsh)"` and from the PowerShell profile. Its config is [`starship.toml`](starship.toml), the `nerd-font-symbols` preset as generated, which needs the Hack Nerd Font from the Brewfile: `cp ~/Code/kitsune/bootstrap/starship.toml ~/.config/starship.toml` on the Mac. On Windows the `profile` step of `install.ps1` copies it to `~\.config\starship.toml`. A live change is copied back here by hand.
 
 **A new repo's `.gitignore`.** [`git/gitignore`](git/gitignore) is the template for every project: `cp ~/Code/kitsune/bootstrap/git/gitignore ./.gitignore`. It is not a global ignore file, because its `packages/` and `build/` rules would hide new files in a monorepo.
 
@@ -101,9 +113,9 @@ Add `~/.ssh/ssh-key.pub` on GitHub twice: once as an authentication key and once
 | File | Where it goes |
 |---|---|
 | `Brewfile` | `brew bundle` (CLIs, apps, the Terminal font). Keeps only tools in use, and no .NET SDK (see the manual steps) |
-| `winget/packages.json` | `winget import` on Windows |
+| `winget/packages.json` | one `winget install` per missing identifier, by `install.ps1` |
 | `powershell/Microsoft.PowerShell_profile.ps1` | both PowerShell profile folders, by `install.ps1` |
-| `starship.toml` | `~/.config/starship.toml`, copied by hand |
+| `starship.toml` | `~/.config/starship.toml`, copied by hand on the Mac, by `install.ps1` on Windows |
 | `git/gitignore` | each new repo's `.gitignore` |
 | `scripts/install-dotnet.sh` | run once per SDK line, on each Mac |
 
