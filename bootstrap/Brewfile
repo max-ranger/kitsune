@@ -43,7 +43,5 @@ cask "google-chrome"
 cask "orbstack"
 # App wrapper for Postgres
 cask "postgres-app"
-# Video communication and virtual meeting platform
-cask "zoom"
 # Playwright CLI for agents (ADR 0014), after Node through fnm
 npm "@playwright/cli"

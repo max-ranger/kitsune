@@ -59,9 +59,6 @@
           "PackageIdentifier": "Anthropic.Claude"
         },
         {
-          "PackageIdentifier": "Zoom.Zoom"
-        },
-        {
           "PackageIdentifier": "Symless.Synergy"
         }
       ]
