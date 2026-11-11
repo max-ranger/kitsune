@@ -6,7 +6,7 @@ Kitsune is Max Ranger's personal agent OS for Claude Code. It holds the `kitsune
 
 **Load:** one person, one machine, up to three sessions at once, one per app.
 
-The specs of the features built here are under `docs/specs/`. Everything else about the repo (what it is, its layers, its state, its decisions) is in the brain, in the project note the session brief carries.
+The specs of the features in flight are under `docs/specs/`. A shipped feature's spec moves into the brain after its merge. Everything else about the repo (what it is, its layers, its state, its decisions) is in the brain, in the project note the session brief carries.
 
 ## Commands
 
@@ -40,7 +40,7 @@ Hooks are wired in `claude/plugins/kitsune/hooks/hooks.json` and implemented in 
 
 ## Knowledge
 
-Knowledge lives in the brain, the Basic Memory project `brain` in `brain/` of this checkout: the hooks bring the project note into the session, more comes from `bm tool search`, and new facts go there through `bm tool write` and `bm tool edit`. This repo keeps only `AGENTS.md` and `docs/specs/<feature>/`. Nothing else is written under `docs/`.
+Knowledge lives in the brain, the Basic Memory project `brain` in `brain/` of this checkout: the hooks bring the project note into the session, more comes from `bm tool search`, and new facts go there through `bm tool write` and `bm tool edit`. This repo keeps only `AGENTS.md` and `docs/specs/<feature>/` for features in flight. Nothing else is written under `docs/`.
 
 ## Review
 

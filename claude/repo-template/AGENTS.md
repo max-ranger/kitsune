@@ -22,7 +22,7 @@
 
 ## Knowledge
 
-Knowledge lives in the brain, the Basic Memory project `brain` in the kitsune checkout: the kitsune hooks bring the project note into the session, more comes from `bm tool search`, and new facts go there through `bm tool write` and `bm tool edit`. This repo keeps only `AGENTS.md` and `docs/specs/<feature>/`. Nothing else is written under `docs/`.
+Knowledge lives in the brain, the Basic Memory project `brain` in the kitsune checkout: the kitsune hooks bring the project note into the session, more comes from `bm tool search`, and new facts go there through `bm tool write` and `bm tool edit`. This repo keeps only `AGENTS.md` and `docs/specs/<feature>/` for features in flight. Nothing else is written under `docs/`.
 
 ## Review
 

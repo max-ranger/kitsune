@@ -7,7 +7,7 @@
 > and the autonomous pipeline that turns one shaping conversation into a runnable, reviewed pull request.
 
 One user, one machine, the Max subscription. Nothing hosted, no API key, no cron.
-What the repo is and how it is reviewed: [AGENTS.md](AGENTS.md). The specs: [docs/specs/](docs/specs/). Everything else about the repo is in the brain.
+What the repo is and how it is reviewed: [AGENTS.md](AGENTS.md). The specs of features in flight: [docs/specs/](docs/specs/). Everything else about the repo is in the brain.
 
 ## Contents
 
@@ -101,7 +101,7 @@ Fix or chore: just do it. Commit (review gate), stop (verify gate), say "open a 
 Feature-sized: `/kitsune:feature` (reads the repo, asks the decisions in one round, writes intent, spec, plan and rulings on "go"), build, verifier agent, `/code-review`, the `pr` skill.
 Beside the chain, called by the model and the agents: `grill` before a plan or stack choice costs anything, `diagnosing-bugs` when something is broken and the cause is not obvious, `adr` for decisions a future reader would question. Full rule: [`claude/rules/docs.md`](claude/rules/docs.md).
 
-Unattended: `/kitsune:feature` shapes and, on "go", runs the pipeline in the same turn: build, review, verify and ship without a question to Max, then Max reads the PR, runs it, and merges or comments. The session that ran the pipeline watches the PR. A comment starts a send-back on the same PR, one more commit and a reply. A merge removes the PR's branch, its worktree and its containers and starts the retro, which opens at most three rule-change PRs tied to evidence from the run. A closed session watches nothing: `/kitsune:pipeline <feature>` runs a send-back by hand, and asking in words for the cleanup and retro of a feature runs those. `/kitsune:pipeline <feature>` runs it for a feature that already has its spec, `/kitsune:queue <feature>` lines several up.
+Unattended: `/kitsune:feature` shapes and, on "go", runs the pipeline in the same turn: build, review, verify and ship without a question to Max, then Max reads the PR, runs it, and merges or comments. The session that ran the pipeline watches the PR. A comment starts a send-back on the same PR, one more commit and a reply. A merge removes the PR's branch, its worktree and its containers and starts the retro, which opens at most three rule-change PRs tied to evidence from the run and moves the shipped spec into the brain. A closed session watches nothing: `/kitsune:pipeline <feature>` runs a send-back by hand, and asking in words for the cleanup and retro of a feature runs those. `/kitsune:pipeline <feature>` runs it for a feature that already has its spec, `/kitsune:queue <feature>` lines several up.
 
 ## Per-project template
 
@@ -111,7 +111,7 @@ Unattended: `/kitsune:feature` shapes and, on "go", runs the pipeline in the sam
 cp -R ~/Code/kitsune/claude/repo-template/. .     # inside the new repo
 ```
 
-Knowledge rule: knowledge lives in the brain, the knowledge of each repo included, through `bm tool write` and `bm tool edit`. A repo keeps only `AGENTS.md` and `docs/specs/<feature>/` ([`claude/rules/docs.md`](claude/rules/docs.md)). No auto-memory files ([`claude/rules/brain.md`](claude/rules/brain.md)).
+Knowledge rule: knowledge lives in the brain, the knowledge of each repo included, through `bm tool write` and `bm tool edit`. A repo keeps only `AGENTS.md` and `docs/specs/<feature>/` for features in flight ([`claude/rules/docs.md`](claude/rules/docs.md)). No auto-memory files ([`claude/rules/brain.md`](claude/rules/brain.md)).
 
 ## Cowork template
 
