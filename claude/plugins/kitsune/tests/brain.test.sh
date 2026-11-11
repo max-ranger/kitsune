@@ -38,6 +38,7 @@ cat > "$T/bin/claude" <<'EOF'
 n=$(( $(cat "$FAKE/count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE/count"
 printf '%s\n' "$@" > "$FAKE/argv.$n"
 printf 'KITSUNE_INNER=%s\n' "${KITSUNE_INNER:-}" > "$FAKE/env.$n"
+printf 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=%s\n' "${CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:-}" >> "$FAKE/env.$n"
 prompt=""; while [ $# -gt 0 ]; do [ "$1" = -p ] && { prompt=$2; break; }; shift; done
 printf '%s' "$prompt" > "$FAKE/prompt.$n"
 [ -n "${FAKE_SLEEP:-}" ] && sleep "$FAKE_SLEEP" >/dev/null 2>&1
@@ -189,6 +190,7 @@ done
 ok "R17 --tools and --setting-sources are empty" "grep -A1 -x -- --tools '$FAKE/argv.$N' | sed -n 2p | grep -qx '' && grep -A1 -x -- --setting-sources '$FAKE/argv.$N' | sed -n 2p | grep -qx ''"
 ok "R17 the prompt is prompt file then input file" "grep -q 'PROMPT TEXT' '$FAKE/prompt.$N' && grep -q 'INPUT TEXT' '$FAKE/prompt.$N'"
 ok "R17 KITSUNE_INNER=1 in the nested call" "grep -qx 'KITSUNE_INNER=1' '$FAKE/env.$N'"
+ok "R17 the nested call turns off Claude's nonessential traffic" "grep -qx 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1' '$FAKE/env.$N'"
 
 # ── R12: a nested call that hangs is cut at its bound, without timeout on PATH ──
 START=$(date +%s)
