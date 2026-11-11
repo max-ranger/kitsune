@@ -45,6 +45,15 @@ printf 'export const t = "%s%s"\n' ghp_ abcdefghijklmnopqrstuvwxyz0123 > "$A/new
 echo 'SECRET=1' > "$A/.env"; : > "$A/.DS_Store"; echo 'export const a = 1' > "$A/app.ts"
 echo '# notes' > "$A/docs.md"; echo 'export const p = 1' > "$A/sub/page.ts"
 
+# G: a repo on the branch the desktop app names a side session's worktree after, with a compose file
+# that names its project; U has one that does not.
+G="$T/gen"
+git init -q -b claude/thing-ab12cd "$G"
+echo g > "$G/README.md"; printf 'name: ranger\nservices: {}\n' > "$G/compose.yaml"
+mkdir -p "$G/infra"; printf 'name: ranger-infra\n' > "$G/infra/compose.yaml"
+git -C "$G" add -A && git -C "$G" commit -qm init
+U="$T/unnamed"; mkdir -p "$U"; printf 'services: {}\n' > "$U/compose.yaml"
+
 PRE=deny; command -v npm >/dev/null 2>&1 || { PRE=allow; echo "npm not on PATH: pre-commit cases expect allow"; }
 GATES="security-gate secure-commits commit-hygiene review-gate pre-commit-checks"
 PASS=0; FAIL=0
@@ -159,6 +168,51 @@ expect "cd \$X && eval push main, R"         "$R" "cd \$X && eval git push origi
 expect "cd \$X && \$(push main), R"           "$R" "cd \$X && echo \$(git push origin main)"   ask - - - -
 HOME="$R" \
 expect "cd \$X; cd && push main, HOME=R"     "$S" "cd \$X; cd && git push origin main"        deny - - - -
+
+# ── push of a branch the app named (claude/<slug>-<six hex>): denied until renamed, deletes and renames pass ──
+expect "G: push (current, generated)"       "$G" "git push"                                deny - - - -
+expect "G: push -u origin HEAD"             "$G" "git push -u origin HEAD"                 deny - - - -
+expect "git -C G push from S"               "$S" "git -C '$G' push -u origin HEAD"          deny - - - -
+expect "S: push a generated refspec"        "$S" "git push -u origin claude/x-abc123"       deny - - - -
+expect "S: push HEAD:generated"             "$S" "git push origin HEAD:claude/x-abc123"    deny - - - -
+expect "S: push HEAD:refs/heads/generated"  "$S" "git push origin HEAD:refs/heads/claude/x-abc123" deny - - - -
+expect "G: rename, then push"               "$G" "git branch -m chore/thing && git push -u origin chore/thing" allow - - - -
+expect "G: push generated:renamed"          "$G" "git push origin claude/thing-ab12cd:chore/thing" allow - - - -
+expect "G: push --delete generated"         "$G" "git push origin --delete claude/thing-ab12cd" allow - - - -
+expect "G: push -d generated"               "$G" "git push -d origin claude/thing-ab12cd"   allow - - - -
+expect "G: push :generated"                 "$G" "git push origin :claude/thing-ab12cd"     allow - - - -
+expect "S: six chars, not hex"              "$S" "git push -u origin claude/x-abcdeg"       allow - - - -
+expect "S: claude/ without an id"           "$S" "git push -u origin claude/x"              allow - - - -
+expect "S: an id under another type"        "$S" "git push -u origin feat/x-abc123"         allow - - - -
+expect "G: repo unknown still asks"         "$G" "cd \$X && git push"                       ask - - - -
+
+# ── containers without a name (loose text asks) ──
+expect "docker run without --name"          "$S" "docker run --rm -it alpine sh"            ask - - - -
+expect "docker run -p, no --name"           "$S" "docker run -d -p 5432:5432 postgres:16"   ask - - - -
+expect "docker container run, no --name"    "$S" "docker container run --rm alpine true"    ask - - - -
+expect "docker run in a later segment"      "$S" "cd x && docker run --rm alpine true; echo ok" ask - - - -
+expect "docker run --name"                  "$S" "docker run --rm --name kitsune-e2e alpine true" allow - - - -
+expect "docker run --name=…"                "$S" "docker run --name=kitsune-e2e -d postgres" allow - - - -
+expect "docker run --name in a pipe"        "$S" "docker ps -a && docker run --name a img | grep x" allow - - - -
+expect "not a docker run"                   "$S" "docker runner; echo docker running"       allow - - - -
+expect "compose up, no project"             "$U" "docker compose up -d"                     ask - - - -
+expect "compose -f file up, no project"     "$U" "docker compose -f compose.yaml up"        ask - - - -
+expect "docker-compose up, no project"      "$U" "docker-compose up"                        ask - - - -
+expect "compose run, no project"            "$U" "docker compose run --rm tool"             ask - - - -
+expect "compose run -p (a port), no project" "$U" "docker compose run --rm -p 8080:80 web"  ask - - - -
+expect "compose up, no file at all"         "$S" "docker compose up -d db"                  ask - - - -
+expect "compose -p up"                      "$U" "docker compose -p kitsune-feat-x up -d"   allow - - - -
+expect "compose --project-name -f up"       "$U" "docker compose --project-name kitsune-feat-x -f compose.yaml up" allow - - - -
+expect "COMPOSE_PROJECT_NAME= up"           "$U" "COMPOSE_PROJECT_NAME=kitsune-feat-x docker compose up" allow - - - -
+expect "compose up, name: in the file"      "$G" "docker compose up -d"                     allow - - - -
+expect "compose -f infra, name: in it"      "$G" "docker compose -f infra/compose.yaml up -d" allow - - - -
+expect "compose -f absolute, name: in it"   "$S" "docker compose -f '$G/infra/compose.yaml' up" allow - - - -
+expect "compose -f base -f override, name: in base" "$U" "docker compose -f '$G/compose.yaml' -f compose.yaml up" allow - - - -
+expect "cd infra && compose up, name: in it" "$G" "cd infra && docker compose up -d"           allow - - - -
+expect "cd \$G && compose up, name: in it"   "$S" "cd '$G' && docker compose up -d"            allow - - - -
+expect "cd infra && compose up, unnamed"    "$U" "mkdir -p infra && cd infra && docker compose up" ask - - - -
+expect "compose down and ps"                "$U" "docker compose down -v; docker compose ps" allow - - - -
+expect "compose -p up && -p run"            "$U" "docker compose -p x up -d && docker compose -p x run --rm tool" allow - - - -
 
 # ── destructive asks ──
 expect "plain branch -D"                    "$S" "git branch -D x"                         ask - - - -
