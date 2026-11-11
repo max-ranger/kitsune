@@ -1,4 +1,0 @@
-(session_id verify-final-retain on a copy of the last 700 lines of this session's transcript, because the real session's offset was already at its end: 2060 of 2060 lines, retained at 22:17)
-exit=0 seconds=58.6
-stdout=
-stderr=

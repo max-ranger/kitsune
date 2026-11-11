@@ -1791,7 +1791,7 @@ test('two presses on a step row without a redraw between fold it again', async (
   await ui.unmount()
 })
 
-// --- the brain (R23 of the second-brain spec)
+// --- the brain
 
 const BRAIN = {
   at: '2026-10-30T11:48:00Z',
