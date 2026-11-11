@@ -17,6 +17,9 @@
           "PackageIdentifier": "GitHub.cli"
         },
         {
+          "PackageIdentifier": "Microsoft.PowerShell"
+        },
+        {
           "PackageIdentifier": "FiloSottile.age"
         },
         {
