@@ -25,7 +25,7 @@ Never judge by wording alone. Judge by what the fact and the observation are abo
 ## The shape of an operation
 
 - `op`: `append`, `find_replace` or `write`.
-- `path`: the note's path as given in the input, for example `learnings/supabase-pooler.md`. For a new note: `<space>/<lowercase-words-joined-by-hyphens>.md`, in the fact's space. A project note is named after its repo folder.
+- `path`: the note's path as given in the input, for example `learnings/supabase-pooler.md`. For a new note: `<space>/<lowercase-words-joined-by-hyphens>.md`, in the fact's space. A project note is named after its repo folder. A new note is one thing (a repo, a product, a service, a person, a gotcha), named after it. Never a note named after a piece of work, a change, a cleanup, a batch of PRs or a date: a fact about one-off work goes to the note of the thing it touched, and the work itself is in the session note.
 - `content`: for `append` and `find_replace`, the observation line, `- [category] fact (source, date)`, with the source and date given below. For `write`, the whole note body: a `# Title` line, one sentence that says what the note is about, a blank line, `## Observations` and the observation lines. No frontmatter, the script adds it.
 - `find`: for `find_replace` only, the exact old line.
 - `title`, `type`, `tags`: for `write` only. `type` is the space's note type, `tags` a list of two or three lowercase words.

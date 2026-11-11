@@ -246,6 +246,8 @@ while IFS= read -r op; do
   case /$P/ in */../*|*/./*|//*) WHY="path leaves its space" ;; esac
   [ -z "$WHY" ] && case $P in decisions/*) WHY="decisions/ is Max's" ;; sessions/*) WHY="sessions/ is written by the retain itself" ;; esac
   [ -z "$WHY" ] && ! printf '%s' "$P" | grep -qE "^($WRITABLE)/[^/]+\.md\$" && WHY="not a note path in a writable space"
+  # A note named after a date is a record of work, not a thing: the session note holds that.
+  [ -z "$WHY" ] && [ "$OP" = write ] && printf '%s' "$P" | grep -qE '[0-9]{4}-[0-9]{2}-[0-9]{2}' && WHY="a note named after a date is a log, not a thing"
   CONTENT=$(jq -r '.content // "" | tostring' <<< "$op")
   if [ -z "$WHY" ] && [ "$OP" = write ] && [ -f "$BRAIN_DIR/$P" ]; then
     # bm refuses a write over an existing note: the observation lines are appended instead.
