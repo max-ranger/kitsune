@@ -464,6 +464,11 @@ expect "R5 Write into Brain/ in other case is denied"   deny  Write "$(jq -nc --
 expect "R5 Write under brain/schema/ is allowed"        allow Write "$(jq -nc --arg f "$B/schema/learnings.md" '{file_path:$f,content:"x"}')"
 expect "R5 Write of brain/README.md is allowed"         allow Write "$(jq -nc --arg f "$B/README.md" '{file_path:$f,content:"x"}')"
 expect "R5 Write outside the brain is allowed"          allow Write "$(jq -nc --arg f "$DEMO/notes.md" '{file_path:$f,content:"x"}')"
+if command -v cygpath >/dev/null 2>&1; then   # Git Bash on Windows: Claude Code names files as C:\x
+  expect "R5 Write by a Windows path is denied"         deny  Write "$(jq -nc --arg f "$(cygpath -w "$B/me/x.md")" '{file_path:$f,content:"x"}')"
+  expect "R5 Write by a Windows path under schema/ is allowed" allow Write "$(jq -nc --arg f "$(cygpath -w "$B/schema/me.md")" '{file_path:$f,content:"x"}')"
+  expect "R5 Edit by relative path from a Windows cwd"  deny  Edit '{"file_path":"me/profile.md","old_string":"a","new_string":"b"}' "" "$(cygpath -w "$B")"
+fi
 ok "R6 the guard runs before the project is registered" "[ \"\$(BASIC_MEMORY_CONFIG_DIR='$T/empty' decide Bash \"\$(bash_in 'bm tool delete --recursive --path x')\")\" = deny ]"
 ok "R6 the guard ignores KITSUNE_INNER" "[ \"\$(KITSUNE_INNER=1 decide Bash \"\$(bash_in 'bm tool delete --recursive --path x')\")\" = deny ]"
 

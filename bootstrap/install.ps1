@@ -118,6 +118,22 @@ function Step-Profile {
     Act profile 'copy starship.toml to ~\.config\starship.toml' { Copy-Into $toml $tomlDst }
     $n++
   }
+  # python3 for Git Bash, where the brain hooks run: the python.org install (winget) provides
+  # python.exe only, and Windows answers python3 with the Store stub. A shim in ~\.local\bin
+  # (first on Git Bash's PATH) points python3 at the newest python.org install.
+  $py = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\Python') -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'python.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($py) {
+    $shim = "#!/bin/sh`nexec `"$($py -replace '\\', '/')`" `"`$@`"`n"
+    $shimDst = Join-Path $LocalBin 'python3'
+    if (-not ((Test-Path $shimDst) -and ([IO.File]::ReadAllText($shimDst) -eq $shim))) {
+      Act profile 'write the python3 shim to ~\.local\bin\python3' {
+        New-Item -ItemType Directory -Force $LocalBin | Out-Null
+        [IO.File]::WriteAllText($shimDst, $shim, (New-Object Text.UTF8Encoding $false))
+      }
+      $n++
+    }
+  } else { Say profile 'no python.org install found, no python3 shim (run the winget step: Python.Python.3.13)' }
   if ($n -eq 0) { Say profile 'nothing to do' }
 }
 

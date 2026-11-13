@@ -19,8 +19,8 @@ edit() {
   jq -nc --arg f "$1" '{session_id:"test",hook_event_name:"PostToolUse",tool_name:"Edit",tool_input:{file_path:$f}}' \
     | bash "$SCRIPTS/format-on-save.sh"
 }
-check() {  # check <label> <file> <expected content>
-  if [ "$(cat "$2")" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %s:\n%s\n' "$1" "$(cat "$2")"; fi
+check() {  # check <label> <file> <expected content>, CRs dropped because dotnet format writes CRLF on Windows
+  if [ "$(tr -d '\r' < "$2")" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %s:\n%s\n' "$1" "$(cat "$2")"; fi
 }
 
 edit "$T/with config/src/App/A.cs"

@@ -80,6 +80,10 @@ What winget does not have:
 | `npm "@playwright/cli"` | `npm i -g @playwright/cli` after Node through fnm |
 | `appcleaner`, `dockdoor`, `boring-notch` | none, skipped |
 
+What macOS ships and Windows does not: `python3` (the brain hooks read Basic Memory's index through it) comes from `Python.Python.3.13` in `winget/packages.json`. That install provides `python.exe` only, and Windows answers `python3` with the Store stub, so the `profile` step also writes a shim `~\.local\bin\python3` for Git Bash, where the hooks run. Without it the hooks fall back to the slower `bm` search.
+
+Basic Memory is a Python tool, and on Windows Python reads a pipe with the console code page unless told otherwise: a note piped into `bm tool write` would land with every umlaut mangled. The hooks and the MCP shim set `PYTHONUTF8=1` themselves. For your own `bm` calls in a terminal, set it for the user once: `[Environment]::SetEnvironmentVariable('PYTHONUTF8', '1', 'User')`, then open a new shell.
+
 When the Brewfile gains or loses a package, change `winget/packages.json` and this table with it.
 
 ## Manual steps

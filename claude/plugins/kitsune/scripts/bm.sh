@@ -4,6 +4,8 @@
 # The plugin's MCP server starts through this shim. `bm mcp` refuses to start until the
 # `brain` project is registered, so a session never creates Basic Memory's default
 # project at ~/basic-memory by accident.
+# Basic Memory is Python: on Windows it would read a piped note with the console code page.
+export PYTHONUTF8=1
 BM=${KITSUNE_BM:-}
 [ -z "$BM" ] && [ -x "$HOME/.local/bin/bm" ] && BM="$HOME/.local/bin/bm"
 [ -z "$BM" ] && BM=$(command -v bm 2>/dev/null)

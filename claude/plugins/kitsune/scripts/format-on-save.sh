@@ -9,10 +9,12 @@ EXTENSION="${HOOK_FILE_PATH##*.}"
 
 # find_up <dir> <file>: the nearest folder at or above <dir> that holds <file>.
 find_up() {
-  local dir="$1"
+  local dir="$1" up
   while [ "$dir" != "/" ] && [ "$dir" != "." ] && [ -n "$dir" ]; do
     if [ -f "$dir/$2" ]; then echo "$dir"; return; fi
-    dir=$(dirname "$dir")
+    up=$(dirname "$dir")
+    [ "$up" = "$dir" ] && return   # a Windows drive root (C:) is its own parent
+    dir=$up
   done
 }
 

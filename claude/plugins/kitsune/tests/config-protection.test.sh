@@ -5,6 +5,9 @@
 # Needs bash + jq.
 #   bash claude/plugins/kitsune/tests/config-protection.test.sh
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
+# Git Bash rewrites an argument that starts with // (a Dart `// ignore:` line) into a path: keep
+# those as they are. The /c/... file paths below still convert, which jq's --rawfile needs.
+export MSYS2_ARG_CONV_EXCL='//'
 T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-config.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0

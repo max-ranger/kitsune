@@ -58,6 +58,8 @@ brain_init() {
   [ -z "$BRAIN_BM" ] && BRAIN_BM=$(command -v bm 2>/dev/null)
   if [ -z "$BRAIN_BM" ]; then brain_log "bm not found"; exit 0; fi
   BRAIN_REPO=$(brain_repo "$BRAIN_CWD")
+  # Basic Memory is Python: on Windows it would read a piped note with the console code page.
+  export PYTHONUTF8=1
   export BRAIN_DIR BRAIN_STATE BRAIN_SESSION BRAIN_CWD BRAIN_REPO BRAIN_BM BRAIN_DB BRAIN_EVENT
 }
 

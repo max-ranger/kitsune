@@ -157,9 +157,16 @@ case $TOOL in
     [ -n "$BRAIN_DIR" ] || exit 0
     FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // ""' 2>/dev/null)
     [ -n "$FILE" ] || exit 0
-    case $FILE in /*) ;; *) FILE="$BRAIN_CWD/$FILE" ;; esac
-    if command -v python3 >/dev/null 2>&1; then
-      FILE=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$FILE" 2>/dev/null || printf '%s' "$FILE")
+    case $FILE in /*|[A-Za-z]:[\\/]*) ;; *) FILE="$BRAIN_CWD/$FILE" ;; esac
+    # Windows (Git Bash): Claude Code names files as C:\x and BRAIN_DIR is /c/x. One form for both.
+    if command -v cygpath >/dev/null 2>&1; then
+      FILE=$(cygpath -u "$FILE" 2>/dev/null || printf '%s' "$FILE")
+    fi
+    # Resolve .. and symlinks: GNU realpath -m (Git Bash, Linux), else python3. A resolver that
+    # prints nothing (the Windows Store stub answers python3) leaves the path as it is.
+    if RESOLVED=$(realpath -m "$FILE" 2>/dev/null) && [ -n "$RESOLVED" ]; then FILE=$RESOLVED
+    elif command -v python3 >/dev/null 2>&1; then
+      RESOLVED=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$FILE" 2>/dev/null) && [ -n "$RESOLVED" ] && FILE=$RESOLVED
     fi
     # Case-insensitive on both sides: APFS keeps case but ignores it.
     FILE=$(printf '%s' "$FILE" | tr '[:upper:]' '[:lower:]')

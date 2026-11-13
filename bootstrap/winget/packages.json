@@ -44,6 +44,9 @@
           "PackageIdentifier": "astral-sh.uv"
         },
         {
+          "PackageIdentifier": "Python.Python.3.13"
+        },
+        {
           "PackageIdentifier": "Docker.DockerDesktop"
         },
         {
