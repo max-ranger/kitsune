@@ -2,8 +2,6 @@ export type LogLine = { ts: number; tool: string; what: string; text: string }
 
 export type Stage = { name: string; status: 'done' | 'running' | 'todo'; started?: string; ended?: string }
 
-export type AgentNow = { type: string; model: string; description: string; startedAt: number; lastTool: string; agentId?: string }
-
 // One agent of a run. `entry` is the index in `stages` of the entry running when its Agent call started, -1 for none.
 export type AgentRun = {
   type: string
@@ -15,6 +13,8 @@ export type AgentRun = {
   lastTool: string
   status: 'running' | 'done' | 'failed'
   agentId?: string
+  // The Agent call's tool_use_id, so one call finds its own entry. Absent on entries an older version stored.
+  callId?: string
 }
 
 export type Run = {
@@ -62,9 +62,8 @@ declare module 'claude-code' {
     kitsune: {
       runs: Shaped<Run[]>
       queue: Shaped<string[]>
-      agent: Shaped<AgentNow | null>
       opened: Shaped<string>
-      // Step rows Max unfolded or folded again, keyed `<feature>@<started>/<step>`. Absent is folded.
+      // Rows Max unfolded or folded again: step rows keyed `<feature>@<started>/<step>`, agent rows `agent:<id>`. Absent is folded.
       expanded: Shaped<Record<string, boolean>>
     }
   }
