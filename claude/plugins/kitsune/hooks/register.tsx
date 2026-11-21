@@ -63,7 +63,18 @@ const lastTools = new Map<string, string>()
 const callStarts = new Set<string>()
 // The status each listed agent had at the last agent-list read, so an agent that turns running from idle is no new start.
 let seenStatus = new Map<string, string>()
+// The working agents at the last good read of the agent list. A failed read keeps the status line's agent part.
+let lastWorking: AgentInfo[] = []
+// Agent-list reads that set module memory are numbered as they are asked. Their answers can arrive out of order,
+// so each consumer notes the read it last took and drops an answer asked before that one.
+let listAsked = 0
+// The read `busy` and `seenStatus` come from, and the read the status line comes from.
+let busyFrom = 0
+let statusFrom = 0
 let stopBeat: (() => void) | null = null
+// The tick whose read of the agent list is under way, 0 when none, and how many ticks such a read is waited for.
+let beatRead = 0
+const BEAT_READ_TICKS = 10
 // The run last seen active, so one turning stale (nothing written) still redraws the pane once.
 let lastActive = ''
 // Polls in a row that found the file unreadable. Past the cap the file counts as absent.
@@ -204,18 +215,24 @@ const mins = (ms: number): string => fmtMins(Math.max(0, Math.round(ms / 60000))
 const agentMins = (ms: number): string => fmtMins(Math.max(0, Math.floor(ms / 60000)))
 
 // The run and the working agents, minutes only, so the text changes at most once a minute. Set only on a change.
-// `list` is the agent list the caller just read, else it is read here.
-async function refreshStatus($: EngineInterface, now: number, list?: AgentInfo[] | null): Promise<void> {
+// `from` is the agent list the caller just read and that read's number, else the list is read here.
+async function refreshStatus($: EngineInterface, now: number, from?: { list: AgentInfo[] | null; asked: number }): Promise<void> {
+  const asked = from?.asked ?? ++listAsked
   const active = activeRun(await read($, runs), now)
-  const polled = list === undefined ? await liveAgents($) : list
-  // An unreadable list leaves the status as it was: only the pane section degrades.
-  if (polled === null) return
-  const working = polled.filter(agent => BUSY.has(agent.status))
+  const polled = from ? from.list : await liveAgents($)
+  // An unreadable list keeps the working agents last known, so a run still shows on an engine without the list.
+  // Their minutes keep counting: a read that fails once is far more likely than agents that ended unseen.
+  const working = polled ? polled.filter(agent => BUSY.has(agent.status)) : lastWorking
+  const hint = (!!active || working.length > 0) && !(await paneDrawn($))
+  // After the last await: an answer asked before the one the status already comes from changes nothing.
+  if (asked < statusFrom) return
+  statusFrom = asked
+  lastWorking = working
   const parts = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune']
   const [only] = working
   if (only && working.length === 1) parts.push(`${shortType(only.type)} ${agentMins(now - only.startTime)}`)
   else if (working.length > 1) parts.push(`${working.length} agents`)
-  if ((active || working.length) && !(await paneDrawn($))) parts.push('/kitsune opens the pane')
+  if (hint) parts.push('/kitsune opens the pane')
   const text = active || working.length ? parts.join(' · ') : undefined
   if (text === lastStatus) return
   lastStatus = text
@@ -230,7 +247,17 @@ function heartbeat($: EngineInterface, on: boolean): void {
     // Each tick reads the agent list first, so an agent the list stops calling working leaves within a second.
     stopBeat = $.clock.every(1000, async () => {
       tick += 1
-      await syncAgents($)
+      // A tick that finds an earlier one still reading starts no second read and only redraws.
+      // A read still out after ten ticks is given up on, so one lost answer cannot stop the reads for good.
+      if (!beatRead || tick - beatRead >= BEAT_READ_TICKS) {
+        const mine = tick
+        beatRead = mine
+        try {
+          await syncAgents($)
+        } finally {
+          if (beatRead === mine) beatRead = 0
+        }
+      }
       $.ui.invalidate('ui.render')
     }).cancel
   } else if (!on && stopBeat) {
@@ -357,7 +384,11 @@ async function openUnasked($: EngineInterface, active: Run | null, now: number):
 // An agent that starts in a session that was not busy opens the pane, unless `open` is false (a session start
 // or a reload finds agents that started before it). The engine's list is the only source of who works.
 async function syncAgents($: EngineInterface, open = true): Promise<void> {
+  const asked = ++listAsked
   const list = await liveAgents($)
+  // An answer asked before the one `busy` already comes from is dropped: the newer one has done this work.
+  if (asked < busyFrom) return
+  busyFrom = asked
   const started = !!list?.some(agent => BUSY.has(agent.status) && !BUSY.has(seenStatus.get(agent.id) ?? '') && seenStatus.get(agent.id) !== 'idle')
   // A failed read keeps the statuses last seen, so an idle teammate that wakes after it is still no new start.
   if (list) seenStatus = new Map(list.map(agent => [agent.id, agent.status]))
@@ -370,13 +401,14 @@ async function syncAgents($: EngineInterface, open = true): Promise<void> {
   heartbeat($, busy || !!active)
   if (busy !== was) $.ui.invalidate('ui.render')
   if (busy && !was && open && started) await openUnasked($, active, now)
-  await refreshStatus($, now, list)
+  await refreshStatus($, now, { list, asked })
 }
 
-// Whether the engine draws the pane now. An engine that cannot say counts as drawn, so no hint is shown.
+// Whether the pane is in front of Max now: placed, and not a tab behind another pane.
+// An engine that cannot say, for the list or for `isShown` alone, counts as drawn, so no hint is shown.
 async function paneDrawn($: EngineInterface): Promise<boolean> {
   try {
-    return (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
+    return (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced && pane.isShown !== false)
   } catch {
     return true
   }
@@ -838,9 +870,10 @@ async function liveAgents($: EngineInterface): Promise<AgentInfo[] | null> {
   }
 }
 
-// Model text drawn in one row: control characters, line and paragraph separators, bidi controls and
-// zero-width characters become spaces.
-const flat = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
+// Model text drawn in one row. What may pass is named: letters, marks, numbers, punctuation, symbols and space
+// separators. Every other character becomes a space: controls, format characters (bidi controls, zero-width
+// characters, the soft hyphen), line and paragraph separators, private-use, unassigned and lone surrogates.
+const flat = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/gu, ' ')
 
 // The line breaks a summary is split on: newlines and the Unicode line and paragraph separators.
 const LINES = /\r?\n|[\u2028\u2029]/
@@ -899,7 +932,9 @@ export const register: Register = on => {
     stopPolling?.()
     stopBeat?.()
     stopBeat = null
+    beatRead = 0
     busy = false
+    lastWorking = []
     stretchOpened = false
     lastStatus = null
     const stopSync = $.clock.every(POLL_MS, async () => {
@@ -1161,7 +1196,7 @@ export const register: Register = on => {
             $.ui.toast(`Kitsune: the transcript stays as it is: ${String(error)}`)
           }
         }}>
-          {`${'  '.repeat(depth + 1)}${back ? 'Back to the main conversation' : 'Show transcript'}`}
+          {cut(`${'  '.repeat(depth + 1)}${back ? 'Back to the main conversation' : 'Show transcript'}`, columns)}
         </Button>,
       ]
     }
@@ -1184,9 +1219,7 @@ export const register: Register = on => {
     const box = !!active?.log.length && (
       <Box key="now" borderStyle="round" borderDimColor paddingX={1} flexDirection="column">
         {active.log.slice(-5).map(line => (
-          <Text dimColor>
-            {line.tool} {line.what}: {line.text.slice(0, 90)}
-          </Text>
+          <Text dimColor>{`${flat(`${line.tool} ${line.what}`)}: ${cut(flat(line.text), 90)}`}</Text>
         ))}
       </Box>
     )
