@@ -96,6 +96,14 @@ write_pane_state() {
 # The PreCompact hook must finish within a minute (R13): extract 40 s plus one session-note
 # bm call of 15 s. The Stop run is async with a 900 s hook timeout.
 BRAIN_BM_BOUND=30; [ "$SHORT" = 1 ] && BRAIN_BM_BOUND=15
+# Windows: one bm call takes about 30 s (measured on Basic Memory 1.0), so 30 s cuts writes
+# that land and 15 s cuts every one. Each call gets up to 60 s, and no more than what is left of
+# the run's budget: the PreCompact minute, or 880 s of the Stop hook's 900 s timeout.
+case ${OSTYPE:-} in msys*|cygwin*)
+  BRAIN_BM_BOUND=60
+  if [ "$SHORT" = 1 ]; then BRAIN_BM_DEADLINE=$((NOW + 62)); else BRAIN_BM_DEADLINE=$((NOW + 880)); fi
+  export BRAIN_BM_DEADLINE ;;
+esac
 export BRAIN_BM_BOUND   # read by brain_bm
 
 # The spaces with their note types and categories, read from the templates.

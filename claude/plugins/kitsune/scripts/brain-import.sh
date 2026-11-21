@@ -65,6 +65,9 @@ existing() {
 import_one() {
   local file=$1 abs answer notes written=0 updated=0 refused=0 errors=0 op p why title tags meta msg rc body lines
   abs="$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")"
+  # Windows: name the source as C:/... on purpose. Git Bash would rewrite /c/... that way anyway
+  # on its way into bm, and only for some arguments.
+  command -v cygpath >/dev/null 2>&1 && abs=$(cygpath -m "$abs")
   { echo "Date: $DATE"; echo "Source file: $abs"; echo; echo "## Templates"; printf '%s' "$TEMPLATES"
     echo; echo "## Existing notes"; echo; existing; echo; echo "## The document"; echo
     perl -CSD -0777 -ne 'print length($_) > 20000 ? substr($_, 0, 20000) : $_' "$file"; } > "$WORK/input"
