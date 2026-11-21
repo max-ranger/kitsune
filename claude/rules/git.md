@@ -5,6 +5,9 @@
 - Pull requests go through the `pr` skill ("open a PR"); never hand-roll `gh pr create`. PRs open published, never as drafts.
 - Max merges pull requests himself: open the PR, get CI green, report, stop. Whatever depends on the merge (image builds,
   deploys, smokes, closing the ticket) waits for his "merged".
+- A PR closes its own nits and small gaps: a review nit or a known gap that is small and makes the feature more complete,
+  or its UI and UX better, is fixed in the same PR, never listed as open in the PR text or left for a follow-up. Only work big
+  enough to be a task of its own, or outside the feature, leaves as a follow-up, and the PR names it.
 - Push only green heads. A change whose check needs something only Max can provide (a key in SOPS) stays a local commit until
   the same commit can carry both; an explanation in the PR does not make a red check acceptable.
 - Hooks gate every commit: security gate, secret scan, hygiene, review gate (`/code-review` since the last commit), pre-commit checks. A hook `ask` is a stop sign; a `deny` means fix the cause, never bypass.
