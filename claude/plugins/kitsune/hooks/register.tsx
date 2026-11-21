@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { AgentInfo, EngineInterface, Register } from 'claude-code'
 
-import type { AgentNow, AgentRun, BrainState, LogLine, Run, Stage } from '../types'
+import type { AgentRun, BrainState, LogLine, Run, Stage } from '../types'
 
 // The mod shows and logs the kitsune pipeline. It decides no permission:
 // the classifier and the gates do that. State comes from the file the pipeline
@@ -19,9 +19,7 @@ const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 
 const runs = atom({ plugin: 'kitsune', key: 'runs' } as const, [] as Run[], { shape: 'runs-4' })
 const queue = atom({ plugin: 'kitsune', key: 'queue' } as const, [] as string[], { shape: 'queue-1' })
-// The working agent is its own value, not a field of a run: the tool call can come before the file names the run.
-const agentNow = atom({ plugin: 'kitsune', key: 'agent' } as const, null as AgentNow | null, { shape: 'agent-1' })
-// The run the pane last opened itself for, so a pane Max closed stays closed.
+// The run or busy stretch the pane last opened itself for, so a pane Max closed stays closed.
 const opened = atom({ plugin: 'kitsune', key: 'opened' } as const, '', { shape: 'opened-1' })
 // Step rows Max toggled, by `<feature>@<started>/<step>`, so a later run of the feature starts folded again.
 const expanded = atom({ plugin: 'kitsune', key: 'expanded' } as const, {} as Record<string, boolean>, { shape: 'expanded-1' })
@@ -51,8 +49,20 @@ let submitted: string | null = null
 let stopPolling: (() => void) | null = null
 // The 64 px icon as base64, read once per session start. Never in state, which is written on every change.
 let icon: string | null = null
-// The heartbeat: one redraw a second while a run is on, none otherwise.
+// The heartbeat: one redraw a second while a run is on or an agent works, none otherwise.
 let tick = 0
+// Whether an agent works (pending, running or waiting) and how many, as the agent list said at its last read.
+let busy = false
+// Whether the current busy stretch opened the pane itself (not a reload, not an idle teammate waking).
+let stretchOpened = false
+// The status line's text as last set. Null until the first set, so a reload sets it once.
+let lastStatus: string | undefined | null = null
+// The last tool each agent called, by agent id. Module memory only: a state write would redraw the pane per call.
+const lastTools = new Map<string, string>()
+// The tool_use_id of each running Agent call of the session, so its spawn finds its run-history entry.
+const callStarts = new Set<string>()
+// The status each listed agent had at the last agent-list read, so an agent that turns running from idle is no new start.
+let seenStatus = new Map<string, string>()
 let stopBeat: (() => void) | null = null
 // The run last seen active, so one turning stale (nothing written) still redraws the pane once.
 let lastActive = ''
@@ -68,6 +78,8 @@ let brain: BrainState | null = null
 const isActive = (run: Pick<Run, 'stage' | 'started'>, now: number): boolean => ACTIVE.has(run.stage) && now - Date.parse(run.started) < STALE_MS
 
 const activeRun = (list: Run[], now: number): Run | null => list.find(run => isActive(run, now)) ?? null
+
+const runId = (run: Pick<Run, 'feature' | 'started'>): string => `${run.feature}@${run.started}`
 
 async function findGitDir($: EngineInterface): Promise<void> {
   // Built aside and assigned together, so a poll that interleaves never sees half of it.
@@ -182,22 +194,32 @@ async function syncBrain($: EngineInterface): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
-const showAgent = (agent: AgentNow | null, active: Run | null): agent is AgentNow =>
-  !!agent && (!!active || agent.type.startsWith('kitsune:'))
-
 const shortType = (type: string): string => type.replace(/^kitsune:/, '')
 
-const mins = (ms: number): string => {
-  const m = Math.max(0, Math.round(ms / 60000))
+const fmtMins = (m: number): string => {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
+const mins = (ms: number): string => fmtMins(Math.max(0, Math.round(ms / 60000)))
+// Agent elapsed time truncates: under one minute reads 0m.
+const agentMins = (ms: number): string => fmtMins(Math.max(0, Math.floor(ms / 60000)))
 
-async function refreshStatus($: EngineInterface, now: number): Promise<void> {
+// The run and the working agents, minutes only, so the text changes at most once a minute. Set only on a change.
+// `list` is the agent list the caller just read, else it is read here.
+async function refreshStatus($: EngineInterface, now: number, list?: AgentInfo[] | null): Promise<void> {
   const active = activeRun(await read($, runs), now)
-  const agent = await read($, agentNow)
-  const head = active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune'
-  if (showAgent(agent, active)) $.ui.status(`${head} · ${shortType(agent.type)} ${mins(now - agent.startedAt)}`)
-  else $.ui.status(active ? head : undefined)
+  const polled = list === undefined ? await liveAgents($) : list
+  // An unreadable list leaves the status as it was: only the pane section degrades.
+  if (polled === null) return
+  const working = polled.filter(agent => BUSY.has(agent.status))
+  const parts = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune']
+  const [only] = working
+  if (only && working.length === 1) parts.push(`${shortType(only.type)} ${agentMins(now - only.startTime)}`)
+  else if (working.length > 1) parts.push(`${working.length} agents`)
+  if ((active || working.length) && !(await paneDrawn($))) parts.push('/kitsune opens the pane')
+  const text = active || working.length ? parts.join(' · ') : undefined
+  if (text === lastStatus) return
+  lastStatus = text
+  $.ui.status(text)
 }
 
 const cleanStages = (stages: unknown): Stage[] =>
@@ -205,8 +227,10 @@ const cleanStages = (stages: unknown): Stage[] =>
 
 function heartbeat($: EngineInterface, on: boolean): void {
   if (on && !stopBeat) {
-    stopBeat = $.clock.every(1000, () => {
+    // Each tick reads the agent list first, so an agent the list stops calling working leaves within a second.
+    stopBeat = $.clock.every(1000, async () => {
       tick += 1
+      await syncAgents($)
       $.ui.invalidate('ui.render')
     }).cancel
   } else if (!on && stopBeat) {
@@ -250,7 +274,7 @@ async function sync($: EngineInterface): Promise<void> {
       await update($, runs, settle)
       $.ui.invalidate('ui.render')
     }
-    heartbeat($, false)
+    heartbeat($, busy)
     lastActive = ''
     await refreshStatus($, now)
     return
@@ -300,30 +324,62 @@ async function sync($: EngineInterface): Promise<void> {
   const changed = JSON.stringify(built) !== JSON.stringify(current)
   if (changed) await update($, runs, build)
   const active = activeRun(await read($, runs), now)
-  heartbeat($, !!active)
-  const activeId = active ? `${active.feature}@${active.started}` : ''
+  heartbeat($, !!active || busy)
+  const activeId = active ? runId(active) : ''
   const flipped = activeId !== lastActive
   lastActive = activeId
-  if (active) {
-    const id = activeId
-    if (flipped) {
-      // An agent that is not a kitsune: one was shown for the run before. It is not the new run's.
-      const stale = await read($, agentNow)
-      if (stale && !stale.type.startsWith('kitsune:')) await update($, agentNow, () => null)
-    }
-    if ((await read($, opened)) !== id) {
-      await update($, opened, () => id)
-      try {
-        // Unasked, the engine draws a pane only from 144 columns (110 once Max has opened it) and answers isPlaced false.
-        const placed = await $.ui.open({ id: PANE, title: 'Kitsune' })
-        if (!placed.isPlaced) $.ui.toast(`Kitsune: the pane for ${active.feature} waits undrawn (${placed.reason}). /kitsune opens it.`)
-      } catch {
-        // a refused pane leaves the run as it is
-      }
-    }
-  }
+  if (active) await openUnasked($, active, now)
   await refreshStatus($, now)
   if ((changed && drawn(built) !== drawn(current)) || flipped) $.ui.invalidate('ui.render')
+}
+
+// Opens the pane without the keyboard, once per key: a run's id, so a pane Max closed stays closed for the run,
+// or one busy stretch outside a run. A pane the engine leaves undrawn gets one toast.
+async function openUnasked($: EngineInterface, active: Run | null, now: number): Promise<void> {
+  const key = active ? runId(active) : `agents@${now}`
+  const what = active ? `the pane for ${active.feature}` : 'the pane'
+  const current = await read($, opened)
+  if (current === key) return
+  await update($, opened, () => key)
+  // A run that starts inside a busy stretch whose agent already opened the pane takes that open over.
+  if (active && busy && stretchOpened && current.startsWith('agents@')) return
+  try {
+    // Unasked, the engine draws a pane only from 144 columns (110 once Max has opened it) and answers isPlaced false.
+    const placed = await $.ui.open({ id: PANE, title: 'Kitsune' })
+    if (!active) stretchOpened = true
+    if (!placed.isPlaced) $.ui.toast(`Kitsune: ${what} waits undrawn (${placed.reason}). /kitsune opens it.`)
+  } catch {
+    // a refused pane leaves the session as it is
+  }
+}
+
+// Reads the agent list: the heartbeat runs while an agent works, and the pane redraws once when that changes.
+// An agent that starts in a session that was not busy opens the pane, unless `open` is false (a session start
+// or a reload finds agents that started before it). The engine's list is the only source of who works.
+async function syncAgents($: EngineInterface, open = true): Promise<void> {
+  const list = await liveAgents($)
+  const started = !!list?.some(agent => BUSY.has(agent.status) && !BUSY.has(seenStatus.get(agent.id) ?? '') && seenStatus.get(agent.id) !== 'idle')
+  // A failed read keeps the statuses last seen, so an idle teammate that wakes after it is still no new start.
+  if (list) seenStatus = new Map(list.map(agent => [agent.id, agent.status]))
+  const was = busy
+  // A failed read leaves busy as it was.
+  if (list) busy = list.some(agent => BUSY.has(agent.status))
+  if (!busy) stretchOpened = false
+  const now = await $.clock.now()
+  const active = activeRun(await read($, runs), now)
+  heartbeat($, busy || !!active)
+  if (busy !== was) $.ui.invalidate('ui.render')
+  if (busy && !was && open && started) await openUnasked($, active, now)
+  await refreshStatus($, now, list)
+}
+
+// Whether the engine draws the pane now. An engine that cannot say counts as drawn, so no hint is shown.
+async function paneDrawn($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
+  } catch {
+    return true
+  }
 }
 
 // A session owns a run when its own Agent call spawns a kitsune: agent while the file names that run
@@ -337,7 +393,7 @@ async function claim($: EngineInterface): Promise<void> {
 
 // The active run records the agent under the entry the file names as running when the call starts,
 // but only when this session owns the run. Nothing to add writes nothing.
-async function addAgent($: EngineInterface, agent: Pick<AgentRun, 'type' | 'model' | 'description' | 'startedAt'>): Promise<void> {
+async function addAgent($: EngineInterface, agent: Pick<AgentRun, 'type' | 'model' | 'description' | 'startedAt' | 'callId'>): Promise<void> {
   if (!activeRun(await read($, runs), agent.startedAt)?.owned) return
   await update($, runs, list => {
     const active = activeRun(list, agent.startedAt)
@@ -348,27 +404,26 @@ async function addAgent($: EngineInterface, agent: Pick<AgentRun, 'type' | 'mode
   })
 }
 
-// Changes every running agent `match` picks, in whichever run holds it, and says whether it changed one.
+// Changes every running agent `match` picks, in whichever run holds it, and returns the ids of those it had.
 // Nothing matched writes nothing: the engine redraws a pane on every write to a value it read.
-async function patchAgents($: EngineInterface, match: (agent: AgentRun) => boolean, fields: Partial<AgentRun>): Promise<boolean> {
+async function patchAgents(
+  $: EngineInterface,
+  match: (agent: AgentRun) => boolean,
+  fields: Partial<AgentRun> | ((agent: AgentRun) => Partial<AgentRun>),
+): Promise<string[]> {
   const hit = (agent: AgentRun) => agent.status === 'running' && match(agent)
-  if (!(await read($, runs)).some(run => run.agents.some(hit))) return false
-  await update($, runs, list => list.map(run => ({ ...run, agents: run.agents.map(agent => (hit(agent) ? { ...agent, ...fields } : agent)) })))
-  return true
+  const hits = (await read($, runs)).flatMap(run => run.agents.filter(hit))
+  if (!hits.length) return []
+  const change = (agent: AgentRun) => ({ ...agent, ...(typeof fields === 'function' ? fields(agent) : fields) })
+  await update($, runs, list => list.map(run => ({ ...run, agents: run.agents.map(agent => (hit(agent) ? change(agent) : agent)) })))
+  return hits.flatMap(agent => (agent.agentId ? [agent.agentId] : []))
 }
 
-// Changes the working agent when `match` picks it, and says whether it did. Nothing matched writes nothing.
-async function patchAgentNow($: EngineInterface, match: (agent: AgentNow) => boolean, change: (agent: AgentNow) => AgentNow | null): Promise<boolean> {
-  const now = await read($, agentNow)
-  if (!now || !match(now)) return false
-  // An agent the pane no longer draws (its run ended) is neither written nor redrawn.
-  if (!showAgent(now, activeRun(await read($, runs), await $.clock.now()))) return false
-  await update($, agentNow, agent => (agent && match(agent) ? change(agent) : agent))
-  return true
+// The last tool an agent of the run history called, when the module heard one.
+const lastToolOf = (agent: AgentRun): Partial<AgentRun> => {
+  const tool = agent.agentId ? lastTools.get(agent.agentId) : undefined
+  return tool ? { lastTool: tool } : {}
 }
-
-// Another agent started meanwhile keeps the line.
-const endAgent = ($: EngineInterface, startedAt: number) => patchAgentNow($, agent => agent.startedAt === startedAt, () => null)
 
 const toastOnce = ($: EngineInterface, feature: string, text: string): void => {
   if (toasted.get(feature) === text) return
@@ -697,9 +752,23 @@ const stepOf = (steps: string[], name: string, index: number): string | null => 
   return name !== 'shape' && steps.includes(name) ? name : null
 }
 
+const stepsOf = (run: Pick<Run, 'stages'>): string[] => (run.stages[0]?.name === 'fix' ? SEND_BACK_STEPS : FEATURE_STEPS)
+
+// The step each agent of a run with a known id runs in, by agent id.
+const agentSteps = (run: Run): Map<string, string> => {
+  const steps = stepsOf(run)
+  const named = new Map<string, string>()
+  for (const agent of run.agents) {
+    const stage = run.stages[agent.entry]
+    const step = agent.agentId && stage ? stepOf(steps, stage.name, agent.entry) : null
+    if (agent.agentId && step) named.set(agent.agentId, step)
+  }
+  return named
+}
+
 // The fixed steps of a run, filled from the entries of its state file. Pure: the pane draws what this returns.
 function runbook(run: Pick<Run, 'stage' | 'started' | 'stages' | 'agents'>, now: number): Step[] {
-  const steps = run.stages[0]?.name === 'fix' ? SEND_BACK_STEPS : FEATURE_STEPS
+  const steps = stepsOf(run)
   const filled = run.stages.map((stage, index) => stepOf(steps, stage.name, index))
   const live = isActive(run, now)
   let behind = false
@@ -718,8 +787,92 @@ function runbook(run: Pick<Run, 'stage' | 'started' | 'stages' | 'agents'>, now:
   })
 }
 
+// --- the Agents section: the engine's agent list, read at every draw and never stored.
+
+const LIVE = new Set(['pending', 'running', 'waiting', 'idle'])
+const BUSY = new Set(['pending', 'running', 'waiting'])
+const MAX_AGENT_ROWS = 12
+
+type AgentLine = { agent: AgentInfo; depth: number }
+
+const byStart = (a: AgentInfo, b: AgentInfo): number => a.startTime - b.startTime || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+// The live agents as a tree: each under its listed parent, siblings oldest first.
+// No recursion: a parent that is unknown, ended or the agent itself puts it at the top,
+// and agents caught in a parent loop are drawn at the top once nothing else reaches them.
+function agentTree(list: AgentInfo[]): AgentLine[] {
+  // Sorted once, so roots and every child list come out oldest first.
+  const live = list.filter(agent => LIVE.has(agent.status)).sort(byStart)
+  const ids = new Set(live.map(agent => agent.id))
+  const children = new Map<string, AgentInfo[]>()
+  const roots: AgentInfo[] = []
+  for (const agent of live) {
+    const parent = agent.parentId
+    if (parent && parent !== agent.id && ids.has(parent)) children.set(parent, [...(children.get(parent) ?? []), agent])
+    else roots.push(agent)
+  }
+  const lines: AgentLine[] = []
+  const seen = new Set<string>()
+  const walk = (root: AgentInfo): void => {
+    const stack: AgentLine[] = [{ agent: root, depth: 0 }]
+    while (stack.length) {
+      const line = stack.pop()!
+      if (seen.has(line.agent.id)) continue
+      seen.add(line.agent.id)
+      lines.push(line)
+      for (const kid of [...(children.get(line.agent.id) ?? [])].reverse()) stack.push({ agent: kid, depth: line.depth + 1 })
+    }
+  }
+  for (const root of roots) walk(root)
+  for (const agent of live) if (!seen.has(agent.id)) walk(agent)
+  return lines
+}
+
+// Null when the engine has no agent list or the call fails: the section then draws its header only.
+async function liveAgents($: EngineInterface): Promise<AgentInfo[] | null> {
+  try {
+    const list = await $.agent.list()
+    return Array.isArray(list) ? list : null
+  } catch {
+    return null
+  }
+}
+
+// Model text drawn in one row: control characters, line and paragraph separators, bidi controls and
+// zero-width characters become spaces.
+const flat = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ')
+
+// The line breaks a summary is split on: newlines and the Unicode line and paragraph separators.
+const LINES = /\r?\n|[\u2028\u2029]/
+
+const firstLine = (text: string): string => flat(text.split(LINES).map(line => line.trim()).find(Boolean) ?? '').trim()
+
+const alias = (model: string): string => /(opus|sonnet|haiku|fable)/i.exec(model)?.[1]?.toLowerCase() ?? model
+
+const elapsed = (ms: number): string => (ms < 60000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : agentMins(ms))
+
+const thousands = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
+
+const MARKS: Record<string, string> = { pending: '·', waiting: '…', idle: '○' }
+
+// One folded row: mark, step, type, model and effort, time, tokens and share, last tool, summary.
+// A value the engine does not report is left out.
+function agentRowText(agent: AgentInfo, now: number, lastTool: string, step: string): string {
+  const mark = agent.status === 'running' ? SPIN[tick % SPIN.length]! : (MARKS[agent.status] ?? '·')
+  const model = [agent.model ? alias(agent.model) : '', agent.effort !== undefined ? String(agent.effort) : ''].filter(Boolean).join(' ')
+  const tokens = agent.tokenCount > 0 ? `${thousands(agent.tokenCount)} tokens${agent.contextWindowSize ? ` ${Math.round((agent.tokenCount / agent.contextWindowSize) * 100)}%` : ''}` : ''
+  const fields = [step, shortType(flat(agent.type)), model, elapsed(now - agent.startTime), tokens, lastTool, firstLine(agent.label)]
+  return `${mark} ${fields.filter(Boolean).join(' · ')}`
+}
+
+// Cut at the pane's edge by characters, so a row never wraps. The Text's own cut covers wide characters.
+const cut = (text: string, columns: number): string => {
+  const chars = [...text]
+  return chars.length <= columns ? text : `${chars.slice(0, Math.max(0, columns - 1)).join('')}…`
+}
+
 const agentRow = (agent: AgentRun, now: number): string =>
-  `${shortType(agent.type)} · ${agent.model} · ${mins((agent.endedAt ?? now) - agent.startedAt)}${agent.lastTool ? ` · ${agent.lastTool}` : ''} · ${agent.status}`
+  `${shortType(agent.type)} · ${agent.model} · ${agentMins((agent.endedAt ?? now) - agent.startedAt)}${agent.lastTool ? ` · ${agent.lastTool}` : ''} · ${agent.status}`
 
 // The pipeline names a model only to override the agent file, so the file is where it usually is.
 async function agentFileModel($: EngineInterface, type: string): Promise<string> {
@@ -742,12 +895,16 @@ export const register: Register = on => {
     await findBrain($)
     brainText = null
     brain = null
-    await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: pipelines, queue, run log' })
+    await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: live agents, pipelines, queue, run log' })
     stopPolling?.()
     stopBeat?.()
     stopBeat = null
+    busy = false
+    stretchOpened = false
+    lastStatus = null
     const stopSync = $.clock.every(POLL_MS, async () => {
       await sync($)
+      await syncAgents($)
       await syncBrain($)
     }).cancel
     const stopWatch = $.clock.every(WATCH_MS, () => watchTick($)).cancel
@@ -756,6 +913,7 @@ export const register: Register = on => {
       stopWatch()
     }
     await sync($)
+    await syncAgents($, false)
     await syncBrain($)
     return next(e)
   })
@@ -782,6 +940,7 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) idle = false
+    else await syncAgents($)
     return next(e)
   })
 
@@ -789,14 +948,11 @@ export const register: Register = on => {
     const done = await next(e)
     if (e.agentId === undefined) idle = true
     else {
-      // A subagent nothing tracks ends without a write or a redraw.
-      const ended = await patchAgentNow($, agent => agent.agentId === e.agentId, () => null)
+      // The run history takes the agent's last tool once, here. A subagent nothing tracks ends without a write.
+      const endedAt = await $.clock.now()
       const status = e.reason === 'answer' ? 'done' : 'failed'
-      const listed = await patchAgents($, agent => agent.agentId === e.agentId, { endedAt: await $.clock.now(), status })
-      if (ended || listed) {
-        await refreshStatus($, await $.clock.now())
-        $.ui.invalidate('ui.render')
-      }
+      await patchAgents($, agent => agent.agentId === e.agentId, agent => ({ endedAt, status, ...lastToolOf(agent) }))
+      lastTools.delete(e.agentId)
     }
     const usage = e.usage
     const now = await $.clock.now()
@@ -813,6 +969,7 @@ export const register: Register = on => {
       })
     }
     await sync($)
+    if (e.agentId !== undefined) await syncAgents($)
     if (e.agentId === undefined && !activeRun(await read($, runs), now)) {
       submitted = null
       await startNext($)
@@ -824,64 +981,50 @@ export const register: Register = on => {
     const call = e as { subagent_type?: string; model?: string; description?: string; prompt?: string }
     const isAgentCall = e.tool === 'Agent' && e.agentId === undefined
     const startedAt = await $.clock.now()
-    // The pane draws an agent while a run is on or when it is a kitsune: one (the rule of showAgent).
-    // Any other agent with no run on is nobody's: it is neither written nor redrawn.
-    let shown = false
+    if (e.agentId !== undefined) lastTools.set(e.agentId, e.tool)
+    // An agent's own call only notes its tool: no state write, so no redraw.
     if (isAgentCall) {
+      callStarts.add(e.tool_use_id)
       const type = call.subagent_type ?? 'general-purpose'
-      const model = call.model ?? (await agentFileModel($, type))
       if (type === 'kitsune:retro') {
-        shown = true
-        await update($, agentNow, () => ({ type, model, description: call.description ?? '', startedAt, lastTool: '' }))
         // The retro runs after the merge and owns nothing. It ends the watch of the feature its prompt names,
         // so a by-hand retro is not followed by a second one from the next poll.
         const named = String(call.prompt ?? '').split(/[^\w-]+/)
-        await update($, runs, list => list.map(run => (named.includes(run.feature) ? { ...run, watch: 'off', merged: true } : run)))
+        await update($, runs, list => list.map(run => (named.includes(run.feature) ? { ...run, watch: 'off' as const, merged: true } : run)))
       } else {
         // The entry is read at call time: a kitsune: agent claims, which reads the file, any other reads it here.
         await (type.startsWith('kitsune:') ? claim($) : sync($))
-        shown = type.startsWith('kitsune:') || !!activeRun(await read($, runs), startedAt)
-        if (shown) {
-          await update($, agentNow, () => ({ type, model, description: call.description ?? '', startedAt, lastTool: '' }))
-          await addAgent($, { type, model, description: call.description ?? '', startedAt })
-        }
+        const model = call.model ?? (await agentFileModel($, type))
+        await addAgent($, { type, model, description: call.description ?? '', startedAt, callId: e.tool_use_id })
       }
-      if (shown) {
-        await refreshStatus($, startedAt)
-        $.ui.invalidate('ui.render')
-      }
-    } else if (e.agentId !== undefined) {
-      // Only the agent's own calls: the orchestrator's tools run beside it. A call of the session itself,
-      // or of a subagent nothing tracks, writes nothing and redraws nothing.
-      const working = await patchAgentNow($, agent => agent.agentId === e.agentId, agent => ({ ...agent, lastTool: e.tool }))
-      const listed = await patchAgents($, agent => agent.agentId === e.agentId, { lastTool: e.tool })
-      if (working || listed) $.ui.invalidate('ui.render')
     }
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)
     } catch (error) {
       if (isAgentCall) {
-        await endAgent($, startedAt)
-        await patchAgents($, agent => agent.startedAt === startedAt && !agent.agentId, { endedAt: await $.clock.now(), status: 'failed' })
+        callStarts.delete(e.tool_use_id)
+        const endedAt = await $.clock.now()
+        const ended = await patchAgents($, agent => agent.callId === e.tool_use_id, agent => ({ endedAt, status: 'failed', ...lastToolOf(agent) }))
+        for (const id of ended) lastTools.delete(id)
       }
       throw error
     }
-    if (isAgentCall && shown) {
-      // The engine launches the agent in the background and answers at once. The turn.complete with this agentId ends the line.
-      const launched = (ran.result as { status?: string; agentId?: string } | undefined)
+    if (isAgentCall) {
+      callStarts.delete(e.tool_use_id)
+      // The engine launched the agent in the background and answered at once: the turn.complete with its id ends it.
+      const launched = ran.result as { status?: string; agentId?: string } | undefined
       const agentId = launched?.status === 'async_launched' ? launched.agentId : undefined
-      const mine = (agent: { startedAt: number; agentId?: string }) => agent.startedAt === startedAt && !agent.agentId
       if (agentId) {
-        await update($, agentNow, agent => (agent?.startedAt === startedAt ? { ...agent, agentId } : agent))
-        await patchAgents($, mine, { agentId })
+        await patchAgents($, agent => agent.callId === e.tool_use_id && !agent.agentId, { agentId })
       } else {
-        // It ran in the foreground and has already ended.
-        await endAgent($, startedAt)
-        await patchAgents($, mine, { endedAt: await $.clock.now(), status: ran.isError || ran.deny ? 'failed' : 'done' })
+        // It ran in the foreground and has already ended. Its spawn may have given it its id.
+        const endedAt = await $.clock.now()
+        const status = ran.isError || ran.deny ? 'failed' : 'done'
+        const ended = await patchAgents($, agent => agent.callId === e.tool_use_id, agent => ({ endedAt, status, ...lastToolOf(agent) }))
+        for (const id of ended) lastTools.delete(id)
       }
-      await refreshStatus($, await $.clock.now())
-      $.ui.invalidate('ui.render')
+      await syncAgents($)
     }
     const text = ran.deny ?? (ran.isError ? String(ran.text ?? '') : '')
     if (!text) return ran
@@ -893,6 +1036,17 @@ export const register: Register = on => {
     return ran
   }).catch((_$, e, next) => (next.called ? undefined : next(e)))
 
+  // A run-history entry gets its agent id when the engine starts the agent, so a foreground agent
+  // names its step while it runs. The Agent call's tool_use_id ties the spawn to the entry.
+  on('agent.spawn', async ($, e, next) => {
+    const spawned = await next(e)
+    const agentId = spawned.agentId
+    if (e.parentAgentId === undefined && agentId && callStarts.has(e.tool_use_id)) {
+      await patchAgents($, agent => agent.callId === e.tool_use_id && !agent.agentId, { agentId })
+    }
+    return spawned
+  }).catch((_$, e, next) => (next.called ? undefined : next(e)))
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, runs)
@@ -900,15 +1054,23 @@ export const register: Register = on => {
     const toggled = await read($, expanded)
     const now = await $.clock.now()
     const minutes = (run: Run) => Math.max(0, Math.round((now - Date.parse(run.started)) / 60000))
-    const agent = await read($, agentNow)
-    const k = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
     const active = activeRun(list, now)
     // The latest run is the active one, else the one updated last. Only it shows its runbook.
     const [latest, ...rest] = active ? [active, ...list.filter(run => run !== active)] : [...list].sort((a, b) => b.updated - a.updated)
     const earlier = rest.sort((a, b) => b.updated - a.updated).slice(0, 5)
     const spin = SPIN[tick % SPIN.length]
-    // Every step row starts folded, the running one too, since the box shows what runs. Kept per run.
-    const foldKey = (run: Run, step: string) => `${run.feature}@${run.started}/${step}`
+    // Every step row starts folded, the running one too, since the Agents section shows what runs. Kept per run.
+    const foldKey = (run: Run, step: string) => `${runId(run)}/${step}`
+    const toggle = async (key: string) => {
+      const listed = new Set((agents ?? []).map(one => `agent:${one.id}`))
+      // A fold key of an agent no longer listed goes, so the state does not keep every agent ever pressed.
+      // An unreadable list prunes nothing.
+      await update($, expanded, all => ({
+        ...(agents === null ? all : Object.fromEntries(Object.entries(all).filter(([name]) => !name.startsWith('agent:') || listed.has(name.split('/')[0])))),
+        [key]: !all[key],
+      }))
+      $.ui.invalidate('ui.render')
+    }
     // Picture elements take no dimColor: the icon stays at full strength and the word beside it carries the state.
     // A table is completed with every element name, so the surface, not the table, says which one draws.
     const surface = e.surface
@@ -924,7 +1086,7 @@ export const register: Register = on => {
     const runLine = (run: Run) => (
       <Text dimColor={!isActive(run, now)}>
         {isActive(run, now) ? '▶' : run.stage === 'done' || run.stage === 'merged' ? '✔' : '■'} {run.feature} · {run.stage} · {minutes(run)} min ·{' '}
-        {k(run.usage.input + run.usage.output)} tokens
+        {thousands(run.usage.input + run.usage.output)} tokens
         {run.fixRounds ? ` · fix ${run.fixRounds}/3` : ''}
         {run.blockers ? ` · ${run.blockers} blocker${run.blockers === 1 ? '' : 's'}` : ''}
         {run.pr ? ` · ${run.pr}` : ''}
@@ -943,18 +1105,13 @@ export const register: Register = on => {
           !open && step.agents.length ? step.agents.map(row => shortType(row.type)).join(', ') : '',
         ].filter(Boolean).join(' · ')
         return [
-          <Button key={`${run.feature}/${step.name}`} plain dimColor={step.status === 'todo'} onPress={async () => {
-            await update($, expanded, all => ({ ...all, [key]: !all[key] }))
-            $.ui.invalidate('ui.render')
-          }}>
+          <Button key={`${run.feature}/${step.name}`} plain dimColor={step.status === 'todo'} onPress={() => toggle(key)}>
             {text}
           </Button>,
           ...(open ? step.agents.map(row => <Text>{agentRow(row, now)}</Text>) : []),
         ]
       })
     }
-    // What runs now: the agent, else the stage with the orchestrator, and the run's last denials.
-    // The spinner is there only while a run is on, so a retro after the run moves nothing.
     const ago = (at: string) => `${Number.isNaN(Date.parse(at)) ? '?' : mins(now - Date.parse(at))} ago`
     const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
     // The brain under the earlier runs: notes per space, the last retain and its last five writes.
@@ -976,20 +1133,57 @@ export const register: Register = on => {
             No brain state yet
           </Text>,
         ]
-    const box = (active || showAgent(agent, active)) && (
+    // Every live agent of the session, under the runbook. The header stays, so rows move only when an agent starts or ends.
+    const agents = await liveAgents($)
+    const columns = Math.max(1, e.props.bodyColumns)
+    const working = agents?.filter(one => BUSY.has(one.status)).length ?? 0
+    const tree = agents ? agentTree(agents) : []
+    const stepFor = active ? agentSteps(active) : new Map<string, string>()
+    const viewed = e.props.view.agentId
+    const line = (key: string, text: string, depth: number) => (
+      <Text key={key} wrap="truncate-end" dimColor>
+        {cut(`${'  '.repeat(depth)}${text}`, columns)}
+      </Text>
+    )
+    // Unfolded: the summary up to 6 lines, the task when it says more, the folder when it is another, and the transcript.
+    const detail = (one: AgentInfo, depth: number) => {
+      const summary = one.label.split(LINES).map(text => flat(text).trimEnd()).filter(text => text.trim()).slice(0, 6)
+      const back = viewed === one.id
+      return [
+        ...summary.map((text, index) => line(`agent:${one.id}/summary/${index}`, text, depth + 1)),
+        one.description.trim() && one.description.trim() !== one.label.trim() ? line(`agent:${one.id}/task`, `task: ${flat(one.description)}`, depth + 1) : null,
+        knownCwd && one.cwd && one.cwd !== knownCwd ? line(`agent:${one.id}/cwd`, `in ${flat(one.cwd)}`, depth + 1) : null,
+        <Button key={`agent:${one.id}/view`} plain dimColor onPress={async () => {
+          try {
+            const shown = await $.ui.view(back ? {} : { agentId: one.id })
+            if (shown.deny) $.ui.toast(`Kitsune: the transcript stays as it is: ${shown.deny}`)
+          } catch (error) {
+            $.ui.toast(`Kitsune: the transcript stays as it is: ${String(error)}`)
+          }
+        }}>
+          {`${'  '.repeat(depth + 1)}${back ? 'Back to the main conversation' : 'Show transcript'}`}
+        </Button>,
+      ]
+    }
+    const agentRows = [
+      <Text key="agents" dimColor={!working}>
+        {agents === null ? 'Agents · list unavailable' : `Agents · ${working ? `${working} working` : 'none working'}`}
+      </Text>,
+      ...tree.slice(0, MAX_AGENT_ROWS).flatMap(({ agent: one, depth }) => {
+        const key = `agent:${one.id}`
+        return [
+          <Button key={key} plain dimColor={one.status === 'idle'} onPress={() => toggle(key)}>
+            <Text wrap="truncate-end">{cut(`${'  '.repeat(depth)}${agentRowText(one, now, lastTools.get(one.id) ?? '', stepFor.get(one.id) ?? '')}`, columns)}</Text>
+          </Button>,
+          ...(toggled[key] ? detail(one, depth) : []),
+        ]
+      }),
+      ...(tree.length > MAX_AGENT_ROWS ? [<Text key="agents/more" dimColor>{`${tree.length - MAX_AGENT_ROWS} more`}</Text>] : []),
+    ]
+    // The active run's last five denials. No denial, no box: what runs is in the Agents section.
+    const box = !!active?.log.length && (
       <Box key="now" borderStyle="round" borderDimColor paddingX={1} flexDirection="column">
-        {showAgent(agent, active) ? (
-          [
-            <Text>
-              {active ? `${spin} ` : ''}{shortType(agent.type)} · {agent.model} · {mins(now - agent.startedAt)}
-              {agent.lastTool ? ` · ${agent.lastTool}` : ''}
-            </Text>,
-            agent.description ? <Text dimColor>{agent.description}</Text> : null,
-          ]
-        ) : (
-          <Text>{spin} {active?.stage} · orchestrator</Text>
-        )}
-        {active?.log.slice(-5).map(line => (
+        {active.log.slice(-5).map(line => (
           <Text dimColor>
             {line.tool} {line.what}: {line.text.slice(0, 90)}
           </Text>
@@ -1008,6 +1202,7 @@ export const register: Register = on => {
         )}
         {latest && runLine(latest)}
         {latest && stepRows(latest)}
+        {agentRows}
         {box}
         {earlier.map(runLine)}
         {waiting.length > 0 && <Text dimColor>Queue: {waiting.join(', ')}</Text>}

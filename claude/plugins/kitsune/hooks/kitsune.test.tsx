@@ -1,4 +1,4 @@
-import type { On } from 'claude-code'
+import type { AgentInfo, On, UiPane } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
@@ -174,6 +174,16 @@ type World = {
   garbled?: boolean
   // The text of the brain's state file, which exists only when this is set.
   brain?: string
+  // What the engine's agent list answers, none when unset. 'fail' makes the call throw.
+  agents?: AgentInfo[] | 'fail'
+  // What the engine's pane list answers; unset, nothing answers it.
+  panes?: UiPane[]
+  // Set, every other tool call is denied with this reason.
+  deny?: string
+  // How many `ui.open` calls throw before the engine answers them again.
+  openFails?: number
+  // Set, the session's Agent calls run in the foreground: this runs inside the call, which then answers completed.
+  foreground?: (toolUseId: string) => Promise<void>
 }
 
 // Basic Memory's config names the brain, so the mod reads its state file there.
@@ -197,6 +207,8 @@ function setup(on: On, world: World) {
     opened: [] as string[],
     status: [] as Array<string | undefined>,
     views: [] as string[],
+    writes: [] as string[],
+    openArgs: [] as unknown[],
   }
   const gate = { releaseGh: (): void => {} }
   const clock = mock.clock(on, { now: NOW })
@@ -211,6 +223,11 @@ function setup(on: On, world: World) {
   })
   on('ui.open', (_, e) => {
     seen.opened.push(e.id)
+    seen.openArgs.push(e)
+    if (world.openFails) {
+      world.openFails -= 1
+      throw new Error('the pane was refused')
+    }
     return { value: world.unplaced ? { isPlaced: false, reason: world.unplaced } : { isPlaced: true } }
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -230,16 +247,28 @@ function setup(on: On, world: World) {
       ? { value: '---\nname: builder\nmodel: opus\n---\nbody' }
       : { value: world.garbled ? '{"feature":"al' : JSON.stringify(world.file ?? {}) }
   })
-  on('fs.write', () => ({ value: undefined }))
+  on('fs.write', (_, e) => {
+    seen.writes.push(e.path)
+    return { value: undefined }
+  })
+  if (world.panes) on('ui.panes', () => ({ value: world.panes ?? [] }))
+  // 'fail' stands for an engine without the agent list: the call throws.
+  on('agent.list', () => {
+    if (world.agents === 'fail') throw new Error('no agent list')
+    return { value: world.agents ?? [] }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   // The engine launches every subagent in the background: the Agent call answers at once.
-  on('tool.call', (_, e) =>
-    e.tool === 'Agent' && e.agentId === undefined
-      ? { result: { status: 'async_launched', agentId: world.agentIds?.shift() ?? 'a1' }, text: 'Async agent launched successfully' }
-      : { result: 'ok', text: 'ok' },
-  )
+  on('tool.call', async (_, e) => {
+    if (world.deny && e.tool !== 'Agent') return { deny: world.deny }
+    if (e.tool !== 'Agent' || e.agentId !== undefined) return { result: 'ok', text: 'ok' }
+    const agentId = world.agentIds?.shift() ?? 'a1'
+    if (!world.foreground) return { result: { status: 'async_launched', agentId }, text: 'Async agent launched successfully' }
+    await world.foreground(e.tool_use_id)
+    return { result: { status: 'completed', agentId }, text: 'done' }
+  })
   on('prompt.submit', (_, e) => {
     seen.submitted.push(e.text)
     if (world.drops) {
@@ -1250,7 +1279,7 @@ test('an icon file that cannot be read leaves the text mark on every surface', a
   }
 })
 
-test('the running step and the box carry a spinner that moves once a second, and nothing redraws while no run is on', async ($, on) => {
+test('the running step carries a spinner that moves once a second, the box is gone, and nothing redraws while no run is on', async ($, on) => {
   let redraws = 0
   on('ui.invalidate', () => {
     redraws += 1
@@ -1266,22 +1295,21 @@ test('the running step and the box carry a spinner that moves once a second, and
 
   world.file = ACTIVE_FIX
   await clock.advance(1000)
-  const glyphs = async (): Promise<[string, string]> => {
+  const glyphs = async (): Promise<string> => {
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const row = (await ui.find({ type: 'Button', key: 'alpha/review' }))?.text ?? ''
-    const box = (await ui.find({ type: 'Text', text: /orchestrator/ }))?.text ?? ''
+    expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
+    expect(await ui.find({ key: 'now' })).toBeUndefined()
     await ui.unmount()
     expect(row).toMatch(new RegExp(`^${GLYPH} review \\dm · fix 1/3$`))
-    expect(box).toMatch(new RegExp(`^${GLYPH} fix · orchestrator$`))
-    expect(box[0]).toBe(row[0])
-    return [row[0]!, box[0]!]
+    return row[0]!
   }
   const first = await glyphs()
   redraws = 0
   await clock.advance(1000)
   expect(redraws).toBe(1)
   const second = await glyphs()
-  expect(second[0]).not.toBe(first[0])
+  expect(second).not.toBe(first)
   await clock.advance(2000)
   expect(redraws).toBe(3)
 
@@ -1356,10 +1384,11 @@ test('agents land under the step of the entry running at their call, every row s
   expect((await again.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual([
     'reviewer · sonnet · 2m · Bash · done',
     'builder · opus · 1m · failed',
-    'reviewer · sonnet · 1m · Read · running',
+    // The history takes the last tool when the agent ends: a running one shows it in the Agents section only.
+    'reviewer · sonnet · 1m · running',
   ])
   expect((await again.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(new RegExp(`^${GLYPH} review 12m$`))
-  expect((await again.find({ type: 'Text', text: 'review again' }))?.props.dimColor).toBe(true)
+  expect(await again.find({ type: 'Text', text: 'review again' })).toBeUndefined()
   await again.press({ key: 'alpha/review' })
   expect(await again.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
   await again.unmount()
@@ -1442,9 +1471,11 @@ const LOOP = {
   ],
 }
 
-test('the runbook shows the five steps, fix rounds fill review, and the box shows the agent working now', async ($, on) => {
-  const { clock, seen } = setup(on, { file: LOOP })
+test('the runbook shows the five steps, fix rounds fill review, and the agent working now is in the Agents section under its step', async ($, on) => {
+  const world: World = { file: LOOP }
+  const { clock, seen } = setup(on, world)
   await start($)
+  world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', model: 'claude-opus-4-1', status: 'running', description: 'fix findings' })]
   await $.tool.call({ tool: 'Agent', description: 'fix findings', prompt: 'p', subagent_type: 'kitsune:builder' })
   await clock.advance(60000)
   await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
@@ -1461,12 +1492,11 @@ test('the runbook shows the five steps, fix rounds fill review, and the box show
       expect.stringMatching(new RegExp(`^${GLYPH} review 1h06m · fix 2/3 · builder$`)),
       '· verify',
       '· ship',
+      expect.stringMatching(new RegExp(`^${GLYPH} review · builder · opus · 1m · Bash$`)),
     ])
-    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['alpha/shape', 'alpha/build', 'alpha/review', 'alpha/verify', 'alpha/ship'])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['alpha/shape', 'alpha/build', 'alpha/review', 'alpha/verify', 'alpha/ship', 'agent:a1'])
     expect((await ui.find({ type: 'Button', key: 'alpha/verify' }))?.props.dimColor).toBe(true)
-    expect((await ui.find({ key: 'now' }))?.props).toMatchObject({ borderStyle: 'round', borderDimColor: true, paddingX: 1 })
-    expect((await ui.find({ type: 'Text', text: /opus/ }))?.text).toMatch(new RegExp(`^${GLYPH} builder · opus · 1m · Bash$`))
-    expect((await ui.find({ type: 'Text', text: 'fix findings' }))?.props.dimColor).toBe(true)
+    expect(await ui.find({ key: 'now' })).toBeUndefined()
     expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
     expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
     await ui.unmount()
@@ -1474,12 +1504,14 @@ test('the runbook shows the five steps, fix rounds fill review, and the box show
   expect(seen.status).toContain('kitsune alpha · fix · builder 1m')
   expect(seen.opened).toEqual(['kitsune'])
 
+  world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'completed', taskStatus: 'completed' })]
   await $.turn.complete({ ...TURN_END, agentId: 'a1' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /orchestrator/ }))?.text).toMatch(new RegExp(`^${GLYPH} fix · orchestrator$`))
-  expect(await ui.find({ type: 'Text', text: /opus/ })).toBeUndefined()
+  expect(await agentTexts(ui)).toEqual([])
+  expect((await header(ui))?.text).toBe('Agents · none working')
   await ui.press({ key: 'alpha/review' })
   expect((await ui.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(new RegExp(`^${GLYPH} review 1h06m · fix 2/3$`))
+  // The background agent's history row took its last tool at its turn's end.
   expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 1m · Bash · done'])
   await ui.unmount()
 })
@@ -1526,27 +1558,20 @@ test('a run that ended keeps its runbook with its final marks and has no box, a 
   await stopped.unmount()
 })
 
-test('with no run on, a tool call of the session or of an untracked subagent redraws nothing, the retro\'s own call does', async ($, on) => {
+test('with no run on and no agent working, a tool call of the session or of a subagent redraws nothing', async ($, on) => {
   const { clock } = setup(on, { file: DONE })
   await start($)
-  // The retro runs after the run, so the box is drawn for it, without a spinner.
-  await $.tool.call({ tool: 'Agent', description: 'look back', prompt: 'p', subagent_type: 'kitsune:retro' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
   expect(await line()).toContain('alpha · done · 60 min')
-  expect((await ui.find({ type: 'Text', text: /^retro/ }))?.text).toBe('retro · inherit · 0m')
 
   // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
   await clock.advance(90000)
   await $.tool.call({ tool: 'Bash', command: 'git status' })
   await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'zz' } as never)
   await $.turn.complete({ ...TURN_END, agentId: 'zz', usage: { input_tokens: 5, output_tokens: 5 } } as never)
-  expect(await line()).toContain('alpha · done · 60 min')
-
   await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
-  expect(await line()).toContain('alpha · done · 62 min')
-  expect((await ui.find({ type: 'Text', text: /^retro/ }))?.text).toBe('retro · inherit · 2m · Bash')
-  expect((await ui.find({ type: 'Text', text: 'look back' }))?.props.dimColor).toBe(true)
+  expect(await line()).toContain('alpha · done · 60 min')
   await ui.unmount()
 })
 
@@ -1646,25 +1671,38 @@ test('an agent spawned during build stays under build when the file moves on to 
 const AGENT_ROWS = { type: 'Text', text: / · (running|done|failed)$/ } as const
 const BUILD_RUN = { feature: 'alpha', stage: 'build', started: at('11:40'), stages: [entry('build', '11:40')] }
 
-test('a kitsune: agent spawned while no file names a running run shows in the box', async ($, on) => {
-  setup(on, {})
+test('a kitsune: agent spawned while no file names a running run shows in the Agents section, and there is no box', async ($, on) => {
+  const world: World = {}
+  setup(on, world)
   await start($)
+  world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', model: 'claude-opus-4-1', status: 'running' })]
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /opus/ }))?.text).toBe('builder · opus · 0m')
-  await ui.unmount()
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} builder · opus · 0s$`))])
+    expect(await ui.find({ key: 'now' })).toBeUndefined()
+    await ui.unmount()
+  }
 })
 
-test('an agent of another type spawned during a run this session owns shows in the box and under its step', async ($, on) => {
-  const { seen } = setup(on, { file: BUILD_RUN, agentIds: ['a1', 'a2'] })
+test('an agent of another type spawned during a run this session owns names its step in the Agents section and lands under its step', async ($, on) => {
+  const world: World = { file: BUILD_RUN, agentIds: ['a1', 'a2'] }
+  const { seen } = setup(on, world)
   await start($)
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.agents = [
+    agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'running' }),
+    agentInfo({ id: 'a2', type: 'Explore', status: 'running', startTime: NOW + 1 }),
+  ]
   await $.tool.call({ tool: 'Agent', description: 'look around', prompt: 'p', subagent_type: 'Explore' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /Explore/ }))?.text).toMatch(new RegExp(`^${GLYPH} Explore · inherit · 0m$`))
+  expect(await agentTexts(ui)).toEqual([
+    expect.stringMatching(new RegExp(`^${GLYPH} build · builder · 0s$`)),
+    expect.stringMatching(new RegExp(`^${GLYPH} build · Explore · 0s$`)),
+  ])
   await ui.press({ key: 'alpha/build' })
   expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running', 'Explore · inherit · 0m · running'])
-  expect(seen.status).toContain('kitsune alpha · build · Explore 0m')
+  expect(seen.status).toContain('kitsune alpha · build · 2 agents')
   await ui.unmount()
 })
 
@@ -1753,7 +1791,7 @@ test('a run that turns stale while an agent runs ends the agent as failed and st
   await ui.unmount()
 })
 
-test('a run that ends while another type\'s agent is shown: its calls and turn end redraw nothing, and a later run does not inherit it', async ($, on) => {
+test('a run that ends while another type\'s agent runs: its calls and turn end redraw nothing, and a later run does not inherit it', async ($, on) => {
   let redraws = 0
   on('ui.invalidate', () => {
     redraws += 1
@@ -1775,8 +1813,9 @@ test('a run that ends while another type\'s agent is shown: its calls and turn e
   world.file = { feature: 'beta', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /orchestrator/ }))?.text).toMatch(new RegExp(`^${GLYPH} build · orchestrator$`))
+  expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 0m$`))
   expect(await ui.find({ type: 'Text', text: /Explore/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1922,3 +1961,857 @@ test('with no brain project in Basic Memory\'s config the state file is read fro
   expect(await brainLines(ui)).toContain('last retain 12m ago: 5 facts, 3 ops, 0 errors')
   await ui.unmount()
 })
+
+// --- the Agents section (pane-live-agents)
+
+const SURFACES = ['terminal', 'desktop'] as const
+
+// An agent as the engine's list answers it: the fields the type requires, then the test's own.
+const agentInfo = (partial: Partial<AgentInfo> & Pick<AgentInfo, 'id'>): AgentInfo => ({
+  type: 'general-purpose',
+  status: 'running',
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: '',
+  description: '',
+  startTime: NOW,
+  cwd: '/repo',
+  tokenCount: 0,
+  tokenSamples: [],
+  hasRow: true,
+  ...partial,
+})
+
+type Found = { text: string; key?: string; props: Record<string, unknown> }
+type Drawn = {
+  find: (q: { type?: string; key?: string }) => Promise<Found | undefined>
+  findAll: (q: { type: string }) => Promise<Found[]>
+}
+
+// The folded agent rows in document order: the Buttons keyed agent:<id>.
+const agentTexts = async (ui: Drawn): Promise<string[]> =>
+  (await ui.findAll({ type: 'Button' })).filter(button => /^agent:[^/]+$/.test(button.key ?? '')).map(button => button.text)
+
+const header = async (ui: Drawn) => (await ui.findAll({ type: 'Text' })).find(element => element.text.startsWith('Agents · '))
+
+test('the Agents section lists every live agent of any type without a run, and no ended one', async ($, on) => {
+  setup(on, {
+    agents: [
+      agentInfo({ id: 'b1', type: 'kitsune:builder', status: 'waiting' }),
+      agentInfo({ id: 'e1', type: 'Explore', status: 'waiting' }),
+      agentInfo({ id: 'x1', type: 'Plan', status: 'completed', taskStatus: 'completed' }),
+      agentInfo({ id: 'x2', type: 'Plan', status: 'failed', taskStatus: 'failed' }),
+      agentInfo({ id: 'x3', type: 'Plan', status: 'killed', taskStatus: 'killed' }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… builder · 0s', '… Explore · 0s'])
+    expect((await header(ui))?.text).toBe('Agents · 2 working')
+    await ui.unmount()
+  }
+})
+
+test('children draw under their parent oldest first, and an agent whose parent is not listed draws at the top', async ($, on) => {
+  setup(on, {
+    agents: [
+      agentInfo({ id: 'c2', type: 'general-purpose', status: 'waiting', parentId: 'p', startTime: NOW - 10000 }),
+      agentInfo({ id: 'o', type: 'claude-code-guide', status: 'waiting', parentId: 'gone', startTime: NOW - 20000 }),
+      agentInfo({ id: 'c1', type: 'Explore', status: 'waiting', parentId: 'p', startTime: NOW - 30000 }),
+      agentInfo({ id: 'self', type: 'Self', status: 'waiting', parentId: 'self', startTime: NOW - 5000 }),
+      agentInfo({ id: 'p', type: 'Plan', status: 'waiting', startTime: NOW - 60000 }),
+      agentInfo({ id: 'g', type: 'Grand', status: 'waiting', parentId: 'c1', startTime: NOW - 25000 }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual([
+      '… Plan · 1m',
+      '  … Explore · 30s',
+      '    … Grand · 25s',
+      '  … general-purpose · 10s',
+      '… claude-code-guide · 20s',
+      '… Self · 5s',
+    ])
+    await ui.unmount()
+  }
+})
+
+test('two agents that name each other as parent still draw once each, at the top', async ($, on) => {
+  setup(on, {
+    agents: [
+      agentInfo({ id: 'a', type: 'A', status: 'waiting', parentId: 'b', startTime: NOW - 2000 }),
+      agentInfo({ id: 'b', type: 'B', status: 'waiting', parentId: 'a', startTime: NOW - 1000 }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… A · 2s', '  … B · 1s'])
+    await ui.unmount()
+  }
+})
+
+test('a row holds mark, type, model and effort, time, tokens and share, and the summary\'s first line, and a bare agent still draws', async ($, on) => {
+  setup(on, {
+    agents: [
+      agentInfo({
+        id: 'b1',
+        type: 'kitsune:builder',
+        status: 'waiting',
+        model: 'claude-opus-4-1-20250805',
+        effort: 'high',
+        startTime: NOW - 42000,
+        tokenCount: 12400,
+        contextWindowSize: 200000,
+        label: '\n  Writing the tests\nthen the code',
+        description: 'build it',
+      }),
+      agentInfo({ id: 't1', type: 'teammate', status: 'idle', kind: 'in_process_teammate', startTime: NOW - 125000 }),
+      agentInfo({ id: 'm1', type: 'Explore', status: 'pending', model: 'some-other-model', effort: 2048, tokenCount: 800 }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual([
+      '○ teammate · 2m',
+      '… builder · opus high · 42s · 12k tokens 6% · Writing the tests',
+      '· Explore · some-other-model 2048 · 0s · 800 tokens',
+    ])
+    for (const text of await agentTexts(ui)) expect(text).not.toMatch(/undefined|NaN/)
+    await ui.unmount()
+  }
+})
+
+test('a long summary with line breaks and control characters is one row cut at the pane\'s edge', async ($, on) => {
+  setup(on, {
+    agents: [agentInfo({ id: 'b1', type: 'Explore', status: 'waiting', label: `${'x'.repeat(30)}\u0007\u001b[31m${'y'.repeat(500)}\nsecond line` })],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const [row] = await agentTexts(ui)
+    expect([...row!].length).toBe(80)
+    expect(row!.startsWith(`… Explore · 0s · ${'x'.repeat(30)}  [31m`)).toBe(true)
+    expect(row!.endsWith('y…')).toBe(true)
+    expect(row).not.toMatch(/[\u0000-\u001f]/)
+    await ui.unmount()
+  }
+})
+
+test('separators, bidi controls and zero-width characters in a summary become spaces, and separators split its lines', async ($, on) => {
+  setup(on, {
+    agents: [agentInfo({ id: 'b1', type: 'Explore', status: 'waiting', label: '\u2028x\u202ey\u2067z\u200bw\ufeffv\u2029second', description: '' })],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · x y z w v'])
+    await ui.press({ key: 'agent:b1' })
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    const from = texts.indexOf('… Explore · 0s · x y z w v') + 1
+    expect(texts.slice(from, from + 2)).toEqual(['  x y z w v', '  second'])
+    await ui.press({ key: 'agent:b1' })
+    await ui.unmount()
+  }
+})
+
+test('with no live agent the header says none, dimmed, and the runbook still draws', async ($, on) => {
+  setup(on, { file: BUILD_RUN, agents: [agentInfo({ id: 'x1', status: 'completed', taskStatus: 'completed' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const line = await header(ui)
+    expect(line?.text).toBe('Agents · none working')
+    expect(line?.props.dimColor).toBe(true)
+    expect(await agentTexts(ui)).toEqual([])
+    expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
+    await ui.unmount()
+  }
+})
+
+test('an idle teammate has a dim row and is not counted as working', async ($, on) => {
+  setup(on, { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'idle' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await header(ui))?.text).toBe('Agents · none working')
+    expect((await ui.find({ type: 'Button', key: 'agent:t1' }))?.props.dimColor).toBe(true)
+    await ui.unmount()
+  }
+})
+
+test('an agent list that cannot be read leaves the header alone, and the rest of the pane draws', async ($, on) => {
+  setup(on, { file: BUILD_RUN, agents: 'fail' })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await header(ui))?.text).toBe('Agents · list unavailable')
+    expect(await agentTexts(ui)).toEqual([])
+    expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
+    expect(await brainLines(ui)).toEqual(['No brain state yet'])
+    await ui.unmount()
+  }
+})
+
+test('at most 12 agent rows draw, then one line says how many more', async ($, on) => {
+  const agents = Array.from({ length: 15 }, (_, n) => agentInfo({ id: `a${String(n).padStart(2, '0')}`, status: 'waiting', startTime: NOW - 15000 + n * 1000 }))
+  setup(on, { agents })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(agents.slice(0, 12).map((_, n) => `… general-purpose · ${15 - n}s`))
+    expect((await ui.findAll({ type: 'Text' })).map(element => element.text)).toContain('3 more')
+    expect((await header(ui))?.text).toBe('Agents · 15 working')
+    await ui.unmount()
+  }
+})
+
+// Counts the pane's real draws: each draw reads the fold state once, and nothing else reads it unpressed.
+const countDraws = (on: On): { n: number } => {
+  const draws = { n: 0 }
+  on('state.get', ($, e, next) => {
+    if ((e as { key?: string }).key === 'expanded') draws.n += 1
+    return next(e)
+  })
+  return draws
+}
+
+const AGENT_START = { turnId: 's', agentId: 'a1' } as never
+
+test('the pane redraws once a second while an agent works, never for its tool calls, and not at all when nothing works', async ($, on) => {
+  const draws = countDraws(on)
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const read = () => header(ui)
+    await read()
+
+    // Quiet: no agent and no run, so no timer draws.
+    draws.n = 0
+    for (let i = 0; i < 3; i++) {
+      await clock.advance(1000)
+      await read()
+    }
+    expect(draws.n).toBe(0)
+
+    // An agent starts: one draw for the change, then one a second.
+    world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })]
+    await $.turn.start(AGENT_START)
+    expect((await read())?.text).toBe('Agents · 1 working')
+    draws.n = 0
+    for (let i = 0; i < 3; i++) {
+      await clock.advance(1000)
+      await read()
+    }
+    expect(draws.n).toBe(3)
+
+    // Its tool call, with the clock still, draws nothing.
+    draws.n = 0
+    await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
+    await read()
+    expect(draws.n).toBe(0)
+
+    // It ends: one draw for the change, then the timer stops.
+    world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    expect((await read())?.text).toBe('Agents · none working')
+    draws.n = 0
+    for (let i = 0; i < 6; i++) {
+      await clock.advance(1000)
+      await read()
+    }
+    expect(draws.n).toBe(0)
+    await ui.unmount()
+  }
+})
+
+test('a running agent\'s mark moves once a second, a waiting one\'s does not', async ($, on) => {
+  const { clock } = setup(on, {
+    agents: [
+      agentInfo({ id: 'r1', type: 'Explore', status: 'running', startTime: NOW - 120000 }),
+      agentInfo({ id: 'w1', type: 'Plan', status: 'waiting', startTime: NOW - 60000 }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const [running1, waiting1] = await agentTexts(ui)
+    await clock.advance(1000)
+    const [running2, waiting2] = await agentTexts(ui)
+    expect(running1).toMatch(new RegExp(`^${GLYPH} Explore · 2m$`))
+    expect(running2).toMatch(new RegExp(`^${GLYPH} Explore · 2m$`))
+    expect(running2![0]).not.toBe(running1![0])
+    expect(waiting1).toBe('… Plan · 1m')
+    expect(waiting2).toBe('… Plan · 1m')
+    await ui.unmount()
+  }
+})
+
+test('after a reload the session start finds the agents that still run and starts the heartbeat', async ($, on) => {
+  const draws = countDraws(on)
+  const { clock } = setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · \\ds$`))])
+    draws.n = 0
+    await clock.advance(1000)
+    await header(ui)
+    expect(draws.n).toBe(1)
+    await ui.unmount()
+  }
+})
+
+const REVIEW_RUN = { feature: 'alpha', stage: 'review', started: at('11:40'), stages: [entry('build', '11:40', '11:50'), entry('review', '11:50')] }
+
+for (const mode of ['background', 'foreground'] as const) {
+  test(`a ${mode} agent of the session's run names its step in its row while it runs`, async ($, on) => {
+    const world: World = { file: REVIEW_RUN, agentIds: ['r1'] }
+    const reviewer = [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'waiting', startTime: NOW })]
+    const rows: string[][] = []
+    const read = async (): Promise<void> => {
+      for (const surface of SURFACES) {
+        const ui = await $.ui.mount({ ...PANE, surface })
+        rows.push(await agentTexts(ui))
+        await ui.unmount()
+      }
+    }
+    if (mode === 'foreground') {
+      // The engine starts the agent inside the Agent call and answers only once it ended.
+      world.foreground = async toolUseId => {
+        await $.agent.spawn({ ...SPAWN, tool_use_id: toolUseId, subagentType: 'kitsune:reviewer' })
+        world.agents = reviewer
+        await read()
+      }
+    }
+    on('agent.spawn', () => ({ model: 'claude-sonnet-4-5', agentId: 'r1' }))
+    setup(on, world)
+    await start($)
+    await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
+    if (mode === 'background') {
+      world.agents = reviewer
+      await read()
+    }
+    expect(rows).toEqual([['… review · reviewer · 0s'], ['… review · reviewer · 0s']])
+  })
+}
+
+const SPAWN = {
+  tool_use_id: '',
+  prompt: 'p',
+  description: 'review',
+  subagentType: 'general-purpose',
+  provider: { plugin: 'engine', tier: 'core' },
+  parentModel: 'claude-opus-4-1',
+  background: false,
+  fork: false,
+} as const
+
+test('an agent row names the last tool the agent called, and its call writes nothing', async ($, on) => {
+  const writes = { n: 0 }
+  on('state.set', ($, e, next) => {
+    writes.n += 1
+    return next(e)
+  })
+  setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] })
+  await start($)
+  writes.n = 0
+  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'a1' } as never)
+  expect(writes.n).toBe(0)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · Grep'])
+    await ui.unmount()
+  }
+})
+
+test('a press unfolds an agent row into its summary, task, folder and transcript button, a second press folds it', async ($, on) => {
+  const label = Array.from({ length: 8 }, (_, n) => `line ${n + 1}`).join('\n')
+  setup(on, {
+    agents: [
+      agentInfo({ id: 'a1', type: 'Explore', status: 'waiting', label, description: 'look around', cwd: '/repo/.claude/worktrees/w' }),
+      agentInfo({ id: 'a2', type: 'Plan', status: 'waiting', label: 'plan it', description: 'plan it', startTime: NOW + 1 }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · line 1', '… Plan · 0s · plan it'])
+    expect(await ui.find({ type: 'Button', key: 'agent:a1/view' })).toBeUndefined()
+    await ui.press({ key: 'agent:a1' })
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    const from = texts.indexOf('… Explore · 0s · line 1') + 1
+    expect(texts.slice(from, from + 8)).toEqual([
+      '  line 1',
+      '  line 2',
+      '  line 3',
+      '  line 4',
+      '  line 5',
+      '  line 6',
+      '  task: look around',
+      '  in /repo/.claude/worktrees/w',
+    ])
+    expect((await ui.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('  Show transcript')
+    await ui.press({ key: 'agent:a2' })
+    const after = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    // Same task as summary and the session's folder: neither is repeated.
+    expect(after.slice(after.indexOf('… Plan · 0s · plan it') + 1, after.indexOf('… Plan · 0s · plan it') + 2)).toEqual(['  plan it'])
+    expect(after).not.toContain('  task: plan it')
+    await ui.press({ key: 'agent:a1' })
+    await ui.press({ key: 'agent:a2' })
+    expect(await ui.find({ type: 'Button', key: 'agent:a1/view' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: '  line 2' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('the transcript button shows the agent, a refusal is a toast, and while it shows the button goes back', async ($, on) => {
+  const views: unknown[] = []
+  let answer: { deny?: string } = {}
+  on('ui.view', (_, e) => {
+    views.push(e)
+    return { value: answer }
+  })
+  const { seen } = setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    views.length = 0
+    seen.toasts.length = 0
+    answer = {}
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'agent:a1' })
+    await ui.press({ key: 'agent:a1/view' })
+    expect(views).toEqual([{ agentId: 'a1' }])
+    expect(seen.toasts).toEqual([])
+    answer = { deny: 'x' }
+    await ui.press({ key: 'agent:a1/view' })
+    expect(seen.toasts).toHaveLength(1)
+    expect(seen.toasts[0]).toContain('x')
+    await ui.press({ key: 'agent:a1' })
+    await ui.unmount()
+
+    answer = {}
+    const viewing = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, view: { agentId: 'a1' } } })
+    await viewing.press({ key: 'agent:a1' })
+    expect((await viewing.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('  Back to the main conversation')
+    views.length = 0
+    await viewing.press({ key: 'agent:a1/view' })
+    expect(views).toEqual([{}])
+    await viewing.press({ key: 'agent:a1' })
+    await viewing.unmount()
+  }
+})
+
+test('during a run the box holds the last denials and no agent, and it goes with the run', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  const { clock } = setup(on, world)
+  await start($)
+  world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'running' })]
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.deny = 'Review gate: no /code-review has run'
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m one' })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m two' })
+  world.deny = undefined
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ key: 'now' })).toBeDefined()
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    expect(texts.filter(text => text.includes('Review gate'))).toEqual([
+      'Bash git commit -m one: Review gate: no /code-review has run',
+      'Bash git commit -m two: Review gate: no /code-review has run',
+    ])
+    expect(texts.filter(text => /orchestrator|builder · opus/.test(text))).toEqual([])
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} build · builder · 0s$`))])
+    await ui.unmount()
+  }
+  world.file = { ...BUILD_RUN, stage: 'done' }
+  await clock.advance(5000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ key: 'now' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a foreground agent\'s history row holds its last tool once its turn ended', async ($, on) => {
+  const world: World = { file: REVIEW_RUN, agentIds: ['r1'] }
+  world.foreground = async toolUseId => {
+    await $.agent.spawn({ ...SPAWN, tool_use_id: toolUseId, subagentType: 'kitsune:reviewer' })
+    await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'r1' } as never)
+    await $.turn.complete({ ...TURN_END, agentId: 'r1' })
+  }
+  on('agent.spawn', () => ({ model: 'claude-sonnet-4-5', agentId: 'r1' }))
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'alpha/review' })
+    expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['reviewer · sonnet · 0m · Read · done'])
+    await ui.press({ key: 'alpha/review' })
+    await ui.unmount()
+  }
+})
+
+const startOn = ($: Engine, surface: (typeof SURFACES)[number]) => $.session.start({ cwd: '/repo', surface, isInteractive: true })
+
+for (const surface of SURFACES) {
+  test(`on ${surface}, the status line names one working agent and its minutes, and clears when it ends`, async ($, on) => {
+    const world: World = { agents: [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'running', startTime: NOW - 120000 })] }
+    const { seen } = setup(on, world)
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · builder 2m'])
+    world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'completed', taskStatus: 'completed' })]
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    expect(seen.status).toEqual(['kitsune · builder 2m', undefined])
+  })
+
+  test(`on ${surface}, the status line counts several working agents and leaves out an idle one`, async ($, on) => {
+    const { seen } = setup(on, {
+      agents: [
+        agentInfo({ id: 'a1', status: 'running' }),
+        agentInfo({ id: 'a2', status: 'waiting' }),
+        agentInfo({ id: 'a3', status: 'pending' }),
+        agentInfo({ id: 't1', status: 'idle' }),
+      ],
+    })
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · 3 agents'])
+  })
+
+  test(`on ${surface}, a run's status line starts with the feature and the stage, then the agent`, async ($, on) => {
+    const { seen } = setup(on, { file: BUILD_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running', startTime: NOW - 120000 })] })
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune alpha · build · Explore 2m'])
+  })
+
+  test(`on ${surface}, an idle teammate alone or a quiet session clears the status line`, async ($, on) => {
+    const world: World = { agents: [agentInfo({ id: 't1', status: 'idle' })] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = []
+    await clock.advance(5000)
+    expect(seen.status).toEqual([undefined])
+  })
+
+  test(`on ${surface}, ten heartbeats inside one minute set the status line once`, async ($, on) => {
+    const { seen, clock } = setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] })
+    await startOn($, surface)
+    for (let i = 0; i < 10; i++) await clock.advance(1000)
+    expect(seen.status).toEqual(['kitsune · Explore 0m'])
+  })
+}
+
+test('an agents-only session makes no model call and writes no file', async ($, on) => {
+  let modelCalls = 0
+  on('model.complete', () => {
+    modelCalls += 1
+    return { text: '' } as never
+  })
+  const world: World = {}
+  const { clock, seen } = setup(on, world)
+  await start($)
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running', label: 'looking' })]
+  await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'a1' } as never)
+  await clock.advance(3000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'agent:a1' })
+    await ui.press({ key: 'agent:a1' })
+    await ui.unmount()
+  }
+  world.agents = []
+  await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+  await clock.advance(10000)
+  expect(modelCalls).toBe(0)
+  expect(seen.writes).toEqual([])
+  // Agent start, agent end and the unasked open submitted no prompt.
+  expect(seen.opened).toEqual(['kitsune'])
+  expect(seen.submitted).toEqual([])
+})
+
+const EXPLORE = agentInfo({ id: 'a1', type: 'Explore', status: 'running' })
+const SECOND = agentInfo({ id: 'a2', type: 'Plan', status: 'running' })
+
+for (const surface of SURFACES) {
+  test(`on ${surface}, an agent that starts in a quiet session opens the pane once, without the keyboard`, async ($, on) => {
+    const world: World = {}
+    const { seen } = setup(on, world)
+    await startOn($, surface)
+    expect(seen.opened).toEqual([])
+    world.agents = [EXPLORE]
+    await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+    world.agents = [EXPLORE, SECOND]
+    await $.turn.start({ turnId: 's', agentId: 'a2' } as never)
+    expect(seen.openArgs).toEqual([{ id: 'kitsune', title: 'Kitsune' }])
+  })
+
+  test(`on ${surface}, each busy stretch outside a run opens the pane once, and a foreground agent's start counts`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = [EXPLORE]
+    await $.turn.start(AGENT_START)
+    world.agents = []
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    await clock.advance(1000)
+    world.agents = [SECOND]
+    await $.turn.start({ turnId: 's', agentId: 'a2' } as never)
+    expect(seen.opened).toEqual(['kitsune', 'kitsune'])
+  })
+
+  test(`on ${surface}, within one run the pane opens once, though all agents end and another starts`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.file = BUILD_RUN
+    world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'running' })]
+    await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+    expect(seen.opened).toEqual(['kitsune'])
+    world.agents = []
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    await clock.advance(5000)
+    world.agents = [agentInfo({ id: 'a2', type: 'kitsune:reviewer', status: 'running' })]
+    await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer' })
+    await clock.advance(5000)
+    expect(seen.opened).toEqual(['kitsune'])
+  })
+
+  test(`on ${surface}, a pane the engine leaves undrawn gets one toast naming /kitsune while the session stays busy`, async ($, on) => {
+    const reason = 'unasked panes need 144 columns, the terminal has 100'
+    const world: World = { unplaced: reason }
+    const { seen } = setup(on, world)
+    await startOn($, surface)
+    world.agents = [EXPLORE]
+    await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+    world.agents = [EXPLORE, SECOND]
+    await $.tool.call({ tool: 'Agent', description: 'plan', prompt: 'p', subagent_type: 'Plan' })
+    expect(seen.toasts).toEqual([`Kitsune: the pane waits undrawn (${reason}). /kitsune opens it.`])
+  })
+
+  test(`on ${surface}, the status line ends with the hint while the pane is not drawn`, async ($, on) => {
+    const world: World = { panes: [], agents: [EXPLORE] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · Explore 0m · /kitsune opens the pane'])
+    world.panes = [{ id: 'kitsune', title: 'Kitsune', isShown: true, isFocused: false, isPlaced: false }]
+    await clock.advance(1000)
+    expect(seen.status).toEqual(['kitsune · Explore 0m · /kitsune opens the pane'])
+    world.panes = [{ id: 'kitsune', title: 'Kitsune', isShown: true, isFocused: false, isPlaced: true }]
+    await clock.advance(1000)
+    expect(seen.status).toEqual(['kitsune · Explore 0m · /kitsune opens the pane', 'kitsune · Explore 0m'])
+  })
+
+  test(`on ${surface}, during a run with no agent the status line keeps the hint, and a quiet session has none`, async ($, on) => {
+    const world: World = { panes: [], file: BUILD_RUN }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune alpha · build · /kitsune opens the pane'])
+    world.file = undefined
+    await clock.advance(5000)
+    expect(seen.status).toEqual(['kitsune alpha · build · /kitsune opens the pane', undefined])
+  })
+
+  test(`on ${surface}, /kitsune opens the pane at any time`, async ($, on) => {
+    const { seen } = setup(on, {})
+    await startOn($, surface)
+    const answer = await $.command.run({ command: 'kitsune', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+    expect(answer.text).toBe('Kitsune pane opened.')
+    expect(seen.opened).toEqual(['kitsune'])
+  })
+}
+
+test('a foreground agent that spawns and then throws reads failed in its step row', async ($, on) => {
+  const world: World = { file: REVIEW_RUN, agentIds: ['r1'] }
+  world.foreground = async toolUseId => {
+    await $.agent.spawn({ ...SPAWN, tool_use_id: toolUseId, subagentType: 'kitsune:reviewer' })
+    throw new Error('interrupted')
+  }
+  on('agent.spawn', () => ({ model: 'claude-sonnet-4-5', agentId: 'r1' }))
+  setup(on, world)
+  await start($)
+  await expect($.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })).rejects.toThrow()
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'alpha/review' })
+    expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['reviewer · sonnet · 0m · failed'])
+    await ui.press({ key: 'alpha/review' })
+    await ui.unmount()
+  }
+})
+
+test('two Agent calls at one mocked time each end with their own status', async ($, on) => {
+  const world: World = { file: REVIEW_RUN, agentIds: ['r1', 'r2'] }
+  const { clock } = setup(on, world)
+  await start($)
+  const call = (description: string, tool_use_id: string) =>
+    $.tool.call({ tool: 'Agent', description, prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet', tool_use_id } as never)
+  await Promise.all([call('one', 'c1'), call('two', 'c2')])
+  await $.turn.complete({ ...TURN_END, agentId: 'r2', reason: 'error' } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'r1' })
+  await clock.advance(0)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'alpha/review' })
+    expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['reviewer · sonnet · 0m · done', 'reviewer · sonnet · 0m · failed'])
+    await ui.press({ key: 'alpha/review' })
+    await ui.unmount()
+  }
+})
+
+for (const surface of SURFACES) {
+  test(`on ${surface}, an agent the list still calls running after its turn completed stays drawn until the list says it ended`, async ($, on) => {
+    const draws = countDraws(on)
+    const world: World = {}
+    const { clock } = setup(on, world)
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    world.agents = [EXPLORE]
+    await $.turn.start(AGENT_START)
+    await header(ui)
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    expect((await header(ui))?.text).toBe('Agents · 1 working')
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · \\ds$`))])
+    // The list catches up: the next tick draws the header with no working agent, and no tick draws after it.
+    world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
+    draws.n = 0
+    await clock.advance(1000)
+    expect((await header(ui))?.text).toBe('Agents · none working')
+    expect(await agentTexts(ui)).toEqual([])
+    expect(draws.n).toBe(1)
+    draws.n = 0
+    for (let i = 0; i < 6; i++) {
+      await clock.advance(1000)
+      await header(ui)
+    }
+    expect(draws.n).toBe(0)
+    await ui.unmount()
+  })
+
+  test(`on ${surface}, a teammate whose next turn starts while the list still calls it running is counted and keeps the heartbeat`, async ($, on) => {
+    const draws = countDraws(on)
+    const world: World = {}
+    const { clock } = setup(on, world)
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    world.agents = [EXPLORE]
+    await $.turn.start(AGENT_START)
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    await $.turn.start(AGENT_START)
+    expect((await header(ui))?.text).toBe('Agents · 1 working')
+    draws.n = 0
+    await clock.advance(1000)
+    await header(ui)
+    expect(draws.n).toBe(1)
+    await ui.unmount()
+  })
+
+  test(`on ${surface}, the status line holds one text across heartbeats during a run with one working agent`, async ($, on) => {
+    const world: World = { file: BUILD_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running', startTime: NOW })] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    await $.turn.start(AGENT_START)
+    for (let i = 0; i < 12; i++) await clock.advance(1000)
+    expect(seen.status).toEqual(['kitsune alpha · build · Explore 0m'])
+  })
+
+  test(`on ${surface}, an idle teammate that turns running after one failed list read does not bring a closed pane back`, async ($, on) => {
+    const world: World = { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'idle' })] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = 'fail'
+    await clock.advance(5000)
+    world.agents = [agentInfo({ id: 't1', type: 'teammate', status: 'running' })]
+    await clock.advance(5000)
+    await $.turn.start({ turnId: 's', agentId: 't1' } as never)
+    expect(seen.opened).toEqual([])
+  })
+
+  test(`on ${surface}, a run that starts in a stretch whose open threw opens the pane`, async ($, on) => {
+    const world: World = { openFails: 1 }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = [EXPLORE]
+    await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+    expect(seen.opened).toEqual(['kitsune'])
+    world.file = BUILD_RUN
+    await clock.advance(5000)
+    expect(seen.opened).toEqual(['kitsune', 'kitsune'])
+  })
+}
+
+for (const surface of SURFACES) {
+  test(`on ${surface}, a run that starts inside a busy stretch that opened the pane opens nothing more`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = [EXPLORE]
+    await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+    expect(seen.opened).toEqual(['kitsune'])
+    world.file = BUILD_RUN
+    await clock.advance(5000)
+    await $.tool.call({ tool: 'Read', file_path: '/x' } as never)
+    expect(seen.opened).toEqual(['kitsune'])
+  })
+
+  test(`on ${surface}, an idle teammate that turns running does not bring a closed pane back`, async ($, on) => {
+    const world: World = { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'idle' })] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = [agentInfo({ id: 't1', type: 'teammate', status: 'running' })]
+    await clock.advance(5000)
+    await $.turn.start({ turnId: 's', agentId: 't1' } as never)
+    expect(seen.opened).toEqual([])
+    expect(seen.toasts).toEqual([])
+  })
+
+  test(`on ${surface}, a run that starts in a stretch it did not open the pane for opens it once, whatever key an earlier stretch left`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    world.agents = [EXPLORE]
+    await $.turn.start(AGENT_START)
+    expect(seen.opened).toEqual(['kitsune'])
+    world.agents = []
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    await clock.advance(5000)
+    // A reload while agents run: the session start reads the list and opens nothing.
+    world.agents = [SECOND]
+    await startOn($, surface)
+    expect(seen.opened).toEqual(['kitsune'])
+    world.file = BUILD_RUN
+    await clock.advance(5000)
+    expect(seen.opened).toEqual(['kitsune', 'kitsune'])
+    await clock.advance(5000)
+    expect(seen.opened).toEqual(['kitsune', 'kitsune'])
+  })
+
+  test(`on ${surface}, one failed agent-list read leaves the status line and the heartbeat as they were`, async ($, on) => {
+    const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running', startTime: NOW })] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · Explore 0m'])
+    world.agents = 'fail'
+    await clock.advance(5000)
+    expect(seen.status).toEqual(['kitsune · Explore 0m'])
+    world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running', startTime: NOW })]
+    await clock.advance(5000)
+    expect(seen.status).toEqual(['kitsune · Explore 0m'])
+  })
+
+  test(`on ${surface}, an agent's minutes in the status line truncate`, async ($, on) => {
+    const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running', startTime: NOW - 59000 })] }
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · Explore 0m'])
+    await clock.advance(31000)
+    expect(seen.status.at(-1)).toBe('kitsune · Explore 1m')
+  })
+}
