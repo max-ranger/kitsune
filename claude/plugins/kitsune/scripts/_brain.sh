@@ -20,6 +20,9 @@
 # $BASIC_MEMORY_CONFIG_DIR, else ~/.basic-memory. Every bm call names the project.
 
 BRAIN_SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Git Bash and Cygwin run the Windows jq, which ends every output line with CRLF: a value read
+# back from it carries a \r and never matches (append\r is no op). -b keeps the output LF.
+case ${OSTYPE:-} in msys*|cygwin*) command jq -b -n 1 >/dev/null 2>&1 && jq() { command jq -b "$@"; } ;; esac
 BRAIN_PROMPTS="$BRAIN_SCRIPTS/../prompts"
 export BRAIN_SPACES="me projects decisions infrastructure people learnings sessions tasks"
 # The spaces a hook or a subagent may write: every space but decisions/ (Max's) and
@@ -99,9 +102,16 @@ brain_bound() {
 }
 
 # brain_bm <args>: one bm call on the brain project, bounded by BRAIN_BM_BOUND seconds
-# (default 30). Prints the end of its output (the error on a failure), returns its exit code.
+# (default 30). With BRAIN_BM_DEADLINE (epoch seconds) the bound is also cut to the time left
+# before it, at least 5 s, so a run of calls ends before its hook's timeout.
+# Prints the end of its output (the error on a failure), returns its exit code.
 brain_bm() {
-  brain_bound "${BRAIN_BM_BOUND:-30}" "$BRAIN_BM" "$@" --project brain --json 2>&1 | tail -c 300
+  local bound=${BRAIN_BM_BOUND:-30} left
+  if [ -n "${BRAIN_BM_DEADLINE:-}" ]; then
+    left=$((BRAIN_BM_DEADLINE - $(date +%s))); [ "$left" -ge 5 ] || left=5
+    [ "$left" -lt "$bound" ] && bound=$left
+  fi
+  brain_bound "$bound" "$BRAIN_BM" "$@" --project brain --json 2>&1 | tail -c 300
   return "${PIPESTATUS[0]}"
 }
 
