@@ -175,7 +175,8 @@ type World = {
   // The text of the brain's state file, which exists only when this is set.
   brain?: string
   // What the engine's agent list answers, none when unset. 'fail' makes the call throw.
-  agents?: AgentInfo[] | 'fail'
+  // A function answers each read itself, so a test can make one read answer late.
+  agents?: AgentInfo[] | 'fail' | (() => AgentInfo[] | Promise<AgentInfo[]>)
   // What the engine's pane list answers; unset, nothing answers it.
   panes?: UiPane[]
   // Set, every other tool call is denied with this reason.
@@ -255,6 +256,7 @@ function setup(on: On, world: World) {
   // 'fail' stands for an engine without the agent list: the call throws.
   on('agent.list', () => {
     if (world.agents === 'fail') throw new Error('no agent list')
+    if (typeof world.agents === 'function') return Promise.resolve(world.agents()).then(value => ({ value }))
     return { value: world.agents ?? [] }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -2815,3 +2817,195 @@ for (const surface of SURFACES) {
     expect(seen.status.at(-1)).toBe('kitsune · Explore 1m')
   })
 }
+
+// --- what the last review of the Agents section left open
+
+for (const surface of SURFACES) {
+  test(`on ${surface}, a run's status line still shows on an engine without the agent list`, async ($, on) => {
+    const { seen } = setup(on, { file: BUILD_RUN, agents: 'fail' })
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune alpha · build'])
+  })
+
+  test(`on ${surface}, an agent-list answer that arrives after a newer one changes nothing`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    // The first read answers late and still names the agent. The reads asked after it answer at once: it has ended.
+    let reads = 0
+    world.agents = async () => {
+      reads += 1
+      if (reads > 1) return []
+      await clock.sleep(500)
+      return [EXPLORE]
+    }
+    const first = $.turn.start(AGENT_START)
+    await clock.settle()
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    await clock.advance(500)
+    await first
+    expect(seen.opened).toEqual([])
+    expect(seen.status).toEqual([undefined])
+  })
+
+  test(`on ${surface}, a status read that answers late does not overwrite the status of a newer read`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    await startOn($, surface)
+    // The main turn's end reads the list for the status and gets its answer late: no agent. An agent starts meanwhile.
+    let reads = 0
+    world.agents = async () => {
+      reads += 1
+      if (reads > 1) return [EXPLORE]
+      await clock.sleep(500)
+      return []
+    }
+    const ended = $.turn.complete(TURN_END)
+    await clock.settle()
+    await $.turn.start(AGENT_START)
+    await clock.advance(500)
+    await ended
+    expect(seen.status).toEqual([undefined, 'kitsune · Explore 0m'])
+  })
+
+  test(`on ${surface}, a heartbeat that finds the last one still reading the agent list starts no second read`, async ($, on) => {
+    const world: World = { agents: [EXPLORE] }
+    const { clock } = setup(on, world)
+    await startOn($, surface)
+    // The first tick's read takes a second and a half, so the second tick finds it under way.
+    let reads = 0
+    world.agents = async () => {
+      reads += 1
+      if (reads === 1) await clock.sleep(1500)
+      return [EXPLORE]
+    }
+    await clock.advance(1000)
+    await clock.advance(1000)
+    expect(reads).toBe(1)
+    await clock.advance(1000)
+    expect(reads).toBe(2)
+  })
+
+  test(`on ${surface}, a heartbeat read that never answers is given up after ten ticks`, async ($, on) => {
+    const world: World = { agents: [EXPLORE] }
+    const { clock } = setup(on, world)
+    await startOn($, surface)
+    // The first tick's read stays out for the whole test. The polls at 5 and 10 seconds read too, so the count is relative.
+    let reads = 0
+    world.agents = async () => {
+      reads += 1
+      if (reads === 1) await clock.sleep(3600000)
+      return [EXPLORE]
+    }
+    for (let i = 0; i < 10; i++) await clock.advance(1000)
+    const before = reads
+    await clock.advance(1000)
+    expect(reads).toBe(before + 1)
+  })
+
+  test(`on ${surface}, a status whose pane answer comes late does not overwrite a newer status`, async ($, on) => {
+    const world: World = {}
+    const { seen, clock } = setup(on, world)
+    // The first question about the pane answers late: not drawn.
+    let asks = 0
+    on('ui.panes', async () => {
+      asks += 1
+      if (asks === 1) await clock.sleep(500)
+      return { value: [] }
+    })
+    await startOn($, surface)
+    world.agents = [EXPLORE]
+    const first = $.turn.start(AGENT_START)
+    await clock.settle()
+    // The agent has ended before that answer arrives: the newer status is the empty one.
+    world.agents = []
+    await $.turn.complete({ ...TURN_END, agentId: 'a1' })
+    await clock.advance(500)
+    await first
+    expect(seen.status).toEqual([undefined])
+  })
+
+  test(`on ${surface}, a pane row without the shown field counts as drawn, so there is no hint`, async ($, on) => {
+    const { seen } = setup(on, {
+      panes: [{ id: 'kitsune', title: 'Kitsune', isFocused: false, isPlaced: true } as never],
+      agents: [EXPLORE],
+    })
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · Explore 0m'])
+  })
+
+  test(`on ${surface}, the status line keeps the hint while the pane is a tab behind another pane`, async ($, on) => {
+    const { seen } = setup(on, {
+      panes: [{ id: 'kitsune', title: 'Kitsune', isShown: false, isFocused: false, isPlaced: true }],
+      agents: [EXPLORE],
+    })
+    await startOn($, surface)
+    expect(seen.status).toEqual(['kitsune · Explore 0m · /kitsune opens the pane'])
+  })
+}
+
+test('a character that is no letter, mark, number, punctuation, symbol or space becomes a space in a summary', async ($, on) => {
+  // An Arabic letter mark, a word joiner, an invisible plus, a Mongolian vowel separator, a soft hyphen,
+  // a private-use character and an unassigned one.
+  setup(on, { agents: [agentInfo({ id: 'b1', type: 'Explore', status: 'waiting', label: 'a\u061cb\u2060c\u2064d\u180ee\u00adf\ue000g\u0378h' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · a b c d e f g h'])
+    await ui.unmount()
+  }
+})
+
+test('letters of any script, combining marks, numbers, punctuation and emoji in a summary stay as they are', async ($, on) => {
+  setup(on, { agents: [agentInfo({ id: 'b1', type: 'Explore', status: 'waiting', label: 'Grüße, 日本語 №5 (ok) 👍🏽 e\u0301' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · Grüße, 日本語 №5 (ok) 👍🏽 e\u0301'])
+    await ui.unmount()
+  }
+})
+
+test('a long denial is cut by characters, so an emoji at the cut is not split', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.deny = `${'x'.repeat(89)}😀 and more`
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  world.deny = undefined
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    expect(texts.filter(text => text.startsWith('Bash ls: '))).toEqual([`Bash ls: ${'x'.repeat(89)}…`])
+    await ui.unmount()
+  }
+})
+
+test('a denial with a line break and a bidi control draws as one plain line in the box', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.deny = 'Review gate:\u202e no\n/code-review'
+  await $.tool.call({ tool: 'Bash', command: 'git commit\n-m one' })
+  world.deny = undefined
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
+    expect(texts.filter(text => text.includes('Review gate'))).toEqual(['Bash git commit -m one: Review gate:  no /code-review'])
+    await ui.unmount()
+  }
+})
+
+test('the transcript button\'s label is cut at the pane\'s edge', async ($, on) => {
+  setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 12 } })
+    await ui.press({ key: 'agent:a1' })
+    expect((await ui.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('  Show tran…')
+    await ui.press({ key: 'agent:a1' })
+    await ui.unmount()
+  }
+})
