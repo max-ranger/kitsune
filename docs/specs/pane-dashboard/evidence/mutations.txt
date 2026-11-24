@@ -1,0 +1,16 @@
+mutation runs on a copy of the plugin folder in a temp directory, 'claude plugin test' result
+ask_ms:  240 pass  2 fail 
+ask_ms_big:  237 pass  5 fail 
+fin30:  240 pass  2 fail 
+rows12:  240 pass  2 fail 
+fin8:  241 pass  1 fail 
+warn:  241 pass  1 fail 
+action80b:  241 pass  1 fail 
+action_nocut:  241 pass  1 fail 
+wait_plural2:  239 pass  3 fail 
+earlier5:  240 pass  2 fail 
+sum6:  241 pass  1 fail 
+r11_live:  240 pass  2 fail 
+r12_sec:  238 pass  4 fail 
+r13_zero:  238 pass  4 fail 
+action80 (cut in the run-log line, not R31): 242 pass 0 fail, wrong site, not a gap

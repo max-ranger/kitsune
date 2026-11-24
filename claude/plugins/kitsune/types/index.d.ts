@@ -43,6 +43,21 @@ export type Run = {
   updated: number
 }
 
+// An agent of the session that ended, as the pane's Finished section lists it. Newest last, at most 30.
+// `result` comes from the first source that gave one: the engine's list, the agent's turn end, its Agent call.
+export type EndedAgent = {
+  id: string
+  type: string
+  model?: string
+  // The runbook step of the run it worked for, when it was a run's agent.
+  step?: string
+  startedAt: number
+  endedAt: number
+  result?: 'completed' | 'failed' | 'killed'
+  // Its token count when it was last seen in the list.
+  tokens: number
+}
+
 // The brain's state file, brain/.kitsune/state.json, as the retain writes it and the pane reads it.
 export type BrainWrite = { at: string; op: string; path: string }
 
@@ -63,8 +78,10 @@ declare module 'claude-code' {
       runs: Shaped<Run[]>
       queue: Shaped<string[]>
       opened: Shaped<string>
-      // Rows Max unfolded or folded again: step rows keyed `<feature>@<started>/<step>`, agent rows `agent:<id>`. Absent is folded.
+      // Agent cards Max unfolded or folded again, keyed `agent:<id>`. Absent is folded.
+      // Step keys an older version stored (`<feature>@<started>/<step>`) are ignored.
       expanded: Shaped<Record<string, boolean>>
+      finished: Shaped<EndedAgent[]>
     }
   }
 }

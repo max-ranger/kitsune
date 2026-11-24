@@ -40,13 +40,15 @@ test('without a pipeline file the pane says so, on every surface', async ($, on)
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('process.run', gitDir)
   on('fs.exists', () => ({ value: false }))
+  on('agent.list', () => ({ value: [] }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /No pipeline/ }))?.text).toContain('No pipeline has run')
+    expect(await rows(ui, 'hint')).toEqual(['No pipeline has run in this session.', '/kitsune:feature or /kitsune:pipeline starts one, /kitsune:queue lines them up.'])
+    for (const hint of ((await ui.find({ key: 'hint' }))?.children ?? []) as Node[]) expect(hint.props?.dimColor).toBe(true)
     await ui.unmount()
   }
 })
@@ -64,9 +66,10 @@ test('a pipeline file becomes a row with feature and stage', async ($, on) => {
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const row = await ui.find({ type: 'Text', text: /client-update-nudges/ })
-    expect(row?.text).toContain('client-update-nudges · review')
-    expect(row?.text).toContain('fix 1/3')
+    const row = await runTitle(ui)
+    expect(row).toMatch(/^client-update-nudges  running  /)
+    expect(row).toContain('fix 1/3')
+    expect(await segments(ui)).toContain('shape ✔')
     await ui.unmount()
   }
 })
@@ -185,6 +188,9 @@ type World = {
   openFails?: number
   // Set, the session's Agent calls run in the foreground: this runs inside the call, which then answers completed.
   foreground?: (toolUseId: string) => Promise<void>
+  spawnStatus?: string
+  // Set, an agent's own tool call runs this before it answers, so the test can hold it.
+  hold?: (input: Record<string, unknown>) => Promise<void>
 }
 
 // Basic Memory's config names the brain, so the mod reads its state file there.
@@ -198,6 +204,11 @@ const ICON = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDw
 const run = (stdout: string, exitCode = 0) => ({
   value: { exitCode, stdout, stderr: exitCode ? 'failed' : '', isStdoutTruncated: false, isStderrTruncated: false },
 })
+
+// The runs the mod wrote last, as setup's hook on state writes saw them.
+let lastRuns: unknown[] = []
+// How many state writes setup's hook saw.
+let stateWrites = 0
 
 // Everything beneath the mod: git and gh answer from `world`, the rest is recorded.
 function setup(on: On, world: World) {
@@ -213,6 +224,14 @@ function setup(on: On, world: World) {
   }
   const gate = { releaseGh: (): void => {} }
   const clock = mock.clock(on, { now: NOW })
+  lastRuns = []
+  stateWrites = 0
+  on('state.set', ($, e, next) => {
+    stateWrites += 1
+    // A shaped value is written as its shape and the value.
+    if ((e as { key?: string }).key === 'runs') lastRuns = (e as { value: { value: unknown[] } }).value.value
+    return next(e)
+  })
   on('session.cwd', () => ({ value: world.cwd ?? '/repo' }))
   on('ui.status', (_, e) => {
     seen.status.push((e as { text?: string }).text)
@@ -265,9 +284,10 @@ function setup(on: On, world: World) {
   // The engine launches every subagent in the background: the Agent call answers at once.
   on('tool.call', async (_, e) => {
     if (world.deny && e.tool !== 'Agent') return { deny: world.deny }
+    if (world.hold && e.agentId !== undefined) await world.hold(e as Record<string, unknown>)
     if (e.tool !== 'Agent' || e.agentId !== undefined) return { result: 'ok', text: 'ok' }
     const agentId = world.agentIds?.shift() ?? 'a1'
-    if (!world.foreground) return { result: { status: 'async_launched', agentId }, text: 'Async agent launched successfully' }
+    if (!world.foreground) return { result: { status: world.spawnStatus ?? 'async_launched', agentId }, text: 'Async agent launched successfully' }
     await world.foreground(e.tool_use_id)
     return { result: { status: 'completed', agentId }, text: 'done' }
   })
@@ -472,7 +492,7 @@ test('a merge in the primary checkout moves to the base, deletes the branch, mar
   expect(seen.toasts[0]).toContain('merged')
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /alpha/ }))?.text).toContain('✔ alpha · merged')
+  expect(await runTitle(ui)).toBe('alpha  merged   PR 7')
   await ui.unmount()
 
   // The file still says done. The retro's turn ends, so the session is idle and a poll that
@@ -483,7 +503,7 @@ test('a merge in the primary checkout moves to the base, deletes the branch, mar
   expect(seen.commands.length).toBe(cleanup)
   expect(seen.submitted).toEqual([RETRO])
   const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await after.find({ type: 'Text', text: /alpha/ }))?.text).toContain('alpha · merged')
+  expect(await runTitle(after)).toBe('alpha  merged   PR 7')
   await after.unmount()
 })
 
@@ -697,7 +717,7 @@ test('a worktree move in the same repo reads the pipeline file of the new git di
   const { clock } = setup(on, world)
   await start($)
   const before = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await before.find({ type: 'Text', text: /alpha/ })).toBeUndefined()
+  expect(await runTitle(before)).toBeUndefined()
   await before.unmount()
 
   world.cwd = '/repo/.claude/worktrees/w1'
@@ -705,7 +725,7 @@ test('a worktree move in the same repo reads the pipeline file of the new git di
   world.absoluteGitDir = '/repo/.git/worktrees/w1'
   await clock.advance(10000)
   const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await after.find({ type: 'Text', text: /alpha/ }))?.text).toContain('alpha · done')
+  expect(await runTitle(after)).toBe('alpha  done   PR 7')
   await after.unmount()
 })
 
@@ -1062,7 +1082,7 @@ test('a merge stays merged in the pane when the file says the last send-back sto
   await clock.advance(TWO_MINUTES)
   await clock.advance(10000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /alpha/ }))?.text).toContain('✔ alpha · merged')
+  expect(await runTitle(ui)).toBe('alpha  merged   PR 7')
   await ui.unmount()
 })
 
@@ -1233,6 +1253,88 @@ const ACTIVE_FIX = {
   ],
 }
 
+// --- reading the drawn pane
+
+type Node = { type: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
+type Found = { text: string; key?: string; props: Record<string, unknown>; children: unknown[] }
+type Drawn = {
+  find: (q: { type?: string; key?: string; text?: string | RegExp }) => Promise<Found | undefined>
+  findAll: (q: { type?: string; key?: string; text?: string | RegExp }) => Promise<Found[]>
+  drawn: () => Promise<unknown>
+}
+
+const textOf = (node: unknown): string => {
+  if (typeof node === 'string') return node
+  if (!node || typeof node !== 'object') return ''
+  const element = node as Node
+  // A Button with one string child carries it as its label.
+  if (!element.children?.length && typeof element.props?.label === 'string') return element.props.label
+  return (element.children ?? []).map(textOf).join('')
+}
+
+// Each row of an element in document order: an outermost Text or Button, as the text it shows.
+const rowsOf = (node: unknown): string[] => {
+  if (!node || typeof node !== 'object') return []
+  const element = node as Node
+  if (element.type === 'Text' || element.type === 'Button') return [textOf(element)]
+  return (element.children ?? []).flatMap(rowsOf)
+}
+
+// A section's rows, its title first, or undefined when the section is not drawn.
+const rows = async (ui: Drawn, key: string): Promise<string[] | undefined> => {
+  const found = await ui.find({ key })
+  return found ? rowsOf(found) : undefined
+}
+
+// A Text carries no key of its own, so a section's title is its first row.
+const runTitle = async (ui: Drawn): Promise<string | undefined> => (await rows(ui, 'run'))?.[0]
+
+// The first Text of a section's box, as drawn.
+const firstText = async (ui: Drawn, key: string): Promise<Node | undefined> =>
+  ((await ui.find({ key }))?.children ?? []).find((child): child is Node => typeof child === 'object' && (child as Node).type === 'Text')
+
+// The header's word, the Text beside the icon.
+const word = async (ui: Drawn): Promise<Node | undefined> => (((await ui.find({ key: 'header' }))?.children ?? []) as Node[]).find(child => child.type === 'Text' && textOf(child) !== '=^.^=')
+
+// The run card's badge: the part of its title row drawn on a background.
+const badge = async (ui: Drawn): Promise<Node | undefined> =>
+  ((await firstText(ui, 'run'))?.children ?? []).find((child): child is Node => typeof child === 'object' && !!(child as Node).props?.backgroundColor)
+
+// The stage bar's segments, each as its rows joined by ' | '.
+const segments = async (ui: Drawn): Promise<string[]> => ((await ui.find({ key: 'stages' }))?.children ?? []).map(segment => rowsOf(segment).join(' | '))
+
+// Every bar under an element: a Box whose one child is a Box with a background and a width. Its fill as width and tone.
+const barsOf = (node: unknown): Array<{ width: unknown; tone: unknown; track: unknown }> => {
+  if (!node || typeof node !== 'object') return []
+  const element = node as Node
+  const kids = (element.children ?? []).filter((child): child is Node => typeof child === 'object' && child !== null)
+  const [fill] = kids
+  if (element.type === 'Box' && kids.length === 1 && fill?.type === 'Box' && fill.props?.backgroundColor && fill.props?.width !== undefined && !(fill.children ?? []).length) {
+    return [{ width: fill.props.width, tone: fill.props.backgroundColor, track: element.props?.backgroundColor }]
+  }
+  return kids.flatMap(barsOf)
+}
+
+const tiles = async (ui: Drawn): Promise<string[]> => ((await ui.find({ key: 'tiles' }))?.children ?? []).map(tile => rowsOf(tile).join(' | '))
+
+// The run history's agents as the mod last wrote them to its state: type, model, the entry it started under,
+// its minutes once ended, its last tool and its status. The pane no longer draws the history, so the test reads the write.
+const history = (): string[] =>
+  (lastRuns as Array<{ stages: Array<{ name: string }>; agents: Array<{ type: string; model: string; entry: number; startedAt: number; endedAt?: number; lastTool: string; status: string }> }>).flatMap(run =>
+    run.agents.map(agent =>
+      [
+        agent.type.replace(/^kitsune:/, ''),
+        agent.model,
+        run.stages[agent.entry]?.name ?? 'no entry',
+        agent.endedAt !== undefined ? `${Math.floor((agent.endedAt - agent.startedAt) / 60000)}m` : '',
+        agent.lastTool,
+        agent.status,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ),
+  )
+
 test('the first row is the icon on every surface, with a word beside it that says whether a run is on', async ($, on) => {
   const world: World = { file: DONE }
   const { clock } = setup(on, world)
@@ -1241,9 +1343,9 @@ test('the first row is the icon on every surface, with a word beside it that say
   const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const image = await terminal.find({ type: 'Image' })
   expect(image?.props).toMatchObject({ source: { png: ICON }, rows: 2, alt: 'Kitsune' })
-  const idle = await terminal.find({ type: 'Text', text: 'idle' })
-  expect(idle?.text).toBe('idle')
-  expect(idle?.props.dimColor).toBe(true)
+  const idle = await word(terminal)
+  expect(textOf(idle)).toBe('idle')
+  expect(idle?.props?.dimColor).toBeUndefined()
   expect(await terminal.find({ type: 'Text', text: /\^\.\^/ })).toBeUndefined()
   await terminal.unmount()
 
@@ -1260,10 +1362,29 @@ test('the first row is the icon on every surface, with a word beside it that say
   await clock.advance(5000)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const running = await ui.find({ type: 'Text', text: 'running' })
-    expect(running?.text).toBe('running')
-    expect(running?.props.dimColor).toBeFalsy()
+    const running = await word(ui)
+    expect(textOf(running)).toBe('running')
+    expect(running?.props?.dimColor).toBeUndefined()
+    expect((running?.children?.[0] as Node).props).toMatchObject({ weight: 'bold', color: 'success' })
     expect(await ui.find({ type: 'Text', text: 'idle' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('the header word is working while agents work outside a run, and idle beside an idle teammate', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(textOf(await word(ui))).toBe('working')
+    await ui.unmount()
+  }
+  world.agents = [agentInfo({ id: 't1', type: 'teammate', status: 'idle' })]
+  await clock.advance(5000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(textOf(await word(ui))).toBe('idle')
     await ui.unmount()
   }
 })
@@ -1276,12 +1397,12 @@ test('an icon file that cannot be read leaves the text mark on every surface', a
     expect((await ui.find({ type: 'Text', text: /\^\.\^/ }))?.text).toBe('=^.^=')
     expect(await ui.find({ type: 'Image' })).toBeUndefined()
     expect(await ui.find({ type: 'Svg' })).toBeUndefined()
-    expect((await ui.find({ type: 'Text', text: 'idle' }))?.props.dimColor).toBe(true)
+    expect(textOf(await word(ui))).toBe('idle')
     await ui.unmount()
   }
 })
 
-test('the running step carries a spinner that moves once a second, the box is gone, and nothing redraws while no run is on', async ($, on) => {
+test('the running step carries a spinner that moves once a second, the denials box is absent, and nothing redraws while no run is on', async ($, on) => {
   let redraws = 0
   on('ui.invalidate', () => {
     redraws += 1
@@ -1299,12 +1420,12 @@ test('the running step carries a spinner that moves once a second, the box is go
   await clock.advance(1000)
   const glyphs = async (): Promise<string> => {
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const row = (await ui.find({ type: 'Button', key: 'alpha/review' }))?.text ?? ''
+    const review = (await segments(ui))[2] ?? ''
     expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
-    expect(await ui.find({ key: 'now' })).toBeUndefined()
+    expect(await ui.find({ key: 'denials' })).toBeUndefined()
     await ui.unmount()
-    expect(row).toMatch(new RegExp(`^${GLYPH} review \\dm · fix 1/3$`))
-    return row[0]!
+    expect(review).toMatch(new RegExp(`^${GLYPH} review 4m \\| fix 1/3$`))
+    return review[0]!
   }
   const first = await glyphs()
   redraws = 0
@@ -1330,7 +1451,7 @@ test('the running step carries a spinner that moves once a second, the box is go
 const BUILD_DONE = { name: 'build', status: 'done', started: '2026-10-30T11:40:00.000Z', ended: '2026-10-30T11:52:00.000Z' }
 const REVIEW_DONE = { name: 'review', status: 'done', started: '2026-10-30T11:52:00.000Z', ended: '2026-10-30T11:56:00.000Z' }
 
-test('agents land under the step of the entry running at their call, every row starts folded, and a click stays toggled', async ($, on) => {
+test('agents are recorded under the entry running at their call, the review step counts its fix entries, and no step is pressable', async ($, on) => {
   const base = { feature: 'alpha', stage: 'review', started: '2026-10-30T11:40:00.000Z' }
   const world: World = {
     file: { ...base, stages: [BUILD_DONE, { ...REVIEW_DONE, status: 'running', ended: undefined }] },
@@ -1363,40 +1484,24 @@ test('agents land under the step of the entry running at their call, every row s
   // Review is 4 + 2 minutes of done entries and 6 of the running one at 12:04.
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await steps(ui)).toEqual([
-      '✔ shape',
-      '✔ build 12m',
-      expect.stringMatching(new RegExp(`^${GLYPH} review 12m · reviewer, builder, reviewer$`)),
-      '· verify',
-      '· ship',
-    ])
-    expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+    expect(await segments(ui)).toEqual(['shape ✔', 'build ✔ 12m', expect.stringMatching(new RegExp(`^${GLYPH} review 12m$`)), 'verify', 'ship'])
+    // No button but the agents' own: a step is not pressable.
+    expect((await ui.findAll({ type: 'Button' })).filter(button => !button.key?.startsWith('agent:'))).toEqual([])
     for (const button of await ui.findAll({ type: 'Button' })) {
       expect(button.props.hotkey).toBeUndefined()
       expect(button.props.autoFocus).toBeUndefined()
     }
     await ui.unmount()
   }
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'alpha/review' })
-  await ui.unmount()
-
-  const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await again.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual([
-    'reviewer · sonnet · 2m · Bash · done',
-    'builder · opus · 1m · failed',
-    // The history takes the last tool when the agent ends: a running one shows it in the Agents section only.
-    'reviewer · sonnet · 1m · running',
+  expect(history()).toEqual([
+    'reviewer · sonnet · review · 2m · Bash · done',
+    'builder · opus · review · 1m · failed',
+    // The history takes the last tool when the agent ends.
+    'reviewer · sonnet · review · running',
   ])
-  expect((await again.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(new RegExp(`^${GLYPH} review 12m$`))
-  expect(await again.find({ type: 'Text', text: 'review again' })).toBeUndefined()
-  await again.press({ key: 'alpha/review' })
-  expect(await again.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
-  await again.unmount()
 })
 
-test('a send-back is a new run: it starts folded after an earlier toggle and lists only its own agents', async ($, on) => {
+test('a send-back is a new run and records only its own agents', async ($, on) => {
   const world: World = {
     file: { feature: 'alpha', stage: 'review', started: '2026-10-30T11:40:00.000Z', stages: [BUILD_DONE, { ...REVIEW_DONE, status: 'running', ended: undefined }] },
     agentIds: ['a1', 'a2'],
@@ -1405,24 +1510,18 @@ test('a send-back is a new run: it starts folded after an earlier toggle and lis
   await start($)
   await $.tool.call({ tool: 'Agent', description: 'first review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
   await clock.advance(60000)
-  const first = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await first.press({ key: 'alpha/review' })
-  expect((await first.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['reviewer · sonnet · 1m · running'])
-  await first.unmount()
+  expect(history()).toEqual(['reviewer · sonnet · review · running'])
 
   world.file = { feature: 'alpha', stage: 'review', started: '2026-10-30T12:00:00.000Z', stages: [entry('fix', '12:00', '12:01'), entry('review', '12:01')] }
   await clock.advance(5000)
   await $.tool.call({ tool: 'Agent', description: 'fix it', prompt: 'p', subagent_type: 'kitsune:builder' })
-
+  expect(history()).toEqual(['builder · opus · review · running'])
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
-  expect((await ui.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(/ · builder$/)
-  await ui.press({ key: 'alpha/review' })
-  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 0m · running'])
+  expect(await segments(ui)).toEqual(['fix ✔ 1m', expect.stringMatching(new RegExp(`^${GLYPH} review 5s$`)), 'verify', 'ship'])
   await ui.unmount()
 })
 
-test('up to five earlier runs show as one line each under the latest run, and only the latest run has step rows', async ($, on) => {
+test('up to five earlier runs show as one dim row each in their own box under the latest run, and only the latest run has a card', async ($, on) => {
   const earlier = (n: number) => ({ ...DONE, feature: `r${n}`, pr: undefined, stages: [BUILD_DONE] })
   const world: World = { file: earlier(1) }
   const { clock } = setup(on, world)
@@ -1433,18 +1532,19 @@ test('up to five earlier runs show as one line each under the latest run, and on
   }
   // With nothing active, the latest is the run updated last.
   const finished = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await finished.findAll({ type: 'Text', text: / min · / })).map(line => line.text.slice(0, 4))).toEqual(['✔ r6', '✔ r5', '✔ r4', '✔ r3', '✔ r2', '✔ r1'])
-  expect((await finished.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['r6/shape', 'r6/build', 'r6/review', 'r6/verify', 'r6/ship'])
+  expect(await runTitle(finished)).toBe('r6  done   PR 7')
+  expect(await rows(finished, 'earlier')).toEqual(['Earlier runs', 'r5 · done · 12m · PR 7', 'r4 · done · 12m · PR 7', 'r3 · done · 12m · PR 7', 'r2 · done · 12m · PR 7', 'r1 · done · 12m · PR 7'])
+  for (const row of ((await finished.find({ key: 'earlier' }))?.children ?? []).slice(1) as Node[]) expect(row.props?.dimColor).toBe(true)
   await finished.unmount()
 
   world.file = ACTIVE_FIX
   await clock.advance(5000)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    // Document order: the latest run's line first, then the five newest earlier runs.
-    const lines = await ui.findAll({ type: 'Text', text: / min · / })
-    expect(lines.map(line => line.text.slice(0, 7))).toEqual(['▶ alpha', '✔ r6 · ', '✔ r5 · ', '✔ r4 · ', '✔ r3 · ', '✔ r2 · '])
-    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['alpha/shape', 'alpha/build', 'alpha/review', 'alpha/verify', 'alpha/ship'])
+    expect(await runTitle(ui)).toMatch(/^alpha  running  /)
+    expect(await rows(ui, 'earlier')).toEqual(['Earlier runs', 'r6 · done · 12m · PR 7', 'r5 · done · 12m · PR 7', 'r4 · done · 12m · PR 7', 'r3 · done · 12m · PR 7', 'r2 · done · 12m · PR 7'])
+    expect(await ui.findAll({ key: 'run' })).toHaveLength(1)
+    expect(await ui.findAll({ key: 'stages' })).toHaveLength(1)
     await ui.unmount()
   }
 })
@@ -1453,8 +1553,6 @@ test('up to five earlier runs show as one line each under the latest run, and on
 const at = (time: string) => `2026-10-30T${time}:00.000Z`
 const entry = (name: string, from: string, to?: string) => ({ name, status: to ? 'done' : 'running', started: at(from), ...(to ? { ended: at(to) } : {}) })
 const GLYPH = '[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]'
-const steps = async (ui: { findAll: (q: { type: string }) => Promise<Array<{ text: string }>> }): Promise<string[]> =>
-  (await ui.findAll({ type: 'Button' })).map(button => button.text)
 
 // The review loop of R18: two fix rounds, each a fix entry, and a fix running after verify.
 const LOOP = {
@@ -1473,7 +1571,7 @@ const LOOP = {
   ],
 }
 
-test('the runbook shows the five steps, fix rounds fill review, and the agent working now is in the Agents section under its step', async ($, on) => {
+test('the stage bar shows the five steps, fix rounds fill review, and the agent working now has a card that names its step', async ($, on) => {
   const world: World = { file: LOOP }
   const { clock, seen } = setup(on, world)
   await start($)
@@ -1487,19 +1585,11 @@ test('the runbook shows the five steps, fix rounds fill review, and the agent wo
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: surface === 'terminal' ? 'Image' : 'Svg' })).toBeDefined()
-    // Review is 15 + 15 + 15 minutes of done entries and 21 of the running fix, every row folded.
-    expect(await steps(ui)).toEqual([
-      '✔ shape',
-      '✔ build 40m',
-      expect.stringMatching(new RegExp(`^${GLYPH} review 1h06m · fix 2/3 · builder$`)),
-      '· verify',
-      '· ship',
-      expect.stringMatching(new RegExp(`^${GLYPH} review · builder · opus · 1m · Bash$`)),
-    ])
-    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['alpha/shape', 'alpha/build', 'alpha/review', 'alpha/verify', 'alpha/ship', 'agent:a1'])
-    expect((await ui.find({ type: 'Button', key: 'alpha/verify' }))?.props.dimColor).toBe(true)
-    expect(await ui.find({ key: 'now' })).toBeUndefined()
-    expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
+    // Review is 15 + 15 + 15 minutes of done entries and 21 of the running fix.
+    expect(await segments(ui)).toEqual(['shape ✔', 'build ✔ 40m', expect.stringMatching(new RegExp(`^${GLYPH} review 1h06m \\| fix 2/3$`)), 'verify', 'ship'])
+    expect(await rows(ui, 'card:a1')).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} builder · review · opus · 1m$`)), 'Bash ls'])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['agent:a1'])
+    expect(await ui.find({ key: 'denials' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
     await ui.unmount()
   }
@@ -1510,15 +1600,14 @@ test('the runbook shows the five steps, fix rounds fill review, and the agent wo
   await $.turn.complete({ ...TURN_END, agentId: 'a1' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await agentTexts(ui)).toEqual([])
-  expect((await header(ui))?.text).toBe('Agents · none working')
-  await ui.press({ key: 'alpha/review' })
-  expect((await ui.find({ type: 'Button', key: 'alpha/review' }))?.text).toMatch(new RegExp(`^${GLYPH} review 1h06m · fix 2/3$`))
-  // The background agent's history row took its last tool at its turn's end.
-  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 1m · Bash · done'])
+  expect(await ui.find({ key: 'working' })).toBeUndefined()
+  expect(await rows(ui, 'finished')).toEqual(['Finished · 1', '✔ builder · review · 1m'])
   await ui.unmount()
+  // The background agent's history row took its last tool at its turn's end.
+  expect(history()).toEqual(['builder · opus · fix · 1m · Bash · done'])
 })
 
-test('a send-back\'s runbook is fix, review, verify and ship, and an entry of another name fills nothing', async ($, on) => {
+test('a send-back\'s stage bar is fix, review, verify and ship, and an entry of another name fills nothing', async ($, on) => {
   const file = {
     feature: 'alpha',
     stage: 'fix',
@@ -1530,68 +1619,97 @@ test('a send-back\'s runbook is fix, review, verify and ship, and an entry of an
   const { clock } = setup(on, world)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await steps(ui)).toEqual(['✔ fix 10m', expect.stringMatching(new RegExp(`^${GLYPH} review 15m · fix 1/3$`)), '· verify', '· ship'])
-  expect(await ui.find({ type: 'Button', key: 'alpha/shape' })).toBeUndefined()
+  expect(await segments(ui)).toEqual(['fix ✔ 10m', expect.stringMatching(new RegExp(`^${GLYPH} review 15m \\| fix 1/3$`)), 'verify', 'ship'])
   await ui.unmount()
 
   // Between two entries nothing runs: an entry still to come and one of another name fill no step.
   world.file = { ...file, stage: 'review', fixRounds: 0, stages: [entry('fix', '11:30', '11:40'), entry('lint', '11:40', '11:45'), { name: 'review', status: 'todo' }] }
   await clock.advance(5000)
   const between = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await steps(between)).toEqual(['✔ fix 10m', '· review', '· verify', '· ship'])
+  expect(await segments(between)).toEqual(['fix ✔ 10m', 'review', 'verify', 'ship'])
   await between.unmount()
 })
 
-test('a run that ended keeps its runbook with its final marks and has no box, a stopped one stops its running step', async ($, on) => {
+test('a finished run shows its totals and where the time went instead of the stage bar, a stopped one keeps its bar with the running step stopped', async ($, on) => {
   const stages = [entry('build', '11:00', '11:30'), entry('review', '11:30', '11:40'), entry('verify', '11:40', '11:50'), entry('ship', '11:50', '11:55')]
   const world: World = { file: { ...DONE, stages } }
   const { clock } = setup(on, world)
   await start($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await steps(ui)).toEqual(['✔ shape', '✔ build 30m', '✔ review 10m', '✔ verify 10m', '✔ ship 5m'])
-  expect(await ui.find({ key: 'now' })).toBeUndefined()
-  await ui.unmount()
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ key: 'stages' })).toBeUndefined()
+    expect(await tiles(ui)).toEqual(['Agent time | 55m', 'Fix rounds | 0 of 3'])
+    expect(await rows(ui, 'run')).toEqual(['alpha  done   PR 7', 'Agent time', '55m', 'Fix rounds', '0 of 3', 'Where the time went', 'build 30m   review 10m   verify 10m   ship 5m'])
+    // 30, 10, 10 and 5 of 55 minutes, in whole percent.
+    expect(barsOf((await ui.find({ key: 'run' }))!).length).toBe(0)
+    const split = await ui.find({ key: 'split' })
+    expect(((split?.children ?? []) as Node[]).map(part => [part.props?.width, part.props?.backgroundColor])).toEqual([
+      ['54%', 'claude'],
+      ['18%', 'suggestion'],
+      ['18%', 'success'],
+      ['9%', 'merged'],
+    ])
+    expect(await ui.find({ key: 'denials' })).toBeUndefined()
+    await ui.unmount()
+  }
 
   world.file = { ...DONE, stage: 'stopped', stages: [stages[0], entry('review', '11:30')] }
   await clock.advance(5000)
-  const stopped = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await steps(stopped)).toEqual(['✔ shape', '✔ build 30m', '■ review', '· verify', '· ship'])
-  expect(await stopped.find({ key: 'now' })).toBeUndefined()
-  await stopped.unmount()
+  for (const surface of SURFACES) {
+    const stopped = await $.ui.mount({ ...PANE, surface })
+    expect(await segments(stopped)).toEqual(['shape ✔', 'build ✔ 30m', '■ review', 'verify', 'ship'])
+    expect(await tiles(stopped)).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+    expect(await stopped.find({ key: 'split' })).toBeUndefined()
+    expect(await stopped.find({ key: 'denials' })).toBeUndefined()
+    await stopped.unmount()
+  }
 })
 
+// Counts the pane's real draws: each draw reads the fold state once, and nothing else reads it unpressed.
+const countDraws = (on: On): { n: number } => {
+  const draws = { n: 0 }
+  on('state.get', ($, e, next) => {
+    if ((e as { key?: string }).key === 'expanded') draws.n += 1
+    return next(e)
+  })
+  return draws
+}
+
 test('with no run on and no agent working, a tool call of the session or of a subagent redraws nothing', async ($, on) => {
+  const draws = countDraws(on)
   const { clock } = setup(on, { file: DONE })
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
-  expect(await line()).toContain('alpha · done · 60 min')
+  expect(await runTitle(ui)).toBe('alpha  done   PR 7')
 
-  // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
   await clock.advance(90000)
+  draws.n = 0
   await $.tool.call({ tool: 'Bash', command: 'git status' })
   await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'zz' } as never)
   await $.turn.complete({ ...TURN_END, agentId: 'zz', usage: { input_tokens: 5, output_tokens: 5 } } as never)
   await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
-  expect(await line()).toContain('alpha · done · 60 min')
+  await runTitle(ui)
+  expect(draws.n).toBe(0)
   await ui.unmount()
 })
 
 test('a finished run polled again with no change leaves a mounted pane as drawn, a new stage redraws it', async ($, on) => {
+  const draws = countDraws(on)
   const world: World = { file: DONE }
   const { clock } = setup(on, world)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
-  expect(await line()).toContain('alpha · done · 60 min')
+  expect(await runTitle(ui)).toBe('alpha  done   PR 7')
 
-  // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
+  draws.n = 0
   await clock.advance(90000)
-  expect(await line()).toContain('alpha · done · 60 min')
+  await runTitle(ui)
+  expect(draws.n).toBe(0)
 
   world.file = { ...DONE, stage: 'stopped' }
   await clock.advance(5000)
-  expect(await line()).toContain('alpha · stopped · 62 min')
+  expect(await runTitle(ui)).toBe('alpha  stopped   PR 7')
+  expect(draws.n).toBe(1)
   await ui.unmount()
 })
 
@@ -1604,10 +1722,8 @@ test('with no run on, an agent of another type, its tool call and its turn end r
   const { clock, seen } = setup(on, { file: DONE, agentIds: ['x1'] })
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const line = async (): Promise<string> => (await ui.find({ type: 'Text', text: /alpha/ }))?.text ?? ''
-  // The minutes come from the clock at the moment of drawing: a pane drawn again would read 62.
   await clock.advance(90000)
-  expect(await line()).toContain('alpha · done · 60 min')
+  expect(await runTitle(ui)).toBe('alpha  done   PR 7')
 
   redraws = 0
   seen.status.length = 0
@@ -1616,20 +1732,21 @@ test('with no run on, an agent of another type, its tool call and its turn end r
   await $.turn.complete({ ...TURN_END, agentId: 'x1' })
   expect(redraws).toBe(0)
   expect(seen.status.filter(Boolean)).toEqual([])
-  expect(await line()).toContain('alpha · done · 60 min')
+  expect(await runTitle(ui)).toBe('alpha  done   PR 7')
   expect(await ui.find({ type: 'Text', text: /Explore/ })).toBeUndefined()
   await ui.unmount()
 })
 
-test('a session that did not claim the run lists no agent in it, though the file names the run as running', async ($, on) => {
+test('a session that did not claim the run records no agent in it, though the file names the run as running', async ($, on) => {
   const stages = [entry('build', '11:40')]
   const { clock } = setup(on, { file: { feature: 'alpha', stage: 'build', started: at('11:40'), stages } })
   await start($)
   await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await steps(ui)).toEqual(['✔ shape', expect.stringMatching(new RegExp(`^${GLYPH} build 20m$`)), '· review', '· verify', '· ship'])
+  expect(await segments(ui)).toEqual(['shape ✔', expect.stringMatching(new RegExp(`^${GLYPH} build 20m$`)), 'review', 'verify', 'ship'])
   await ui.unmount()
+  expect(history()).toEqual([])
 })
 
 test('a run that stops while an agent runs ends the agent as failed and stops its time', async ($, on) => {
@@ -1640,12 +1757,9 @@ test('a run that stops while an agent runs ends the agent as failed and stops it
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.file = { feature: 'alpha', stage: 'stopped', started: at('11:40'), stages }
   await clock.advance(5000)
-  // Ten minutes later the row still reads the time of the stop.
+  // Ten minutes later the history still holds the time of the stop.
   await clock.advance(600000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toEqual(['builder · opus · 0m · failed'])
-  await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · 0m · failed'])
 })
 
 test('an agent spawned during build stays under build when the file moves on to review', async ($, on) => {
@@ -1656,24 +1770,14 @@ test('an agent spawned during build stays under build when the file moves on to 
   world.file = { feature: 'alpha', stage: 'review', started: at('11:40'), stages: [entry('build', '11:40', '11:50'), entry('review', '11:50')] }
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await steps(ui)).toEqual([
-    '✔ shape',
-    expect.stringMatching(/^✔ build 10m · builder$/),
-    expect.stringMatching(new RegExp(`^${GLYPH} review 10m$`)),
-    '· verify',
-    '· ship',
-  ])
-  await ui.press({ key: 'alpha/review' })
-  expect(await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).toEqual([])
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll({ type: 'Text', text: / · (running|done|failed)$/ })).map(row => row.text)).toHaveLength(1)
+  expect(await segments(ui)).toEqual(['shape ✔', 'build ✔ 10m', expect.stringMatching(new RegExp(`^${GLYPH} review 10m$`)), 'verify', 'ship'])
   await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · running'])
 })
 
-const AGENT_ROWS = { type: 'Text', text: / · (running|done|failed)$/ } as const
 const BUILD_RUN = { feature: 'alpha', stage: 'build', started: at('11:40'), stages: [entry('build', '11:40')] }
 
-test('a kitsune: agent spawned while no file names a running run shows in the Agents section, and there is no box', async ($, on) => {
+test('a kitsune: agent spawned while no file names a running run shows as a card, and there is no denials box', async ($, on) => {
   const world: World = {}
   setup(on, world)
   await start($)
@@ -1682,12 +1786,12 @@ test('a kitsune: agent spawned while no file names a running run shows in the Ag
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} builder · opus · 0s$`))])
-    expect(await ui.find({ key: 'now' })).toBeUndefined()
+    expect(await ui.find({ key: 'denials' })).toBeUndefined()
     await ui.unmount()
   }
 })
 
-test('an agent of another type spawned during a run this session owns names its step in the Agents section and lands under its step', async ($, on) => {
+test('an agent of another type spawned during a run this session owns names its step on its card and in the history', async ($, on) => {
   const world: World = { file: BUILD_RUN, agentIds: ['a1', 'a2'] }
   const { seen } = setup(on, world)
   await start($)
@@ -1699,13 +1803,12 @@ test('an agent of another type spawned during a run this session owns names its 
   await $.tool.call({ tool: 'Agent', description: 'look around', prompt: 'p', subagent_type: 'Explore' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await agentTexts(ui)).toEqual([
-    expect.stringMatching(new RegExp(`^${GLYPH} build · builder · 0s$`)),
-    expect.stringMatching(new RegExp(`^${GLYPH} build · Explore · 0s$`)),
+    expect.stringMatching(new RegExp(`^${GLYPH} builder · build · 0s$`)),
+    expect.stringMatching(new RegExp(`^${GLYPH} Explore · build · 0s$`)),
   ])
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running', 'Explore · inherit · 0m · running'])
-  expect(seen.status).toContain('kitsune alpha · build · 2 agents')
   await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · running', 'Explore · inherit · build · running'])
+  expect(seen.status).toContain('kitsune alpha · build · 2 agents')
 })
 
 test('a poll that catches the file half written changes nothing, and the agent ends done later', async ($, on) => {
@@ -1716,15 +1819,14 @@ test('a poll that catches the file half written changes nothing, and the agent e
   world.garbled = true
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m · builder$`))
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running'])
+  expect((await segments(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
+  await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · running'])
 
   world.garbled = false
   await clock.advance(5000)
   await $.turn.complete({ ...TURN_END, agentId: 'a1' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · done'])
-  await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · 0m · done'])
 })
 
 test('a file that stays unreadable for four polls stops the run, fails its agent and ends the heartbeat', async ($, on) => {
@@ -1739,11 +1841,11 @@ test('a file that stays unreadable for four polls stops the run, fails its agent
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.garbled = true
   for (let i = 0; i < 3; i++) await clock.advance(5000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · running'])
+  expect(history()).toEqual(['builder · opus · build · running'])
   await clock.advance(5000)
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · failed'])
+  expect(history()).toEqual(['builder · opus · build · 0m · failed'])
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await runTitle(ui)).toBe('alpha  stopped ')
   redraws = 0
   await clock.advance(10000)
   expect(redraws).toBe(0)
@@ -1762,10 +1864,7 @@ test('unreadable polls are counted in a row, a readable poll starts the count ag
     world.garbled = false
     await clock.advance(5000)
   }
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual([expect.stringMatching(/^builder · opus · \dm · running$/)])
-  await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · running'])
 })
 
 test('a file that vanishes ends the running agent of the run as failed', async ($, on) => {
@@ -1775,10 +1874,7 @@ test('a file that vanishes ends the running agent of the run as failed', async (
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.file = undefined
   await clock.advance(5000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 0m · failed'])
-  await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · 0m · failed'])
 })
 
 test('a run that turns stale while an agent runs ends the agent as failed and stops its time', async ($, on) => {
@@ -1787,10 +1883,7 @@ test('a run that turns stale while an agent runs ends the agent as failed and st
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   await clock.advance(120000)
   await clock.advance(600000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'alpha/build' })
-  expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['builder · opus · 1m · failed'])
-  await ui.unmount()
+  expect(history()).toEqual(['builder · opus · build · 1m · failed'])
 })
 
 test('a run that ends while another type\'s agent runs: its calls and turn end redraw nothing, and a later run does not inherit it', async ($, on) => {
@@ -1815,20 +1908,19 @@ test('a run that ends while another type\'s agent runs: its calls and turn end r
   world.file = { feature: 'beta', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 0m$`))
+  expect((await segments(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 10s$`))
   expect(await ui.find({ type: 'Text', text: /Explore/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
   await ui.unmount()
 })
 
-test('two presses on a step row without a redraw between fold it again', async ($, on) => {
-  setup(on, { file: BUILD_RUN })
+test('two presses on a card\'s first row without a redraw between fold it again', async ($, on) => {
+  setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting', label: 'one\ntwo' })] })
   await start($)
-  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   // Both presses reach the handler of the same draw.
-  await Promise.all([ui.press({ key: 'alpha/build' }), ui.press({ key: 'alpha/build' })])
-  expect(await ui.findAll(AGENT_ROWS)).toEqual([])
+  await Promise.all([ui.press({ key: 'agent:a1' }), ui.press({ key: 'agent:a1' })])
+  expect(await ui.find({ type: 'Button', key: 'agent:a1/view' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1851,12 +1943,9 @@ const BRAIN = {
   ],
 }
 
-const brainLines = async (ui: { findAll: (q: { type: string }) => Promise<Array<{ text: string }>> }): Promise<string[]> => {
-  const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-  return texts.slice(texts.findIndex(text => text === 'Brain'))
-}
+const brainLines = async (ui: Drawn): Promise<string[]> => (await rows(ui, 'brain')) ?? []
 
-test('the brain section under the runs shows notes per space, the last retain and five recent writes', async ($, on) => {
+test('the brain box shows notes per space, the last retain and five recent writes, with the ages dim', async ($, on) => {
   const world: World = { file: DONE, brain: JSON.stringify(BRAIN) }
   setup(on, world)
   await start($)
@@ -1872,20 +1961,26 @@ test('the brain section under the runs shows notes per space, the last retain an
       '1h30m ago · write · sessions/2026-10-30-kitsune.md',
       '1h30m ago · edit · tasks/brain-pane.md',
     ])
-    expect((await ui.find({ type: 'Text', text: /No brain state/ }))).toBeFalsy()
+    const box = (await ui.find({ key: 'brain' }))!.children as Node[]
+    const [, age, , errors] = box[2]!.children as Node[]
+    expect(age).toMatchObject({ props: { dimColor: true }, children: ['12m ago'] })
+    // No errors: the count has no colour of its own.
+    expect(errors).toBe('0 errors')
+    expect((box[3]!.children![0] as Node).props).toMatchObject({ dimColor: true })
+    expect(await ui.find({ type: 'Text', text: /No brain state/ })).toBeFalsy()
     await ui.unmount()
   }
 })
 
-test('without the brain state file the section is one dim line', async ($, on) => {
+test('without the brain state file the brain box says so', async ($, on) => {
   setup(on, { file: DONE })
   await start($)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
     expect(texts.at(-1)).toBe('No brain state yet')
-    expect((await ui.find({ type: 'Text', text: 'No brain state yet' }))?.props.dimColor).toBe(true)
-    expect(texts.filter(text => /Brain|last retain|notes:/.test(text))).toEqual([])
+    expect(await brainLines(ui)).toEqual(['Brain', 'No brain state yet'])
+    expect((await ui.find({ type: 'Text', text: 'No brain state yet' }))?.props.dimColor).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -1894,11 +1989,11 @@ test('a brain state file that is not a retain\'s state shows the one line too', 
   setup(on, { file: DONE, brain: JSON.stringify({ feature: 'alpha' }) })
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.findAll({ type: 'Text' })).map(element => element.text).at(-1)).toBe('No brain state yet')
+  expect(await brainLines(ui)).toEqual(['Brain', 'No brain state yet'])
   await ui.unmount()
 })
 
-test('the brain section redraws when its file changes on the poll, the same file or one half written redraws nothing', async ($, on) => {
+test('the brain box redraws when its file changes on the poll, the same file or one half written redraws nothing, and errors are in the error colour', async ($, on) => {
   let redraws = 0
   on('ui.invalidate', () => {
     redraws += 1
@@ -1931,6 +2026,7 @@ test('the brain section redraws when its file changes on the poll, the same file
   expect(redraws).toBe(1)
   const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await brainLines(again)).toContain('last retain 0m ago: 1 fact, 1 op, 2 errors')
+  expect((((await again.find({ key: 'brain' }))!.children as Node[])[2]!.children as Node[])[3]).toMatchObject({ props: { color: 'error' }, children: ['2 errors'] })
   await again.unmount()
 
   world.brain = undefined
@@ -1964,7 +2060,7 @@ test('with no brain project in Basic Memory\'s config the state file is read fro
   await ui.unmount()
 })
 
-// --- the Agents section (pane-live-agents)
+// --- the Working now section (pane-live-agents, pane-dashboard)
 
 const SURFACES = ['terminal', 'desktop'] as const
 
@@ -1984,19 +2080,21 @@ const agentInfo = (partial: Partial<AgentInfo> & Pick<AgentInfo, 'id'>): AgentIn
   ...partial,
 })
 
-type Found = { text: string; key?: string; props: Record<string, unknown> }
-type Drawn = {
-  find: (q: { type?: string; key?: string }) => Promise<Found | undefined>
-  findAll: (q: { type: string }) => Promise<Found[]>
-}
-
-// The folded agent rows in document order: the Buttons keyed agent:<id>.
+// The cards' first rows in document order: the Buttons keyed agent:<id>.
 const agentTexts = async (ui: Drawn): Promise<string[]> =>
   (await ui.findAll({ type: 'Button' })).filter(button => /^agent:[^/]+$/.test(button.key ?? '')).map(button => button.text)
 
-const header = async (ui: Drawn) => (await ui.findAll({ type: 'Text' })).find(element => element.text.startsWith('Agents · '))
+// The title row of the Working now section.
+const header = async (ui: Drawn) => (await rows(ui, 'working'))?.[0]
 
-test('the Agents section lists every live agent of any type without a run, and no ended one', async ($, on) => {
+// The agents whose cards sit directly inside the card of `id`.
+const kidsOf = async (ui: Drawn, id: string): Promise<string[]> =>
+  ((await ui.find({ key: `card:${id}` }))?.children ?? []).flatMap(child => {
+    const key = String((child as Node).props?.key ?? '')
+    return key.startsWith('card:') ? [key.slice(5)] : []
+  })
+
+test('the Working now section has a card for every live agent of any type without a run, and the ended ones are finished rows', async ($, on) => {
   setup(on, {
     agents: [
       agentInfo({ id: 'b1', type: 'kitsune:builder', status: 'waiting' }),
@@ -2009,13 +2107,14 @@ test('the Agents section lists every live agent of any type without a run, and n
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… builder · 0s', '… Explore · 0s'])
-    expect((await header(ui))?.text).toBe('Agents · 2 working')
+    expect(await agentTexts(ui)).toEqual(['… builder · held · 0s', '… Explore · held · 0s'])
+    expect(await header(ui)).toBe('Working now · 2')
+    expect(await rows(ui, 'finished')).toEqual(['Finished · 3', '■ Plan · stopped', '✘ Plan · failed', '✔ Plan'])
     await ui.unmount()
   }
 })
 
-test('children draw under their parent oldest first, and an agent whose parent is not listed draws at the top', async ($, on) => {
+test('a child agent\'s card sits inside its parent\'s card, siblings oldest first, and an agent whose parent is not listed is at the top', async ($, on) => {
   setup(on, {
     agents: [
       agentInfo({ id: 'c2', type: 'general-purpose', status: 'waiting', parentId: 'p', startTime: NOW - 10000 }),
@@ -2030,18 +2129,23 @@ test('children draw under their parent oldest first, and an agent whose parent i
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await agentTexts(ui)).toEqual([
-      '… Plan · 1m',
-      '  … Explore · 30s',
-      '    … Grand · 25s',
-      '  … general-purpose · 10s',
-      '… claude-code-guide · 20s',
-      '… Self · 5s',
+      '… Plan · held · 1m',
+      '… Explore · held · 30s',
+      '… Grand · held · 25s',
+      '… general-purpose · held · 10s',
+      '… claude-code-guide · held · 20s',
+      '… Self · held · 5s',
     ])
+    expect(await kidsOf(ui, 'p')).toEqual(['c1', 'c2'])
+    expect(await kidsOf(ui, 'c1')).toEqual(['g'])
+    expect(await kidsOf(ui, 'o')).toEqual([])
+    const top = ((await ui.find({ key: 'working' }))!.children as Node[]).map(child => child.props?.key ?? child.type)
+    expect(top).toEqual(['Text', 'card:p', 'card:o', 'card:self'])
     await ui.unmount()
   }
 })
 
-test('two agents that name each other as parent still draw once each, at the top', async ($, on) => {
+test('two agents that name each other as parent still draw once each, the later inside the earlier', async ($, on) => {
   setup(on, {
     agents: [
       agentInfo({ id: 'a', type: 'A', status: 'waiting', parentId: 'b', startTime: NOW - 2000 }),
@@ -2051,12 +2155,28 @@ test('two agents that name each other as parent still draw once each, at the top
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… A · 2s', '  … B · 1s'])
+    expect(await agentTexts(ui)).toEqual(['… A · held · 2s', '… B · held · 1s'])
+    expect(await kidsOf(ui, 'a')).toEqual(['b'])
     await ui.unmount()
   }
 })
 
-test('a row holds mark, type, model and effort, time, tokens and share, and the summary\'s first line, and a bare agent still draws', async ($, on) => {
+test('a narrow pane stops nesting cards before they leave no room, and five levels still draw every card', async ($, on) => {
+  const chain = Array.from({ length: 5 }, (_, n) => agentInfo({ id: `d${n}`, type: `T${n}`, status: 'running', parentId: n ? `d${n - 1}` : undefined, startTime: NOW + n }))
+  setup(on, { agents: chain })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 24 } })
+    expect((await agentTexts(ui)).map(text => text.slice(2, 4))).toEqual(['T0', 'T1', 'T2', 'T3', 'T4'])
+    // 24 columns: the section leaves 16 for a card, a card inside it 12, and one more would leave 8.
+    expect(await kidsOf(ui, 'd0')).toEqual(['d1', 'd2', 'd3', 'd4'])
+    expect(await kidsOf(ui, 'd1')).toEqual([])
+    for (const text of await agentTexts(ui)) expect([...text].length).toBeLessThanOrEqual(16)
+    await ui.unmount()
+  }
+})
+
+test('a card shows mark, type, model and effort, the state, the time, the summary\'s first line and the context in use, and a bare agent still draws', async ($, on) => {
   setup(on, {
     agents: [
       agentInfo({
@@ -2078,26 +2198,63 @@ test('a row holds mark, type, model and effort, time, tokens and share, and the 
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual([
-      '○ teammate · 2m',
-      '… builder · opus high · 42s · 12k tokens 6% · Writing the tests',
-      '· Explore · some-other-model 2048 · 0s · 800 tokens',
-    ])
+    expect(await agentTexts(ui)).toEqual(['○ teammate · idle · 2m', '… builder · opus high · held · 42s', '· Explore · some-other-model 2048 · pending · 0s'])
+    expect(await rows(ui, 'card:b1')).toEqual(['… builder · opus high · held · 42s', 'Writing the tests', '12k · 6% of context'])
+    expect(barsOf(await ui.find({ key: 'card:b1' }))).toEqual([{ width: '6%', tone: 'suggestion', track: 'inactive' }])
+    // Tokens and no context size: the tokens as text and no bar.
+    expect(await rows(ui, 'card:m1')).toEqual(['· Explore · some-other-model 2048 · pending · 0s', '800 tokens'])
+    expect(barsOf(await ui.find({ key: 'card:m1' }))).toEqual([])
+    // No tokens: neither.
+    expect(await rows(ui, 'card:t1')).toEqual(['○ teammate · idle · 2m'])
     for (const text of await agentTexts(ui)) expect(text).not.toMatch(/undefined|NaN/)
     await ui.unmount()
   }
 })
 
-test('a long summary with line breaks and control characters is one row cut at the pane\'s edge', async ($, on) => {
+test('a context from 80 percent fills its bar in the warning colour', async ($, on) => {
+  setup(on, {
+    agents: [
+      agentInfo({ id: 'a1', type: 'Explore', status: 'running', tokenCount: 160000, contextWindowSize: 200000 }),
+      agentInfo({ id: 'a2', type: 'Plan', status: 'running', tokenCount: 158000, contextWindowSize: 200000, startTime: NOW + 1 }),
+      // 79.6 percent prints as 80, so the bar is as wide and in the colour the text asks for.
+      agentInfo({ id: 'a3', type: 'Review', status: 'running', tokenCount: 159200, contextWindowSize: 200000, startTime: NOW + 2 }),
+    ],
+  })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(barsOf(await ui.find({ key: 'card:a1' }))).toEqual([{ width: '80%', tone: 'warning', track: 'inactive' }])
+    expect(barsOf(await ui.find({ key: 'card:a2' }))).toEqual([{ width: '79%', tone: 'suggestion', track: 'inactive' }])
+    expect(barsOf(await ui.find({ key: 'card:a3' }))).toEqual([{ width: '80%', tone: 'warning', track: 'inactive' }])
+    expect((await rows(ui, 'card:a3'))?.at(-1)).toBe('159k · 80% of context')
+    expect((await rows(ui, 'card:a1'))?.at(-1)).toBe('160k · 80% of context')
+    await ui.unmount()
+  }
+})
+
+test('a card\'s first row is cut at the card\'s edge by the engine, as the other rows are, for a type of wide characters', async ($, on) => {
+  setup(on, { agents: [agentInfo({ id: 'w1', type: '日本語'.repeat(20), status: 'running' })] })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const button = (await ui.find({ key: 'agent:w1' }))!
+    expect(button.children).toHaveLength(1)
+    expect(button.children![0]).toMatchObject({ type: 'Text', props: { wrap: 'truncate-end' } })
+    await ui.unmount()
+  }
+})
+
+test('a long summary with line breaks and control characters is one row cut at the card\'s edge', async ($, on) => {
   setup(on, {
     agents: [agentInfo({ id: 'b1', type: 'Explore', status: 'waiting', label: `${'x'.repeat(30)}\u0007\u001b[31m${'y'.repeat(500)}\nsecond line` })],
   })
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const [row] = await agentTexts(ui)
-    expect([...row!].length).toBe(80)
-    expect(row!.startsWith(`… Explore · 0s · ${'x'.repeat(30)}  [31m`)).toBe(true)
+    const [, row] = (await rows(ui, 'card:b1'))!
+    // 80 columns: the section takes 4, the card 4 more.
+    expect([...row!].length).toBe(72)
+    expect(row!.startsWith(`${'x'.repeat(30)}  [31m`)).toBe(true)
     expect(row!.endsWith('y…')).toBe(true)
     expect(row).not.toMatch(/[\u0000-\u001f]/)
     await ui.unmount()
@@ -2111,76 +2268,64 @@ test('separators, bidi controls and zero-width characters in a summary become sp
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · x y z w v'])
+    expect(await rows(ui, 'card:b1')).toEqual(['… Explore · held · 0s', 'x y z w v'])
     await ui.press({ key: 'agent:b1' })
-    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-    const from = texts.indexOf('… Explore · 0s · x y z w v') + 1
-    expect(texts.slice(from, from + 2)).toEqual(['  x y z w v', '  second'])
+    expect(await rows(ui, 'card:b1')).toEqual(['… Explore · held · 0s', 'x y z w v', 'second', 'Show transcript'])
     await ui.press({ key: 'agent:b1' })
     await ui.unmount()
   }
 })
 
-test('with no live agent the header says none, dimmed, and the runbook still draws', async ($, on) => {
+test('with no live agent the Working now section is absent, and the stage bar still draws', async ($, on) => {
   setup(on, { file: BUILD_RUN, agents: [agentInfo({ id: 'x1', status: 'completed', taskStatus: 'completed' })] })
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const line = await header(ui)
-    expect(line?.text).toBe('Agents · none working')
-    expect(line?.props.dimColor).toBe(true)
+    expect(await ui.find({ key: 'working' })).toBeUndefined()
     expect(await agentTexts(ui)).toEqual([])
-    expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
+    expect((await segments(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
     await ui.unmount()
   }
 })
 
-test('an idle teammate has a dim row and is not counted as working', async ($, on) => {
+test('an idle teammate has a dim card without emphasis and is not counted as working', async ($, on) => {
   setup(on, { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'idle' })] })
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await header(ui))?.text).toBe('Agents · none working')
-    expect((await ui.find({ type: 'Button', key: 'agent:t1' }))?.props.dimColor).toBe(true)
+    expect(await header(ui)).toBe('Working now · 0')
+    const button = await ui.find({ type: 'Button', key: 'agent:t1' })
+    expect(button?.props.dimColor).toBe(true)
+    expect(nodes(button).filter(part => part.props?.weight)).toEqual([])
     await ui.unmount()
   }
 })
 
-test('an agent list that cannot be read leaves the header alone, and the rest of the pane draws', async ($, on) => {
+test('an agent list that cannot be read says so in the section, and the rest of the pane draws', async ($, on) => {
   setup(on, { file: BUILD_RUN, agents: 'fail' })
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await header(ui))?.text).toBe('Agents · list unavailable')
+    expect(await rows(ui, 'working')).toEqual(['Agents · list unavailable'])
     expect(await agentTexts(ui)).toEqual([])
-    expect((await steps(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
-    expect(await brainLines(ui)).toEqual(['No brain state yet'])
+    expect((await segments(ui))[1]).toMatch(new RegExp(`^${GLYPH} build 20m$`))
+    expect(await brainLines(ui)).toEqual(['Brain', 'No brain state yet'])
     await ui.unmount()
   }
 })
 
-test('at most 12 agent rows draw, then one line says how many more', async ($, on) => {
+test('at most 12 cards draw, then one line says how many more', async ($, on) => {
   const agents = Array.from({ length: 15 }, (_, n) => agentInfo({ id: `a${String(n).padStart(2, '0')}`, status: 'waiting', startTime: NOW - 15000 + n * 1000 }))
   setup(on, { agents })
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(agents.slice(0, 12).map((_, n) => `… general-purpose · ${15 - n}s`))
-    expect((await ui.findAll({ type: 'Text' })).map(element => element.text)).toContain('3 more')
-    expect((await header(ui))?.text).toBe('Agents · 15 working')
+    expect(await agentTexts(ui)).toEqual(agents.slice(0, 12).map((_, n) => `… general-purpose · held · ${15 - n}s`))
+    expect((await rows(ui, 'working'))?.at(-1)).toBe('3 more')
+    expect(await header(ui)).toBe('Working now · 15')
     await ui.unmount()
   }
 })
-
-// Counts the pane's real draws: each draw reads the fold state once, and nothing else reads it unpressed.
-const countDraws = (on: On): { n: number } => {
-  const draws = { n: 0 }
-  on('state.get', ($, e, next) => {
-    if ((e as { key?: string }).key === 'expanded') draws.n += 1
-    return next(e)
-  })
-  return draws
-}
 
 const AGENT_START = { turnId: 's', agentId: 'a1' } as never
 
@@ -2205,7 +2350,7 @@ test('the pane redraws once a second while an agent works, never for its tool ca
     // An agent starts: one draw for the change, then one a second.
     world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })]
     await $.turn.start(AGENT_START)
-    expect((await read())?.text).toBe('Agents · 1 working')
+    expect(await read()).toBe('Working now · 1')
     draws.n = 0
     for (let i = 0; i < 3; i++) {
       await clock.advance(1000)
@@ -2222,7 +2367,7 @@ test('the pane redraws once a second while an agent works, never for its tool ca
     // It ends: one draw for the change, then the timer stops.
     world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
     await $.turn.complete({ ...TURN_END, agentId: 'a1' })
-    expect((await read())?.text).toBe('Agents · none working')
+    expect(await read()).toBeUndefined()
     draws.n = 0
     for (let i = 0; i < 6; i++) {
       await clock.advance(1000)
@@ -2233,7 +2378,7 @@ test('the pane redraws once a second while an agent works, never for its tool ca
   }
 })
 
-test('a running agent\'s mark moves once a second, a waiting one\'s does not', async ($, on) => {
+test('a running agent\'s mark is in the success colour and moves once a second, a held one\'s does not', async ($, on) => {
   const { clock } = setup(on, {
     agents: [
       agentInfo({ id: 'r1', type: 'Explore', status: 'running', startTime: NOW - 120000 }),
@@ -2244,13 +2389,16 @@ test('a running agent\'s mark moves once a second, a waiting one\'s does not', a
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     const [running1, waiting1] = await agentTexts(ui)
+    expect((((await ui.find({ key: 'agent:r1' }))!.children[0] as Node).children![0] as Node).props).toMatchObject({ color: 'success' })
     await clock.advance(1000)
     const [running2, waiting2] = await agentTexts(ui)
     expect(running1).toMatch(new RegExp(`^${GLYPH} Explore · 2m$`))
     expect(running2).toMatch(new RegExp(`^${GLYPH} Explore · 2m$`))
     expect(running2![0]).not.toBe(running1![0])
-    expect(waiting1).toBe('… Plan · 1m')
-    expect(waiting2).toBe('… Plan · 1m')
+    expect(waiting1).toBe('… Plan · held · 1m')
+    expect(waiting2).toBe('… Plan · held · 1m')
+    // A held card is not dim, and its type has emphasis.
+    expect((await ui.find({ key: 'agent:w1' }))?.props.dimColor).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -2270,17 +2418,51 @@ test('after a reload the session start finds the agents that still run and start
   }
 })
 
+test('an older agent list read that is slow to record ends does not stop the heartbeat a newer read started', async ($, on) => {
+  let redraws = 0
+  on('ui.invalidate', () => {
+    redraws += 1
+    return { value: undefined }
+  })
+  let hold: Promise<void> | null = null
+  let held = false
+  on('state.get', async ($, e, next) => {
+    if ((e as { key?: string }).key === 'finished' && hold && !held) {
+      held = true
+      await hold
+    }
+    return next(e)
+  })
+  const world: World = { agents: [] }
+  const { clock } = setup(on, world)
+  await start($)
+  let release = (): void => {}
+  hold = new Promise<void>(resolve => (release = resolve))
+  // Read A sees no agent and pauses where it records the ends.
+  const older = $.turn.complete({ ...TURN_END, agentId: 'zz', usage: { input_tokens: 1, output_tokens: 1 } } as never)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(held).toBe(true)
+  // Read B sees the agent start and runs the heartbeat.
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })]
+  await $.turn.complete({ ...TURN_END, agentId: 'zz', usage: { input_tokens: 1, output_tokens: 1 } } as never)
+  release()
+  await older
+  redraws = 0
+  await clock.advance(1000)
+  expect(redraws).toBe(1)
+})
+
 const REVIEW_RUN = { feature: 'alpha', stage: 'review', started: at('11:40'), stages: [entry('build', '11:40', '11:50'), entry('review', '11:50')] }
 
 for (const mode of ['background', 'foreground'] as const) {
-  test(`a ${mode} agent of the session's run names its step in its row while it runs`, async ($, on) => {
+  test(`a ${mode} agent of the session's run names its step on its card while it runs`, async ($, on) => {
     const world: World = { file: REVIEW_RUN, agentIds: ['r1'] }
     const reviewer = [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'waiting', startTime: NOW })]
-    const rows: string[][] = []
+    const cards: string[][] = []
     const read = async (): Promise<void> => {
       for (const surface of SURFACES) {
         const ui = await $.ui.mount({ ...PANE, surface })
-        rows.push(await agentTexts(ui))
+        cards.push(await agentTexts(ui))
         await ui.unmount()
       }
     }
@@ -2300,7 +2482,7 @@ for (const mode of ['background', 'foreground'] as const) {
       world.agents = reviewer
       await read()
     }
-    expect(rows).toEqual([['… review · reviewer · 0s'], ['… review · reviewer · 0s']])
+    expect(cards).toEqual([['… reviewer · review · held · 0s'], ['… reviewer · review · held · 0s']])
   })
 }
 
@@ -2315,25 +2497,49 @@ const SPAWN = {
   fork: false,
 } as const
 
-test('an agent row names the last tool the agent called, and its call writes nothing', async ($, on) => {
-  const writes = { n: 0 }
-  on('state.set', ($, e, next) => {
-    writes.n += 1
-    return next(e)
-  })
-  setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] })
+test('a card\'s action line names the latest tool call and its target from the moment it starts, and the call writes nothing', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] }
+  setup(on, world)
   await start($)
-  writes.n = 0
-  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'a1' } as never)
-  expect(writes.n).toBe(0)
+  // Before its first call a card has no action line.
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · Grep'])
+    expect(await rows(ui, 'card:a1')).toEqual(['… Explore · held · 0s'])
+    await ui.unmount()
+  }
+  const before = stateWrites
+  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'a1' } as never)
+  expect(stateWrites).toBe(before)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await rows(ui, 'card:a1')).toEqual(['… Explore · held · 0s', 'Grep x'])
     await ui.unmount()
   }
 })
 
-test('a press unfolds an agent row into its summary, task, folder and transcript button, a second press folds it', async ($, on) => {
+test('the action line holds the command for Bash cut at 80, the path for a file tool, the pattern for a search, else the tool alone', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  setup(on, world)
+  await start($)
+  const action = async (): Promise<string | undefined> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 200 } })
+    const line = (await rows(ui, 'card:a1'))?.[1]
+    await ui.unmount()
+    return line
+  }
+  await $.tool.call({ tool: 'Bash', command: `echo ${'z'.repeat(100)}`, agentId: 'a1' } as never)
+  expect(await action()).toBe(`Bash echo ${'z'.repeat(74)}…`)
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/Ledger.cs', old_string: 'a', new_string: 'b', agentId: 'a1' } as never)
+  expect(await action()).toBe('Edit /repo/src/Ledger.cs')
+  await $.tool.call({ tool: 'Glob', pattern: '**/*.cs', agentId: 'a1' } as never)
+  expect(await action()).toBe('Glob **/*.cs')
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/repo/n.ipynb', new_source: 's', agentId: 'a1' } as never)
+  expect(await action()).toBe('NotebookEdit /repo/n.ipynb')
+  await $.tool.call({ tool: 'WebFetch', url: 'https://example.com', prompt: 'p', agentId: 'a1' } as never)
+  expect(await action()).toBe('WebFetch')
+})
+
+test('a press on a card\'s first row unfolds it into its summary, task, folder and transcript button, a second press folds it', async ($, on) => {
   const label = Array.from({ length: 8 }, (_, n) => `line ${n + 1}`).join('\n')
   setup(on, {
     agents: [
@@ -2344,31 +2550,28 @@ test('a press unfolds an agent row into its summary, task, folder and transcript
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · line 1', '… Plan · 0s · plan it'])
+    expect(await rows(ui, 'card:a1')).toEqual(['… Explore · held · 0s', 'line 1'])
     expect(await ui.find({ type: 'Button', key: 'agent:a1/view' })).toBeUndefined()
     await ui.press({ key: 'agent:a1' })
-    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-    const from = texts.indexOf('… Explore · 0s · line 1') + 1
-    expect(texts.slice(from, from + 8)).toEqual([
-      '  line 1',
-      '  line 2',
-      '  line 3',
-      '  line 4',
-      '  line 5',
-      '  line 6',
-      '  task: look around',
-      '  in /repo/.claude/worktrees/w',
+    expect(await rows(ui, 'card:a1')).toEqual([
+      '… Explore · held · 0s',
+      'line 1',
+      'line 2',
+      'line 3',
+      'line 4',
+      'line 5',
+      'line 6',
+      'task: look around',
+      'in /repo/.claude/worktrees/w',
+      'Show transcript',
     ])
-    expect((await ui.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('  Show transcript')
     await ui.press({ key: 'agent:a2' })
-    const after = (await ui.findAll({ type: 'Text' })).map(element => element.text)
     // Same task as summary and the session's folder: neither is repeated.
-    expect(after.slice(after.indexOf('… Plan · 0s · plan it') + 1, after.indexOf('… Plan · 0s · plan it') + 2)).toEqual(['  plan it'])
-    expect(after).not.toContain('  task: plan it')
+    expect(await rows(ui, 'card:a2')).toEqual(['… Plan · held · 0s', 'plan it', 'Show transcript'])
     await ui.press({ key: 'agent:a1' })
     await ui.press({ key: 'agent:a2' })
     expect(await ui.find({ type: 'Button', key: 'agent:a1/view' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: '  line 2' })).toBeUndefined()
+    expect(await rows(ui, 'card:a1')).toEqual(['… Explore · held · 0s', 'line 1'])
     await ui.unmount()
   }
 })
@@ -2392,16 +2595,18 @@ test('the transcript button shows the agent, a refusal is a toast, and while it 
     expect(views).toEqual([{ agentId: 'a1' }])
     expect(seen.toasts).toEqual([])
     answer = { deny: 'x' }
+    const before = await rows(ui, 'card:a1')
     await ui.press({ key: 'agent:a1/view' })
     expect(seen.toasts).toHaveLength(1)
     expect(seen.toasts[0]).toContain('x')
+    expect(await rows(ui, 'card:a1')).toEqual(before)
     await ui.press({ key: 'agent:a1' })
     await ui.unmount()
 
     answer = {}
     const viewing = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, view: { agentId: 'a1' } } })
     await viewing.press({ key: 'agent:a1' })
-    expect((await viewing.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('  Back to the main conversation')
+    expect((await viewing.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('Back to the main conversation')
     views.length = 0
     await viewing.press({ key: 'agent:a1/view' })
     expect(views).toEqual([{}])
@@ -2410,33 +2615,45 @@ test('the transcript button shows the agent, a refusal is a toast, and while it 
   }
 })
 
-test('during a run the box holds the last denials and no agent, and it goes with the run', async ($, on) => {
+test('during a run the denials box holds the last five denials with an error border, and it goes with the run', async ($, on) => {
   const world: World = { file: BUILD_RUN }
   const { clock } = setup(on, world)
   await start($)
   world.agents = [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'running' })]
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.deny = 'Review gate: no /code-review has run'
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m one' })
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m two' })
+  for (const n of ['one', 'two', 'three', 'four', 'five', 'six']) await $.tool.call({ tool: 'Bash', command: `git commit -m ${n}` })
   world.deny = undefined
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ key: 'now' })).toBeDefined()
-    const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-    expect(texts.filter(text => text.includes('Review gate'))).toEqual([
-      'Bash git commit -m one: Review gate: no /code-review has run',
+    expect(await rows(ui, 'denials')).toEqual([
+      'Denials',
       'Bash git commit -m two: Review gate: no /code-review has run',
+      'Bash git commit -m three: Review gate: no /code-review has run',
+      'Bash git commit -m four: Review gate: no /code-review has run',
+      'Bash git commit -m five: Review gate: no /code-review has run',
+      'Bash git commit -m six: Review gate: no /code-review has run',
     ])
-    expect(texts.filter(text => /orchestrator|builder · opus/.test(text))).toEqual([])
-    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} build · builder · 0s$`))])
+    expect((await ui.find({ key: 'denials' }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'error' })
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} builder · build · 0s$`))])
     await ui.unmount()
   }
   world.file = { ...BUILD_RUN, stage: 'done' }
   await clock.advance(5000)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ key: 'now' })).toBeUndefined()
+    expect(await ui.find({ key: 'denials' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('an active run without a denial has no denials box', async ($, on) => {
+  setup(on, { file: BUILD_RUN })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await runTitle(ui)).toMatch(/^alpha  running /)
+    expect(await ui.find({ key: 'denials' })).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -2452,13 +2669,7 @@ test('a foreground agent\'s history row holds its last tool once its turn ended'
   setup(on, world)
   await start($)
   await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })
-  for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.press({ key: 'alpha/review' })
-    expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['reviewer · sonnet · 0m · Read · done'])
-    await ui.press({ key: 'alpha/review' })
-    await ui.unmount()
-  }
+  expect(history()).toEqual(['reviewer · sonnet · review · 0m · Read · done'])
 })
 
 const startOn = ($: Engine, surface: (typeof SURFACES)[number]) => $.session.start({ cwd: '/repo', surface, isInteractive: true })
@@ -2630,7 +2841,7 @@ for (const surface of SURFACES) {
   })
 }
 
-test('a foreground agent that spawns and then throws reads failed in its step row', async ($, on) => {
+test('a foreground agent that spawns and then throws is failed in the history', async ($, on) => {
   const world: World = { file: REVIEW_RUN, agentIds: ['r1'] }
   world.foreground = async toolUseId => {
     await $.agent.spawn({ ...SPAWN, tool_use_id: toolUseId, subagentType: 'kitsune:reviewer' })
@@ -2640,13 +2851,7 @@ test('a foreground agent that spawns and then throws reads failed in its step ro
   setup(on, world)
   await start($)
   await expect($.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'sonnet' })).rejects.toThrow()
-  for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.press({ key: 'alpha/review' })
-    expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['reviewer · sonnet · 0m · failed'])
-    await ui.press({ key: 'alpha/review' })
-    await ui.unmount()
-  }
+  expect(history()).toEqual(['reviewer · sonnet · review · 0m · failed'])
 })
 
 test('two Agent calls at one mocked time each end with their own status', async ($, on) => {
@@ -2659,13 +2864,7 @@ test('two Agent calls at one mocked time each end with their own status', async 
   await $.turn.complete({ ...TURN_END, agentId: 'r2', reason: 'error' } as never)
   await $.turn.complete({ ...TURN_END, agentId: 'r1' })
   await clock.advance(0)
-  for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.press({ key: 'alpha/review' })
-    expect((await ui.findAll(AGENT_ROWS)).map(row => row.text)).toEqual(['reviewer · sonnet · 0m · done', 'reviewer · sonnet · 0m · failed'])
-    await ui.press({ key: 'alpha/review' })
-    await ui.unmount()
-  }
+  expect(history()).toEqual(['reviewer · sonnet · review · 0m · done', 'reviewer · sonnet · review · 0m · failed'])
 })
 
 for (const surface of SURFACES) {
@@ -2679,13 +2878,13 @@ for (const surface of SURFACES) {
     await $.turn.start(AGENT_START)
     await header(ui)
     await $.turn.complete({ ...TURN_END, agentId: 'a1' })
-    expect((await header(ui))?.text).toBe('Agents · 1 working')
+    expect(await header(ui)).toBe('Working now · 1')
     expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · \\ds$`))])
     // The list catches up: the next tick draws the header with no working agent, and no tick draws after it.
     world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
     draws.n = 0
     await clock.advance(1000)
-    expect((await header(ui))?.text).toBe('Agents · none working')
+    expect(await header(ui)).toBeUndefined()
     expect(await agentTexts(ui)).toEqual([])
     expect(draws.n).toBe(1)
     draws.n = 0
@@ -2707,7 +2906,7 @@ for (const surface of SURFACES) {
     await $.turn.start(AGENT_START)
     await $.turn.complete({ ...TURN_END, agentId: 'a1' })
     await $.turn.start(AGENT_START)
-    expect((await header(ui))?.text).toBe('Agents · 1 working')
+    expect(await header(ui)).toBe('Working now · 1')
     draws.n = 0
     await clock.advance(1000)
     await header(ui)
@@ -2951,7 +3150,7 @@ test('a character that is no letter, mark, number, punctuation, symbol or space 
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · a b c d e f g h'])
+    expect((await rows(ui, 'card:b1'))?.[1]).toBe('a b c d e f g h')
     await ui.unmount()
   }
 })
@@ -2961,7 +3160,7 @@ test('letters of any script, combining marks, numbers, punctuation and emoji in 
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await agentTexts(ui)).toEqual(['… Explore · 0s · Grüße, 日本語 №5 (ok) 👍🏽 e\u0301'])
+    expect((await rows(ui, 'card:b1'))?.[1]).toBe('Grüße, 日本語 №5 (ok) 👍🏽 e\u0301')
     await ui.unmount()
   }
 })
@@ -2971,13 +3170,14 @@ test('a long denial is cut by characters, so an emoji at the cut is not split', 
   setup(on, world)
   await start($)
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
-  world.deny = `${'x'.repeat(89)}😀 and more`
+  // 80 columns leave 76 in the box: 75 characters and the ellipsis, the emoji the 76th.
+  world.deny = `${'x'.repeat(66)}😀 and more`
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   world.deny = undefined
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     const texts = (await ui.findAll({ type: 'Text' })).map(element => element.text)
-    expect(texts.filter(text => text.startsWith('Bash ls: '))).toEqual([`Bash ls: ${'x'.repeat(89)}…`])
+    expect(texts.filter(text => text.startsWith('Bash ls: '))).toEqual([`Bash ls: ${'x'.repeat(66)}…`])
     await ui.unmount()
   }
 })
@@ -2998,14 +3198,777 @@ test('a denial with a line break and a bidi control draws as one plain line in t
   }
 })
 
-test('the transcript button\'s label is cut at the pane\'s edge', async ($, on) => {
+test('the transcript button\'s label is cut at the card\'s edge', async ($, on) => {
   setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'waiting' })] })
   await start($)
   for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 12 } })
+    // 20 columns leave 12 inside a card.
+    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 20 } })
     await ui.press({ key: 'agent:a1' })
-    expect((await ui.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('  Show tran…')
+    expect((await ui.find({ type: 'Button', key: 'agent:a1/view' }))?.text).toBe('Show transc…')
     await ui.press({ key: 'agent:a1' })
+    await ui.unmount()
+  }
+})
+
+
+// --- pane-dashboard: the run card
+
+test('an active run\'s title row has the feature with emphasis, a running badge in the success colour, and its time, tokens, fix rounds, blockers and PR', async ($, on) => {
+  const file = { feature: 'alpha', stage: 'review', started: at('11:00'), fixRounds: 2, blockers: 1, prNumber: 12, stages: [entry('build', '11:00', '11:30'), entry('review', '11:30')] }
+  setup(on, { file })
+  await start($)
+  await $.turn.complete({ ...TURN_END, usage: { input_tokens: 600000, output_tokens: 10000 } } as never)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await runTitle(ui)).toBe('alpha  running   1h00m · 610k tokens · fix 2/3 · 1 blocker · PR 12')
+    expect(((await firstText(ui, 'run'))!.children![0] as Node)).toMatchObject({ props: { weight: 'bold' }, children: ['alpha'] })
+    expect(await badge(ui)).toMatchObject({ props: { backgroundColor: 'success', color: 'inverseText' }, children: [' running '] })
+    expect(await ui.find({ key: 'tiles' })).toBeUndefined()
+    expect(await ui.find({ key: 'split' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('an active run\'s title row leaves out a time, tokens, fix rounds and blockers at zero, and a PR it has none of', async ($, on) => {
+  setup(on, { file: { feature: 'beta', stage: 'build', started: at('11:59'), stages: [{ name: 'build', status: 'todo' }] } })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await runTitle(ui)).toBe('beta  running ')
+    await ui.unmount()
+  }
+})
+
+test('a time under one minute is shown in seconds', async ($, on) => {
+  setup(on, { file: { feature: 'beta', stage: 'build', started: '2026-10-30T11:59:30.000Z', stages: [{ name: 'build', status: 'running', started: '2026-10-30T11:59:30.000Z' }] } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await runTitle(ui)).toBe('beta  running   30s')
+  await ui.unmount()
+})
+
+for (const [stage, tone] of [['done', 'success'], ['merged', 'merged'], ['stopped', 'warning']] as const) {
+  test(`a ${stage} run has a ${stage} badge in the ${tone} colour, and its title row holds only its blockers and PR`, async ($, on) => {
+    const file = { ...DONE, stage, fixRounds: 2, blockers: 3, stages: [entry('build', '11:00', '11:30')] }
+    setup(on, { file })
+    await start($)
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect(await runTitle(ui)).toBe(`alpha  ${stage}   3 blockers · PR 7`)
+      expect(await badge(ui)).toMatchObject({ props: { backgroundColor: tone }, children: [` ${stage} `] })
+      expect(await tiles(ui)).toEqual(['Agent time | 30m', 'Fix rounds | 2 of 3'])
+      await ui.unmount()
+    }
+  })
+}
+
+test('a merged run shows the same time a day later, since an entry without an end adds nothing once the run ended', async ($, on) => {
+  const { clock } = setup(on, { file: { ...DONE, stage: 'merged', stages: [entry('build', '11:00', '11:30'), entry('review', '11:30')] } })
+  await start($)
+  const read = async (): Promise<string[]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = await tiles(ui)
+    await ui.unmount()
+    return shown
+  }
+  expect(await read()).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+  // A day, an hour at a time: the clock runs at most 10,000 timers in one advance.
+  for (let hour = 0; hour < 24; hour++) await clock.advance(60 * 60 * 1000)
+  expect(await read()).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+})
+
+test('stage entries that cannot be read add no time, never a negative one or NaN, and the split counts only the readable time', async ($, on) => {
+  const odd = [
+    entry('build', '11:00', '11:30'),
+    { name: 'build', status: 'done' },
+    { name: 'review', status: 'done', started: at('11:30'), ended: at('11:20') },
+    { name: 'verify', status: 'done', started: 'not a date', ended: at('11:40') },
+  ]
+  setup(on, { file: { ...DONE, stages: odd } })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // Only the one readable entry counts: an end before its start or a date that does not parse adds nothing.
+    expect(await tiles(ui)).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+    expect(((await ui.find({ key: 'split' }))?.children as Node[]).map(part => [part.props?.key, part.props?.width])).toEqual([['build', '100%']])
+    const all = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(element => element.text)
+    expect(all.filter(text => /NaN|-\d|undefined/.test(text))).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('the stage bar fills a done step in the success colour with a check, the running step in the highlight colour with emphasis, and leaves a step to come empty and dim', async ($, on) => {
+  setup(on, { file: LOOP })
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const stages = (await ui.find({ key: 'stages' }))!
+    const [shape, build, review, verify, ship] = stages.children as Node[]
+    expect(barsOf(stages)).toEqual([
+      { width: '100%', tone: 'success', track: 'inactive' },
+      { width: '100%', tone: 'success', track: 'inactive' },
+      { width: '100%', tone: 'claude', track: 'inactive' },
+      { width: '0%', tone: 'claude', track: 'inactive' },
+      { width: '0%', tone: 'claude', track: 'inactive' },
+    ])
+    const label = (segment: Node) => segment.children![0] as Node
+    const styledParts = (segment: Node) => (label(segment).children as Node[]).filter(part => typeof part === 'object')
+    for (const done of [shape!, build!]) expect(styledParts(done)).toMatchObject([{ props: { color: 'success' }, children: ['✔'] }])
+    expect(styledParts(review!).map(part => part.props?.color ?? part.props?.weight)).toEqual(['claude', 'bold'])
+    for (const later of [verify!, ship!]) {
+      expect(label(later).props).toMatchObject({ dimColor: true })
+      expect((label(later).children ?? []).filter(part => typeof part === 'object')).toEqual([])
+    }
+    // Segments are not pressable.
+    expect(await ui.findAll({ type: 'Button' })).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('a run with an entry the runbook drops shows the time of its steps, so the tile and the split agree', async ($, on) => {
+  setup(on, { file: { ...DONE, stages: [entry('build', '11:00', '11:30'), entry('deploy', '11:30', '11:40'), entry('ship', '11:40', '11:45')] } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await tiles(ui))[0]).toBe('Agent time | 35m')
+  expect((await rows(ui, 'run'))?.at(-1)).toBe('build 30m   ship 5m')
+  await ui.unmount()
+})
+
+test('a stopped run\'s step that never ended shows a stopped mark in the warning colour and does not move', async ($, on) => {
+  const { clock } = setup(on, { file: { ...DONE, stage: 'stopped', stages: [entry('build', '11:00', '11:30'), entry('review', '11:30')] } })
+  await start($)
+  const read = async () => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const review = (((await ui.find({ key: 'stages' }))!.children as Node[])[2])!
+    await ui.unmount()
+    return review
+  }
+  const first = await read()
+  expect(rowsOf(first)).toEqual(['■ review'])
+  expect(first.children![0]).toMatchObject({ children: [{ props: { color: 'warning' }, children: ['■'] }, ' ', 'review'] })
+  expect(barsOf(first)).toEqual([{ width: '100%', tone: 'warning', track: 'inactive' }])
+  await clock.advance(1000)
+  expect(await read()).toEqual(first)
+})
+
+test('a finished run\'s tiles show agent time, tokens, fix rounds and its agents, wrap when they do not fit, and its split leaves out a step without time', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await $.turn.complete({ ...TURN_END, usage: { input_tokens: 12000, output_tokens: 3000 } } as never)
+  world.file = { ...BUILD_RUN, stage: 'done', stages: [entry('build', '11:40', '11:50')] }
+  await clock.advance(5000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await tiles(ui)).toEqual(['Agent time | 10m', 'Tokens | 15k', 'Fix rounds | 0 of 3', 'Agents | 1'])
+    expect((await ui.find({ key: 'tiles' }))?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' })
+    expect(((await ui.find({ key: 'split' }))?.children as Node[]).map(part => [part.props?.key, part.props?.width])).toEqual([['build', '100%']])
+    expect((await rows(ui, 'run'))?.at(-1)).toBe('build 10m')
+    await ui.unmount()
+  }
+})
+
+// --- pane-dashboard: waits for you
+
+// Agent calls the check puts to a person: the request below holds each for as long as `held` says, then nobody answers.
+const asked = (on: On, clock: { sleep: (ms: number) => Promise<void> }, held: (input: Record<string, unknown>) => number) => {
+  on('tool.check', () => ({ decision: 'ask', reason: 'a person decides' }))
+  on('classic.PermissionRequest', async (_, e) => {
+    await clock.sleep(held(e.tool_input as Record<string, unknown>))
+    return {}
+  })
+}
+
+test('an agent whose call has waited for Max for two seconds says waits for you, with a warning border, in the title and in the status line, until the call ends', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock, seen } = setup(on, world)
+  asked(on, clock, () => 3000)
+  await start($)
+  const call = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
+  await clock.advance(1000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // The action line is there from the moment the call starts.
+    expect(await rows(ui, 'card:a1')).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · 1s$`)), 'Bash npm test'])
+    expect(await header(ui)).toBe('Working now · 1')
+    await ui.unmount()
+  }
+  expect(seen.status.at(-1)).toBe('kitsune · Explore 0m')
+
+  await clock.advance(1000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual(['! Explore · waits for you · 2s'])
+    expect((await ui.find({ key: 'card:a1' }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'warning' })
+    expect(await header(ui)).toBe('Working now · 1 · 1 waits for you')
+    await ui.unmount()
+  }
+  expect(seen.status.at(-1)).toBe('kitsune · Explore 0m · 1 waits for you')
+
+  await clock.advance(1000)
+  await call
+  await clock.advance(1000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · 4s$`))])
+    expect((await ui.find({ key: 'card:a1' }))?.props.borderColor).toBeUndefined()
+    expect(await header(ui)).toBe('Working now · 1')
+    await ui.unmount()
+  }
+  expect(seen.status.at(-1)).toBe('kitsune · Explore 0m')
+})
+
+test('a permission request a hook answers within two seconds marks nothing, though the call runs on', async ($, on) => {
+  let release = (): void => {}
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })], hold: () => new Promise<void>(resolve => (release = resolve)) }
+  const { clock, seen } = setup(on, world)
+  on('tool.check', () => ({ decision: 'ask', reason: 'a hook decides' }))
+  on('classic.PermissionRequest', async () => {
+    await clock.sleep(1000)
+    return { decision: { behavior: 'allow' } }
+  })
+  await start($)
+  const call = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
+  for (let i = 0; i < 4; i++) {
+    await clock.advance(1000)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · ${i + 1}s$`))])
+    await ui.unmount()
+  }
+  expect(seen.status.filter(text => text?.includes('for you'))).toEqual([])
+  release()
+  await call
+})
+
+test('a call whose check takes five seconds and raises no permission request to a person marks nothing', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock, seen } = setup(on, world)
+  // A classifier or a rule settles the ask without Max, however long it takes.
+  on('tool.check', async () => {
+    await clock.sleep(5000)
+    return { decision: 'allow' }
+  })
+  await start($)
+  const call = $.tool.call({ tool: 'Bash', command: 'sleep 5', agentId: 'a1' } as never)
+  await clock.advance(4000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} Explore · 4s$`))])
+    expect(await header(ui)).toBe('Working now · 1')
+    await ui.unmount()
+  }
+  expect(seen.status.filter(text => text?.includes('for you'))).toEqual([])
+  await clock.advance(1000)
+  await call
+})
+
+test('two held calls of one agent are two waits: the end of one leaves the other, and two waiting agents read wait for you', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' }), agentInfo({ id: 'a2', type: 'Plan', status: 'running' })] }
+  const { clock, seen } = setup(on, world)
+  asked(on, clock, input => (input.command === 'one' ? 3000 : 6000))
+  await start($)
+  const calls = [
+    $.tool.call({ tool: 'Bash', command: 'one', agentId: 'a1' } as never),
+    $.tool.call({ tool: 'Bash', command: 'two', agentId: 'a1' } as never),
+    $.tool.call({ tool: 'Bash', command: 'three', agentId: 'a2' } as never),
+  ]
+  await clock.advance(2000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await header(ui)).toBe('Working now · 2 · 2 wait for you')
+  expect(seen.status.at(-1)).toBe('kitsune · 2 agents · 2 wait for you')
+  await ui.unmount()
+  // Call one has ended: a1 still waits on call two.
+  await clock.advance(2000)
+  const later = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await agentTexts(later)).toEqual(['! Explore · waits for you · 4s', '! Plan · waits for you · 4s'])
+  await later.unmount()
+  await clock.advance(3000)
+  await Promise.all(calls)
+  await clock.advance(1000)
+  const done = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await header(done)).toBe('Working now · 2')
+  await done.unmount()
+  expect(seen.status.at(-1)).toBe('kitsune · 2 agents')
+})
+
+test('the permission observer passes on what the hooks beneath answer, and a failure beneath stays a failure', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  setup(on, world)
+  let answer: () => unknown = () => ({ decision: { behavior: 'deny', message: 'no' } })
+  on('classic.PermissionRequest', async () => answer() as never)
+  await start($)
+  const request = { tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, agent_id: 'a1' } as never
+  expect(await $.classic.PermissionRequest(request)).toEqual({ decision: { behavior: 'deny', message: 'no' } })
+  answer = () => ({ decision: { behavior: 'allow', updatedInput: { command: 'ls' } } })
+  expect(await $.classic.PermissionRequest(request)).toEqual({ decision: { behavior: 'allow', updatedInput: { command: 'ls' } } })
+  answer = () => ({})
+  expect(await $.classic.PermissionRequest(request)).toEqual({})
+  answer = () => {
+    throw new Error('beneath')
+  }
+  // The engine skips a hook that throws, so the request fails as it would with nothing beneath: no answer is made up.
+  await expect($.classic.PermissionRequest(request)).rejects.toThrow()
+})
+
+test('of 14 agents 12 have cards, and the line for the rest says how many of them wait for you', async ($, on) => {
+  const agents = Array.from({ length: 14 }, (_, n) => agentInfo({ id: `a${String(n).padStart(2, '0')}`, status: 'running', startTime: NOW + n }))
+  const world: World = { agents }
+  const { clock } = setup(on, world)
+  asked(on, clock, () => 10000)
+  await start($)
+  const calls = ['a12', 'a13'].map(id => $.tool.call({ tool: 'Bash', command: 'npm test', agentId: id } as never))
+  await clock.advance(2000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await agentTexts(ui)).toHaveLength(12)
+    expect((await rows(ui, 'working'))?.at(-1)).toBe('2 more · 2 wait for you')
+    expect(await header(ui)).toBe('Working now · 14 · 2 wait for you')
+    await ui.unmount()
+  }
+  await clock.advance(9000)
+  await Promise.all(calls)
+})
+
+// --- pane-dashboard: finished
+
+test('a finished row holds a result mark in its colour, the type, the model, the step, the time it ran and its tokens, and is not pressable', async ($, on) => {
+  const world: World = { file: BUILD_RUN, agentIds: ['a1', 'a2', 'a3'] }
+  const { clock } = setup(on, world)
+  await start($)
+  const builder = agentInfo({ id: 'a1', type: 'kitsune:builder', model: 'claude-opus-4-1', status: 'running', startTime: NOW - 90000, tokenCount: 21000 })
+  world.agents = [builder]
+  await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.agents = [
+    { ...builder, status: 'completed', taskStatus: 'completed' },
+    agentInfo({ id: 'x2', type: 'Explore', model: 'claude-haiku-4-5', status: 'failed', taskStatus: 'failed', startTime: NOW - 20000, tokenCount: 3000 }),
+    agentInfo({ id: 'x3', type: 'Plan', status: 'killed', taskStatus: 'killed', startTime: NOW - 5000 }),
+  ]
+  await clock.advance(1000)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await rows(ui, 'finished')).toEqual(['Finished · 3', '■ Plan · stopped · 6s', '✘ Explore · haiku · failed · 21s · 3k', '✔ builder · opus · build · 1m · 21k'])
+    const marks = ((await ui.find({ key: 'finished' }))!.children as Node[]).slice(1).map(row => (row.children![0] as Node).props?.color)
+    expect(marks).toEqual(['warning', 'error', 'success'])
+    expect(await ui.findAll({ type: 'Button' })).toEqual([])
+    expect((await ui.find({ key: 'finished' }))?.props).toMatchObject({ borderStyle: 'round' })
+    await ui.unmount()
+  }
+})
+
+test('an agent that leaves the list takes its result from its turn end, else from its Agent call, else has a neutral mark', async ($, on) => {
+  const world: World = { agentIds: ['f1'] }
+  const { clock } = setup(on, world)
+  await start($)
+  world.agents = [agentInfo({ id: 't1', type: 'Turned', status: 'running' }), agentInfo({ id: 'n1', type: 'Nothing', status: 'running' })]
+  await clock.advance(1000)
+  await $.turn.complete({ ...TURN_END, agentId: 't1', reason: 'error' } as never)
+  // The foreground agent shows in the list while its Agent call runs, and its call answers completed.
+  world.foreground = async () => {
+    world.agents = [agentInfo({ id: 'f1', type: 'Fore', status: 'running' })]
+    await clock.advance(1000)
+  }
+  await $.tool.call({ tool: 'Agent', description: 'fore', prompt: 'p', subagent_type: 'Fore' })
+  world.agents = []
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(1).map(row => row.split(' · ')[0])).toEqual(['✔ Fore', '· Nothing', '✘ Turned'])
+  await ui.unmount()
+})
+
+test('the ended status in the list wins over a turn end that said otherwise', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.complete({ ...TURN_END, agentId: 'a1', reason: 'error' } as never)
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'finished')).toEqual(['Finished · 1', '✔ Explore · 1s'])
+  await ui.unmount()
+})
+
+test('at most 8 finished rows show, then one line counts the earlier ones, and the session keeps the 30 newest', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  const ended = (n: number) => agentInfo({ id: `e${String(n).padStart(2, '0')}`, type: `T${n}`, status: 'completed', taskStatus: 'completed', startTime: NOW + 5000 })
+  // Nothing works, so the next read of the list is the poll at 5 s.
+  world.agents = Array.from({ length: 10 }, (_, n) => ended(n))
+  await clock.advance(5000)
+  const ten = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ten, 'finished')).toEqual(['Finished · 10', '✔ T9', '✔ T8', '✔ T7', '✔ T6', '✔ T5', '✔ T4', '✔ T3', '✔ T2', '2 earlier'])
+  await ten.unmount()
+  world.agents = Array.from({ length: 31 }, (_, n) => ended(n))
+  await clock.advance(5000)
+  const many = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(many, 'finished'))?.[0]).toBe('Finished · 30')
+  expect((await rows(many, 'finished'))?.at(-1)).toBe('22 earlier')
+  await many.unmount()
+})
+
+test('after a reload, agents the 30-row cap had dropped do not come back as the newest rows', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  world.agents = Array.from({ length: 31 }, (_, n) => agentInfo({ id: `e${String(n).padStart(2, '0')}`, type: `T${n}`, status: 'completed', taskStatus: 'completed', startTime: NOW + n * 1000 }))
+  await clock.advance(5000)
+  // The reload forgets which ends were recorded and keeps the rows.
+  await start($)
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(0, 3)).toEqual(['Finished · 30', '✔ T30', '✔ T29'])
+  await ui.unmount()
+})
+
+test('an agent that ended while it asked for Max does not wait for him when it is woken again', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock } = setup(on, world)
+  let requests = 0
+  asked(on, clock, () => (++requests === 1 ? 30000 : 3000))
+  await start($)
+  const call = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
+  await clock.advance(3000)
+  const waiting = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await agentTexts(waiting)).toEqual([expect.stringContaining('waits for you')])
+  await waiting.unmount()
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
+  await clock.advance(5000)
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })]
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await agentTexts(ui)).join('\n')).not.toContain('waits for you')
+  await ui.unmount()
+  // Its next request for the same command is its own: when that call ends, nothing waits any more.
+  const second = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
+  await clock.advance(4000)
+  await second
+  const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await agentTexts(after)).join('\n')).not.toContain('waits for you')
+  await after.unmount()
+  await clock.advance(30000)
+  await call
+})
+
+test('an ended agent that works again under its id leaves the finished list and is a card again', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'completed', taskStatus: 'completed' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  const before = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(before, 'finished')).toEqual(['Finished · 1', '✔ teammate'])
+  await before.unmount()
+  world.agents = [agentInfo({ id: 't1', type: 'teammate', status: 'running' })]
+  await clock.advance(5000)
+  const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(after, 'finished')).toBeUndefined()
+  expect(await agentTexts(after)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} teammate · 5s$`))])
+  await after.unmount()
+})
+
+test('an ended agent that is woken is a card and no finished row at once, before the next poll', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'completed', taskStatus: 'completed' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  world.agents = [agentInfo({ id: 't1', type: 'teammate', status: 'running' })]
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await agentTexts(ui)).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} teammate · 1s$`))])
+  expect(await ui.find({ key: 'finished' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a new session starts with no memory of the old session\'s agents', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'o1', type: 'Old', status: 'running' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  await clock.advance(5000)
+  // /clear: the old agent is gone from the list, and nothing of it belongs in the new session's list.
+  world.agents = []
+  await start($)
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'finished' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a teammate that answered, went on and then left the list has no result, not the one of its first turn', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'm1', type: 'Mate', status: 'running' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.complete({ ...TURN_END, agentId: 'm1', reason: 'answer' } as never)
+  await $.turn.start({ turnId: 's', agentId: 'm1' } as never)
+  world.agents = []
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'finished')).toEqual(['Finished · 1', expect.stringMatching(/^· Mate/)])
+  await ui.unmount()
+})
+
+test('a teammate spawned through the Agent call that leaves the list without a result has the neutral mark', async ($, on) => {
+  const world: World = { agentIds: ['m1'], spawnStatus: 'teammate_spawned' }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'mate', prompt: 'p', subagent_type: 'Mate' })
+  world.agents = [agentInfo({ id: 'm1', type: 'Mate', status: 'running' })]
+  await clock.advance(5000)
+  world.agents = []
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(1).map(row => row.split(' · ')[0])).toEqual(['· Mate'])
+  await ui.unmount()
+})
+
+test('an idle teammate keeps the action line of its latest call after its turn ended', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 't1', type: 'teammate', status: 'running' })] }
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 't1' } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 't1' })
+  world.agents = [agentInfo({ id: 't1', type: 'teammate', status: 'idle' })]
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'card:t1')).toEqual(['○ teammate · idle · 0s', 'Grep x'])
+  await ui.unmount()
+})
+
+test('a foreground agent shows the result of its Agent call in the finished row as soon as the call returns', async ($, on) => {
+  const world: World = { agentIds: ['f1'] }
+  const { clock } = setup(on, world)
+  await start($)
+  world.foreground = async () => {
+    world.agents = [agentInfo({ id: 'f1', type: 'Fore', status: 'running' })]
+    await $.turn.start({ turnId: 's', agentId: 'f1' } as never)
+    world.agents = []
+  }
+  await $.tool.call({ tool: 'Agent', description: 'fore', prompt: 'p', subagent_type: 'Fore' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(1).map(row => row.split(' · ')[0])).toEqual(['✔ Fore'])
+  await ui.unmount()
+})
+
+test('the finished section stays while the agent list cannot be read, and is absent while no agent ended', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  const none = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await none.find({ key: 'finished' })).toBeUndefined()
+  await none.unmount()
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'completed', taskStatus: 'completed' })]
+  await clock.advance(1000)
+  world.agents = 'fail'
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'working')).toEqual(['Agents · list unavailable'])
+  expect(await rows(ui, 'finished')).toEqual(['Finished · 1', '✔ Explore · 1s'])
+  await ui.unmount()
+})
+
+// --- pane-dashboard: queue and the empty pane
+
+test('an agent list that cannot be read shows no empty-pane hint above the unavailable line', async ($, on) => {
+  setup(on, { agents: 'fail' })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'working')).toEqual(['Agents · list unavailable'])
+  expect(await ui.find({ key: 'hint' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the queue is one row in the earlier runs box, its title when there is no earlier run, and an empty queue draws nothing', async ($, on) => {
+  const world: World = { file: BUILD_RUN }
+  setup(on, world)
+  await start($)
+  const empty = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await empty.find({ key: 'earlier' })).toBeUndefined()
+  expect(await empty.find({ key: 'hint' })).toBeUndefined()
+  await empty.unmount()
+  const args = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+  await $.command.run({ ...args, command: 'kitsune:queue', args: 'beta' })
+  await $.command.run({ ...args, command: 'kitsune:queue', args: 'gamma' })
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await rows(ui, 'earlier')).toEqual(['Queue beta, gamma'])
+    expect(((await firstText(ui, 'earlier'))!.children![0] as Node)).toMatchObject({ props: { weight: 'bold' }, children: ['Queue'] })
+    await ui.unmount()
+  }
+})
+
+// --- pane-dashboard: the form, walked over the whole tree
+
+const THEME_KEYS = new Set([
+  'text', 'inverseText', 'inactive', 'subtle', 'suggestion', 'remember', 'success', 'error', 'warning', 'merged', 'claude', 'permission', 'planMode',
+  'autoAccept', 'promptBorder', 'bashBorder', 'ide', 'diffAdded', 'diffRemoved', 'diffAddedDimmed', 'diffRemovedDimmed', 'diffAddedWord', 'diffRemovedWord',
+])
+
+const nodes = (node: unknown): Node[] =>
+  node && typeof node === 'object' ? [node as Node, ...((node as Node).children ?? []).flatMap(nodes)] : []
+
+// Every row whose text is longer than the box it sits in leaves: borders, padding, a fixed or percent width, and the
+// rows of a row Box together. A picture counts four columns. Tiles that wrap are checked one by one.
+const overflows = (node: unknown, width: number): string[] => {
+  if (!node || typeof node !== 'object') return []
+  const element = node as Node
+  if (element.type === 'Text' || element.type === 'Button') {
+    const text = textOf(element)
+    return [...text].length > width ? [`${text} (${[...text].length} > ${width})`] : []
+  }
+  if (element.type !== 'Box') return []
+  const props = element.props ?? {}
+  let inside = width
+  if (typeof props.width === 'number') inside = Math.min(inside, props.width)
+  else if (typeof props.width === 'string') inside = Math.floor((inside * parseInt(props.width, 10)) / 100)
+  if (props.borderStyle) inside -= 2
+  inside -= 2 * Number(props.paddingX ?? 0)
+  const kids = (element.children ?? []).filter((child): child is Node => typeof child === 'object' && child !== null)
+  const found = kids.flatMap(kid => overflows(kid, inside))
+  if (props.flexDirection === 'row' && props.flexWrap !== 'wrap' && kids.length > 1) {
+    const need = (kid: Node): number =>
+      kid.type === 'Text' || kid.type === 'Button' ? [...textOf(kid)].length : kid.type === 'Image' || kid.type === 'Svg' ? 4 : typeof kid.props?.width === 'number' ? kid.props.width : 0
+    const total = kids.reduce((n, kid) => n + need(kid), 0) + Number(props.gap ?? 0) * (kids.length - 1)
+    if (total > inside) found.push(`a row of ${total} columns in ${inside}`)
+  }
+  return found
+}
+
+// A pane with every section: an active run with a denial, cards in each state, a finished agent, an earlier run, a queue and the brain.
+const fullPane = async ($: Engine, on: On, hostile = { command: 'npm test', label: '' }) => {
+  const world: World = { file: { ...DONE, feature: 'old', stages: [entry('build', '10:00', '10:30')] }, brain: JSON.stringify(BRAIN), agentIds: ['a1'] }
+  const { clock } = setup(on, world)
+  // Only w1's command is put to a person, and nobody answers it within the test.
+  on('tool.check', (_, e) => (e.tool === 'Bash' && (e.input as { command?: string }).command === hostile.command ? { decision: 'ask', reason: 'a person decides' } : { decision: 'allow' }))
+  on('classic.PermissionRequest', async () => {
+    await clock.sleep(60000)
+    return {}
+  })
+  await start($)
+  world.file = { ...LOOP, started: at('11:00') }
+  await clock.advance(5000)
+  world.agents = [
+    agentInfo({ id: 'a1', type: 'kitsune:builder', model: 'claude-opus-4-1', effort: 'high', status: 'running', startTime: NOW - 600000, tokenCount: 96000, contextWindowSize: 200000, label: 'Writing the ledger' }),
+    agentInfo({ id: 'c1', type: 'Explore', model: 'claude-haiku-4-5', status: 'running', parentId: 'a1', startTime: NOW - 40000 }),
+    agentInfo({ id: 'w1', type: 'general-purpose', model: 'claude-sonnet-4-5', status: 'running', startTime: NOW - 120000, label: hostile.label }),
+    agentInfo({ id: 'h1', type: 'Plan', status: 'waiting', startTime: NOW - 60000, tokenCount: 5000 }),
+    agentInfo({ id: 'p1', type: 'Pending', status: 'pending', startTime: NOW - 1000, label: 'queued', tokenCount: 10 }),
+    agentInfo({ id: 'i1', type: 'teammate', status: 'idle', startTime: NOW - 300000 }),
+    agentInfo({ id: 'x1', type: 'Explore', status: 'completed', taskStatus: 'completed', startTime: NOW - 30000, tokenCount: 3000 }),
+  ]
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/Ledger.cs', agentId: 'a1' } as never)
+  await $.tool.call({ tool: 'Grep', pattern: 'ClubSeeding', agentId: 'c1' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/repo/x', agentId: 'p1' } as never)
+  const held = $.tool.call({ tool: 'Bash', command: hostile.command, agentId: 'w1' } as never)
+  world.deny = 'Review gate: no /code-review has run'
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  world.deny = undefined
+  const args = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+  await $.command.run({ ...args, command: 'kitsune:queue', args: 'next' })
+  await clock.advance(2000)
+  return { clock, held }
+}
+
+for (const columns of [80, 24]) {
+  test(`at ${columns} columns every section is a box with a title row, emphasis and dim sit where they belong, colours are theme names, bars are boxes, and no text runs past its box`, async ($, on) => {
+    await fullPane($, on)
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: columns } })
+      const tree = await ui.drawn()
+      const all = nodes(tree)
+
+      // Each section a box with a border and a title row with emphasis.
+      for (const key of ['run', 'working', 'finished', 'denials', 'earlier', 'brain']) {
+        const box = all.find(node => node.type === 'Box' && node.props?.key === key)
+        expect(box?.props?.borderStyle).toBe('round')
+        const title = (box!.children as Node[])[0]!
+        expect(title.type).toBe('Text')
+        expect((title.children as Node[]).some(part => typeof part === 'object' && part.props?.weight === 'bold')).toBe(true)
+      }
+
+      // Emphasis on every card that is not dim.
+      for (const id of ['a1', 'c1', 'w1', 'h1']) {
+        const button = all.find(node => node.props?.key === `agent:${id}`)!
+        expect(nodes(button).some(part => part.props?.weight === 'bold')).toBe(true)
+      }
+
+      // Only these are dim: steps to come, pending and idle agents, hints, ages and earlier runs. A dim row has no emphasis.
+      const dim = all.filter(node => node.props?.dimColor)
+      for (const node of dim) expect(nodes(node).filter(part => part.props?.weight)).toEqual([])
+      const box = (key: string) => all.find(node => node.props?.key === key)!.children as Node[]
+      const card = (id: string) => nodes(all.find(node => node.props?.key === `card:${id}`))
+      const brainRows = box('brain')
+      const allowed = new Set([
+        // The steps to come: verify and ship.
+        ...box('stages').slice(3).map(segment => (segment.children as Node[])[0]),
+        // The pending and the idle agent.
+        ...card('p1'),
+        ...card('i1'),
+        // The ages: the last retain's, then each write's.
+        (brainRows[2]!.children as Node[])[1],
+        ...brainRows.slice(3).map(row => (row.children as Node[])[0]),
+        // The earlier run.
+        box('earlier')[1],
+      ])
+      for (const node of dim) expect(allowed.has(node)).toBe(true)
+      for (const id of ['a1', 'c1', 'w1', 'h1']) {
+        const rowsOfCard = (all.find(node => node.props?.key === `card:${id}`)!.children as Node[]).slice(0, 2)
+        for (const row of rowsOfCard) expect(nodes(row).filter(part => part.props?.dimColor)).toEqual([])
+      }
+
+      // Colours are theme names, never a literal value.
+      for (const node of all) {
+        for (const prop of ['color', 'backgroundColor', 'borderColor']) {
+          const value = node.props?.[prop]
+          if (value !== undefined) expect(THEME_KEYS.has(String(value))).toBe(true)
+        }
+      }
+
+      // Bars are boxes with a background inside a box, never text characters.
+      expect(barsOf(tree).length).toBe(5 + 1)
+      for (const bar of barsOf(tree)) expect(String(bar.width)).toMatch(/^\d{1,3}%$/)
+      expect(all.flatMap(node => (node.children ?? []).filter(child => typeof child === 'string')).join('')).not.toMatch(/[█▓▒░▉▊▋▌▍▎▏]/)
+
+      // Every text cut at its box.
+      expect(overflows(tree, columns)).toEqual([])
+      await ui.unmount()
+    }
+  })
+}
+
+test('a Bash command with a line break, a bidi control and 300 characters, and a summary like it, draw filtered and cut on one row', async ($, on) => {
+  await fullPane($, on, { command: `echo ok\n\u202e${'q'.repeat(300)}`, label: `\u202e${'s'.repeat(300)}\u0007x\nsecond` })
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const [, action, summary] = (await rows(ui, 'card:w1'))!
+    // 80 columns leave 72 in a card: 71 characters and the ellipsis.
+    expect(action).toBe(`Bash ${`echo ok  ${'q'.repeat(300)}`.slice(0, 66)}…`)
+    expect(summary).toBe(`${'s'.repeat(71)}…`)
+    expect(action).not.toMatch(/[\u0000-\u001f\u202e]/)
+    for (const text of (await ui.findAll({ type: 'Text' })).map(element => element.text)) expect(text).not.toMatch(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/)
+    await ui.unmount()
+  }
+})
+
+// --- pane-dashboard: motion
+
+// The tree with every elapsed time and every moving mark replaced, so two draws compare on everything else.
+const still = (tree: unknown): string =>
+  JSON.stringify(tree, (key, value) =>
+    // A Button's press handle is the engine's, new at each draw.
+    key === 'handle' ? 'H' : typeof value === 'string' ? value.replace(new RegExp(GLYPH, 'g'), 'G').replace(/\b\d+(h\d+)?[smh]\b/g, 'T') : value,
+  )
+
+test('two draws a second apart with nothing changed differ only in elapsed times and the moving marks, and only running things move', async ($, on) => {
+  const { clock } = await fullPane($, on)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const first = await ui.drawn()
+    await clock.advance(1000)
+    const second = await ui.drawn()
+    expect(still(second)).toBe(still(first))
+    expect(JSON.stringify(second)).not.toBe(JSON.stringify(first))
+    // The marks that move: the two running agents' that wait for no one, and the running stage.
+    const marks = (tree: unknown) => nodes(tree).flatMap(node => (node.children ?? []).filter((child): child is string => typeof child === 'string' && new RegExp(`^${GLYPH}$`).test(child)))
+    expect(marks(first)).toHaveLength(3)
+    expect(marks(second)).toHaveLength(3)
     await ui.unmount()
   }
 })
