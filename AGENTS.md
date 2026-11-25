@@ -13,6 +13,7 @@ The specs of the features in flight are under `docs/specs/`. A shipped feature's
 ```bash
 bash test.sh                                                   # every suite below plus validate, shellcheck and the mod tests
 claude plugin test claude/plugins/kitsune                      # the mod tests, hooks/kitsune.test.tsx
+"$(ls -d ~/Library/Application\ Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude | sort -V | tail -1)" plugin test claude/plugins/kitsune   # the same tests on the desktop app's own engine, which is newer than the CLI
 bash claude/plugins/kitsune/tests/git-gates.test.sh      # commit, push and review gates against throwaway repos
 bash claude/plugins/kitsune/tests/verify-gate.test.sh
 bash claude/plugins/kitsune/tests/loop-guard.test.sh     # a subagent's repeated call with the same result
@@ -53,7 +54,7 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 
 1. **Hook scripts**: `shellcheck -S warning` clean. Every PreToolUse decision is JSON on stdout with `exit 0`. An `exit 2` discards the JSON.
 2. **Gates**: each gate has a pass path and a deny path exercised with synthetic input in a temp git repo (`tests/`). A changed gate changes its test.
-3. **Plugin**: `claude plugin validate` passes for the plugin and for the marketplace.
+3. **Plugin**: `claude plugin validate` passes for the plugin and for the marketplace. A change to the mod (`hooks/register.tsx`, its tests or its types) passes `plugin test` and `plugin validate` on both engines, the terminal CLI and the desktop app's own. They differ in version, so a test, a type or an event name can fail on one alone.
 4. **Correctness against the spec**: every requirement in `docs/specs/<feature>/spec.md` is met. Departures from `plan.md` are reflected in the plan.
 5. **Simplicity**: the ladder was climbed. No speculative abstraction, no drive-by refactor, no new dependency for one call.
 6. **Agents and skills**: a new or changed skill was checked against `references/writing-for-baseline-delta.md`. The description decides whether it ever loads.
