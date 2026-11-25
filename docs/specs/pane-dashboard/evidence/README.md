@@ -1,14 +1,17 @@
-Evidence for pane-dashboard, written by the verifier of the second send-back run. Counts and command output only. It replaces the files of the last verify run (321 tests). Paths are shortened: `~` is the home folder. The desktop app's engine is version 2.1.330, the terminal CLI is 2.1.312.
+Evidence for pane-dashboard, written by the verifier of the fix of the record's writes (branch `fix/pane-record-nits`, plugin 4.5.1). Counts and command output only. It replaces the files of the last verify run (335 tests). Paths are shortened: `~` is the home folder. The desktop app's engine is version 2.1.330, the terminal CLI is 2.1.312.
 
-- plugin-test-cli.txt: `claude plugin test claude/plugins/kitsune` on the terminal CLI, 335 pass, 0 fail, exit 0. Proves the drawing seam and the mod's hooks for R1 to R135 (the tests run every drawing on the terminal and the desktop surface, which proves R90 to R92). The new tests for the time tile label (R110, R111, R112, R135) and the title row range (R102) are in it, as are the tests for the one writer, a refused skill call, a record released by a session and one claim counting one unreadable read.
-- plugin-test-app.txt: `plugin test claude/plugins/kitsune` on the desktop app's engine, 335 pass, 0 fail, exit 0.
+This run verified the fix of the record's writes on top of the merged feature (R1 to R135 still hold: the whole mod suite passes).
+
+- plugin-test-cli.txt: `claude plugin test claude/plugins/kitsune` on the terminal CLI, 341 pass, 0 fail, exit 0. It holds the tests for the three parts of the fix:
+  - The poll retries a skipped or failed write, only for the run the state file names: "the last change meets a half written record and no change follows: polls alone land it once the file reads again", "the last change meets a record that stays half written and no change follows: polls alone replace it after the cap", "the last change meets a write that fails and no change follows: one poll lands it", "a run the state file no longer names is not asked for again on every poll while its record stays half written".
+  - The hang is armed before the claim: "a write that never returns holds no hook: not the one that caused it, nor three turn ends after it".
+  - Only the timer's poll counts toward the cap: "a record that stays unreadable counts as none after a few reads, and a claim writes over it", "a session start adds nothing to the count of unreadable reads of a record, so only polls decide it counts as none", "syncs that are no poll (turn ends, claims) add nothing to the count of unreadable reads of a record", "the writer's own read of a record cut in half counts nothing toward the cap, so turn ends alone never write over it".
+- plugin-test-app.txt: `plugin test claude/plugins/kitsune` on the desktop app's engine, 341 pass, 0 fail, exit 0.
 - validate-plugin-cli.txt, validate-root-cli.txt: `claude plugin validate` for the plugin and the marketplace on the terminal CLI. Both passed, exit 0, no type warning.
 - validate-plugin-app.txt, validate-root-app.txt: the same two validations on the desktop app's engine. Both passed, exit 0, no type warning.
 - catalogue-check.txt: `catalogue.sh --check`, exit 0, no other output.
-- test-sh.txt: `bash test.sh`, trimmed to its header, pass and fail lines (the brain suite's output is cut to its count, 307 passed, 0 failed). The exit code line reads 0. Proves the shell suites, shellcheck, validate and the mod tests pass together.
+- test-sh.txt: `bash test.sh`, trimmed to its header, pass and fail lines. Exit code 0. Counts: git-gates 291, verify-gate 46, loop-guard 106, config-protection 68, cleanup-containers 16, catalogue 30, brain 390 (all passed, 0 failed), format-on-save 2, then shellcheck, both validations and the mod tests (341 pass, 0 fail).
 
-No test covers two of the fixes of this send-back, and the rulings say so: the guard around the counts in the turn's end, and the catch inside the writer's loop. The test kit cannot make those reads throw.
+Mutations were run on a copy of the plugin folder outside the repo, never in the checkout. Each was caught: no poll retry (3 tests fail), a retry that ignores which run the state file names (1 fails), every sync counting a read (3 fail), the poll never counting (2 fail), a claim's read counting (2 fail), the writer's read counting (2 fail), a claim that waits on the write (the hang test fails by timeout; with the hang armed after the claim, as before the fix, no test fails). One mutation survived: dropping the retry's checks that this session writes the run and owns its repo changes no test result, because the writer repeats those checks itself, so it costs one extra writer pass at most.
 
-No mutation file: the checkout is live, so none were run.
-
-The real look in the desktop app (the `Pipeline` label) is not covered by any file here, nor is what a real session's engine reports as token kinds.
+Not covered by any file: a real session's file write caught half written by another session (the test kit's writes are atomic), the real look in the desktop app, and what a real session's engine reports as token kinds.

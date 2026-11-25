@@ -420,14 +420,14 @@ const cleanRecord = (raw: unknown, feature: string): RunRecord | null => {
   }
 }
 
-// Reads in a row that found a feature's record unreadable, one per poll or per claim. Past UNREADABLE_CAP the record
+// Reads in a row that found a feature's record unreadable, one per poll. Past UNREADABLE_CAP the record
 // counts as none.
 const unreadableRecords = new Map<string, number>()
 
 // The record on disk, null for none, and UNREADABLE for a file that exists and cannot be read (a poll caught it half
 // written), as the state file's reader does: the first changes nothing a session already knows. A record that stays
-// unreadable past the cap counts as none, so a claim can write over it. Only the read of a poll counts: a claim polls
-// first, so the reads after that, while another session may still be writing the same file, add nothing.
+// unreadable past the cap counts as none, so a claim can write over it. Only the timer's poll counts: the other syncs
+// (a turn end, a tool call, a claim, a session start) and the reads of the writer add nothing, so one half-written moment counts once.
 async function readRecord($: EngineInterface, feature: string, counted = false): Promise<RunRecord | null | typeof UNREADABLE> {
   const path = runFile(feature, 'json')
   if (!path) return null
@@ -458,7 +458,7 @@ let writerRunning = false
 // The owner session writes the record of each run it owns, whole, when it changed. A session that owns nothing writes nothing.
 // No hook waits on a write: this marks the change and starts the one writer when none runs. A change that arrives during
 // a write makes the same writer write once more after it, so the newest record is the last one written. A write that
-// never returns stops this session's record writes until the mod reloads, and holds no hook.
+// never returns holds no hook, and stops the record writes of every session in this process until the mod reloads.
 function persist($: EngineInterface): void {
   dirty = true
   if (writerRunning) return
@@ -470,13 +470,27 @@ function persist($: EngineInterface): void {
         try {
           await persistNow($)
         } catch {
-          // best effort, as the run log: the next change writes it again
+          // best effort, as the run log: the next change or the poll writes it again
         }
       }
     } finally {
       writerRunning = false
     }
   })()
+}
+
+// The feature the state file named at the last sync, none when it names no run.
+let namedFeature = ''
+
+// On the timer's poll: the run the state file names, when this session writes it and its text differs from the one last
+// written, has a write that was skipped (an unreadable file) or failed, so the poll asks for it again. A run the state
+// file no longer names is left alone: its record may be one another session extended, which only a change here finds out.
+async function persistStale($: EngineInterface): Promise<void> {
+  for (const run of await read($, runs)) {
+    const known = runFile(run.feature, 'json')
+    if (run.feature !== namedFeature || !run.writes || run.repo !== commonDir || !run.record || !known) continue
+    if (written.get(known) !== JSON.stringify({ feature: run.feature, ...run.record })) return persist($)
+  }
 }
 
 async function persistNow($: EngineInterface): Promise<void> {
@@ -493,13 +507,13 @@ async function persistNow($: EngineInterface): Promise<void> {
     const text = JSON.stringify({ feature: run.feature, ...run.record })
     if (written.get(known) === text) continue
     // A file that cannot be read may be half way through another session's write: this one's older record stays off it.
-    // The next change writes again, and a file that stays unreadable counts as none after the cap.
+    // The poll asks again, and a file that stays unreadable counts as none after the cap.
     if (disk === UNREADABLE || (disk && hasOtherPass(disk, run.record))) continue
     written.set(known, text)
     try {
       await $.fs.write(known, text)
     } catch {
-      // best effort, as the run log: the next change writes it again
+      // best effort, as the run log: the text counts as unwritten, so the next change or the poll writes it again
       written.delete(known)
     }
   }
@@ -554,7 +568,7 @@ const finalise = (list: Run[], now: number): Run[] => list.map(run => (isActive(
 const drawn = (list: Run[]): string =>
   JSON.stringify(list.map(r => [r.feature, r.started, r.stage, r.stages, r.pr, r.fixRounds, r.blockers, r.record]))
 
-async function sync($: EngineInterface): Promise<void> {
+async function sync($: EngineInterface, poll = false): Promise<void> {
   await followCwd($)
   let state = await readState($)
   if (state === UNREADABLE) {
@@ -566,6 +580,7 @@ async function sync($: EngineInterface): Promise<void> {
     unreadable = 0
   }
   const file = state
+  namedFeature = file?.feature ?? ''
   const now = await $.clock.now()
   if (!file || !file.feature) {
     // No file, no run: whatever state still calls active was interrupted.
@@ -583,7 +598,7 @@ async function sync($: EngineInterface): Promise<void> {
   const feature = file.feature
   const filePr = typeof file.prNumber === 'number' ? file.prNumber : undefined
   // What the owner of the run wrote. Only a session that does not own the run takes it from the file.
-  const disk = await readRecord($, feature, true)
+  const disk = await readRecord($, feature, poll)
   const build = (list: Run[]): Run[] => {
     const old = list.find(run => run.feature === feature)
     // The same slug in another repo is another run, and not this session's.
@@ -1539,6 +1554,7 @@ export const register: Register = on => {
     idle = true
     lastActive = ''
     unreadable = 0
+    namedFeature = ''
     icon = await readIcon($)
     await findGitDir($)
     await findBrain($)
@@ -1558,7 +1574,8 @@ export const register: Register = on => {
     for (const memory of [lastCalls, inFlight, asking, turnEnds, callEnds, recorded, spawnedBy, turns, takenBy, unreadableRecords]) memory.clear()
     lastListed = new Map()
     const stopSync = $.clock.every(POLL_MS, async () => {
-      await sync($)
+      await sync($, true)
+      await persistStale($)
       await syncAgents($)
       await syncBrain($)
     }).cancel
