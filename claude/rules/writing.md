@@ -8,6 +8,7 @@ Text is for people first: plain words, short sentences, understood on the first 
 - Size claims honestly. No "critical", "huge", "robust", "seamless" or "significantly" without a measured reason, and no stock AI words (delve, crucial, pivotal, showcase, underscore, leverage).
 - Write "is" and "has", not "serves as", "boasts" or "stands as". Name the real relationship instead of "associated with" or "related to".
 - Hedge once, and only where there is real doubt. Say what is unknown; never fill a gap with a guess.
+- A number shown to a person has a label that says what it counts, and the label claims no more than the number holds. A value the code does not know reads as unknown (`not recorded`), never as zero or as a part shown under the name of the whole.
 - List as many items as there are, not three out of habit. Use "not X but Y" only when the reader actually believes X.
 - Don't argue against objections or options nobody raised, and don't describe the text itself ("This section covers…").
 - No run-up before the point ("Here's the thing"), no closing line that only restates the paragraph, and no "-ing" tail that adds weight to a fact ("…, ensuring consistency").
