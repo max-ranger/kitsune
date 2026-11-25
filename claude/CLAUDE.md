@@ -29,6 +29,10 @@ layout, per-stack conventions) and load on their own.
 - **The Bash tool runs zsh.** Quote every argument that holds `*` or `?` (`--include='*.md'`):
   a glob that matches nothing fails the command. Never start a word with `=` (`echo ===`):
   zsh reads it as a command lookup and skips the rest of the line.
+- **A session isolated in a worktree runs plain commands.** Bash refuses a command it cannot
+  verify stays inside the worktree, such as one that sets a shell variable, uses `$(...)` or
+  `git -C`, runs an inline script with `python3 -`, or `cd`s out of the worktree. Write each
+  step as its own command with absolute paths, and a longer script as a file with the Write tool.
 
 ## Knowledge
 
