@@ -190,10 +190,22 @@ _brain_words() {
     END { print join(" ", @w) }'
 }
 
-# brain_search_fast <query> <n>: reads Basic Memory's full-text index directly (about 10 ms
+# The notes grouped from the index's rows, in the rows' order: {title, file_path, lines}.
+_BRAIN_GROUP='reduce .[] as $r ([]; if any(.[]; .file_path == $r.file_path)
+      then map(if .file_path == $r.file_path then .rows += [$r] else . end)
+      else . + [{file_path: $r.file_path, title: ($r.title // $r.file_path), rows: [$r]}] end)
+    | map({title, file_path, lines: ([.rows[] | (if .type == "observation" and (.category // "") != "" then "[\(.category)] " else "" end) + ((.line // "") | gsub("\\s+"; " ") | ltrimstr(" "))]
+        | map(select(length > 0)) | unique)})'
+
+# brain_search_fast <query> <n> [floor]: reads Basic Memory's full-text index directly (about 10 ms
 # against about 3 s for a bm call). Prints a JSON array of {title, file_path, lines} or nothing.
+# With `floor`, a note is kept when it holds at least half the weight of the query's words, or
+# two different query words in its title or file name. The weight of a word is ln((N + 1) / (n + 1)):
+# N notes in the index, n of them hold the word. The floor is applied before the cut to n. It
+# prints [] when the index found notes and the floor dropped them all, nothing when the index
+# found nothing, and the notes without the floor when the floor cannot be computed.
 brain_search_fast() {
-  local words fts sql out
+  local words fts sql out w kept notes
   [ -f "$BRAIN_DB" ] || return 0
   words=$(printf '%s' "$1" | _brain_words)
   [ -n "$words" ] || return 0
@@ -202,12 +214,25 @@ brain_search_fast() {
   sql="select search_index.file_path as file_path, coalesce(e.title, search_index.file_path) as title,
     search_index.type as type, coalesce(search_index.category, '') as category,
     case when search_index.type = 'observation' then search_index.content_snippet
-         else snippet(search_index, 3, '', '', '...', 16) end as line
+         else snippet(search_index, 3, '', '', '...', 16) end as line, search_index.rank as ord
     from search_index left join entity e
       on e.file_path = search_index.file_path and e.project_id = search_index.project_id
     where search_index match '$fts'
       and search_index.project_id = (select id from project where name = 'brain')
     order by rank limit 80"
+  if [ "${3:-}" = floor ]; then
+    # One statement, rows tagged by k: the hits, per word the notes that hold it (df) and which
+    # of the hits hold it (has), and the notes in the index (total). Templates and the README
+    # are not notes. The python fallback refuses a second statement.
+    notes="search_index.project_id = (select id from project where name = 'brain')
+      and search_index.file_path not like 'schema/%' and search_index.file_path <> 'README.md'"
+    sql="with hits as ($sql) select 'hit' as k, file_path, title, type, category, line, ord, null as word, null as n from hits"
+    for w in $words; do
+      sql+=" union all select 'df', null, null, null, null, null, null, '$w', count(distinct file_path) from search_index where search_index match '\"$w\"' and $notes"
+      sql+=" union all select 'has', file_path, null, null, null, null, null, '$w', null from search_index where search_index match '\"$w\"' and $notes and file_path in (select file_path from hits) group by file_path"
+    done
+    sql+=" union all select 'total', null, null, null, null, null, null, null, count(distinct file_path) from search_index where $notes"
+  fi
   if [ -x /usr/bin/sqlite3 ]; then
     # Not a read-only open: Basic Memory keeps the database in WAL mode, and a read-only
     # connection cannot open it while no -shm file exists (measured, error 14). A normal
@@ -223,20 +248,41 @@ db.row_factory = sqlite3.Row
 print(json.dumps([dict(r) for r in db.execute(sys.argv[2])]))' "$BRAIN_DB" "$sql" 2>/dev/null)
   fi
   [ -n "$out" ] || return 0
-  printf '%s' "$out" | jq -c --argjson n "$2" '
-    reduce .[] as $r ([]; if any(.[]; .file_path == $r.file_path)
-      then map(if .file_path == $r.file_path then .rows += [$r] else . end)
-      else . + [{file_path: $r.file_path, title: ($r.title // $r.file_path), rows: [$r]}] end)
-    | map({title, file_path, lines: ([.rows[] | (if .type == "observation" and (.category // "") != "" then "[\(.category)] " else "" end) + ((.line // "") | gsub("\\s+"; " ") | ltrimstr(" "))]
-        | map(select(length > 0)) | unique)})
-    | .[:$n] | select(length > 0)' 2>/dev/null
+  if [ "${3:-}" = floor ]; then
+    # null when the index found no note, so Basic Memory's search runs (F8).
+    # $held: the weight of the words a note holds, $tc: the different words in its title and file name (no folder, no extension).
+    # A total of zero keeps every note (F5), before any division. A weight below zero counts as zero.
+    kept=$(printf '%s' "$out" | jq -c --argjson n "$2" --arg words "$words" '# the floor
+      ($words | split(" ")) as $w
+      | (map(select(.k == "total"))[0].n // 0) as $N
+      | (reduce (.[] | select(.k == "df")) as $r ({}; .[$r.word] = $r.n)) as $df
+      | (reduce $w[] as $x ({}; .[$x] = ([0, (($N + 1) / (($df[$x] // 0) + 1) | log)] | max))) as $wt
+      | ([$wt[]] | add // 0) as $total
+      | (reduce (.[] | select(.k == "has")) as $r ({}; .[$r.file_path] += [$r.word])) as $has
+      | [.[] | select(.k == "hit")] | sort_by(.ord)
+      | if length == 0 then null else '"$_BRAIN_GROUP"'
+        | map(select(
+            (($has[.file_path] // []) | unique | map($wt[.]) | add // 0) as $held
+            | (.title + " " + (.file_path | sub("^.*/"; "") | sub("\\.[^.]*$"; "")) | ascii_downcase | [scan("\\w+")]) as $tw
+            | ([$w[] | select(. as $x | any($tw[]; . == $x))] | length) as $tc
+            | $total == 0 or $held / $total >= 0.5 or $tc >= 2))
+        | .[:$n] end' 2>/dev/null)
+    case $kept in
+      null) return 0 ;;
+      '['*) printf '%s' "$kept"; return 0 ;;
+    esac
+    # The floor could not be computed: the notes as without it (F13).
+    out=$(printf '%s' "$out" | jq -c '[.[] | select(.k == "hit")] | sort_by(.ord)' 2>/dev/null)
+  fi
+  printf '%s' "$out" | jq -c --argjson n "$2" "$_BRAIN_GROUP"' | .[:$n] | select(length > 0)' 2>/dev/null
 }
 
-# brain_recall <query> <n> [seconds]: the fast path, else Basic Memory's own search (bounded
-# by seconds, default 20), in the same shape.
+# brain_recall <query> <n> [seconds] [floor]: the fast path, else Basic Memory's own search
+# (bounded by seconds, default 20), in the same shape. With `floor` the fast path applies the
+# floor, and an empty list from it ([]) is the answer: Basic Memory's search does not run.
 brain_recall() {
   local out words
-  out=$(brain_search_fast "$1" "$2")
+  out=$(brain_search_fast "$1" "$2" "${4:-}")
   if [ -z "$out" ]; then
     words=$(printf '%s' "$1" | _brain_words | tr ' ' '|')
     [ -n "$words" ] || words='.'

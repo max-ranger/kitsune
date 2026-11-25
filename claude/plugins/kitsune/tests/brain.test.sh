@@ -294,6 +294,74 @@ ok "R8 a query that matches a relation row gets hits from the index" "printf '%s
 KITSUNE_BRAIN_DB="$T/missing.db" hook brain-prompt.sh "$(prompt_in r4 'the zsh glob says no matches found again')"
 skip_win "R8 the bm search fallback" "one bm search takes longer than the prompt hook's 20 s timeout, the index read covers recall" || ok "R8 without the index the recall falls back to bm search" "printf '%s' \"\$CTX\" | grep -q 'learnings/zsh-globs.md'"
 
+# ── F1 to F13: the floor of the recall on a prompt ──
+# Five notes in people/ (the brief's space map is checked above, the learnings count below),
+# written through bm so they are indexed. Invented words, so the notes that hold each are known:
+# qavrit plomzek ternivax drubolt vaskorin: share only. fennix mardolu: title only.
+# yolbric: low only. quibbit: order only. zorvex: share, title, low and zorvex (4 notes).
+pnote() { printf '# %s\n\n%s\n' "$2" "$3" | bm tool write --identifier "$1" --title "$2" --note-type person --project brain >/dev/null 2>&1; }
+FILL=$(for _ in 1 2 3 4 5 6 7 8 9 10; do printf 'Pellucid lumens drift over quiet marsh water. '; done)
+pnote people/floor-share.md "Share note" "Qavrit plomzek ternivax drubolt vaskorin and zorvex in one paragraph."
+pnote people/floor-title.md "Fennix Mardolu" "Only zorvex here."
+pnote people/zorvex.md "Zorvex" "Zorvex zorvex zorvex zorvex."
+pnote people/floor-low.md "Low note" "Yolbric with zorvex."
+pnote people/floor-order.md "Order note" "$FILL Quibbit once. $FILL"
+ok "F setup: the index holds the four notes with zorvex" "[ \"\$(unit brain_search_fast zorvex 12 | jq -r '[.[].file_path] | sort | join(\",\")')\" = people/floor-low.md,people/floor-share.md,people/floor-title.md,people/zorvex.md ]"
+# The prompt's nine words, with N the notes in the index (17 here, 12 seeded above and these 5):
+# a word one note holds weighs ln(18/2) = 2.197, zorvex ln(18/5) = 1.281, all nine 8 x 2.197 + 1.281 = 18.859.
+#   share note: 5 x 2.197 + 1.281 = 12.267, share 0.650, kept (F1). At least 0.625 for any N from 10 to 60.
+#   Fennix Mardolu: 2 x 2.197 + 1.281 = 5.675, share 0.301, two words in its title, kept (F2). At most 0.333.
+#   Zorvex: 1.281, share 0.068, zorvex in title and file name counts once, dropped (F3).
+#   Low note: 2.197 + 1.281 = 3.478, share 0.184, dropped (F3). Between 0.17 and 0.20 for N from 10 to 60.
+FLOOR_P='qavrit plomzek ternivax drubolt vaskorin fennix mardolu yolbric zorvex'
+rm -f "$FAKE/bm.calls"; C0=$(calls)
+KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in fl1 "$FLOOR_P")"
+ok "F1 a note with a share of 0.5 or more is kept" "printf '%s' \"\$CTX\" | grep -qF '(people/floor-share.md)'"
+ok "F2 a note with two prompt words in its title is kept below the share" "printf '%s' \"\$CTX\" | grep -qF '(people/floor-title.md)'"
+ok "F3 a note with one word in title and file name and a low share is dropped" "! printf '%s' \"\$CTX\" | grep -qF '(people/zorvex.md)'"
+ok "F3 a note with a share of 0.18 and no title word is dropped" "! printf '%s' \"\$CTX\" | grep -qF '(people/floor-low.md)'"
+ok "F12 the floor calls neither the model nor Basic Memory" "[ ! -s '$FAKE/bm.calls' ] && [ \$(calls) -eq $C0 ]"
+# Four words no note holds weigh ln(18/1) = 2.890 each: zorvex is 1.281 of 12.843, a share of 0.100 for each of its notes.
+KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in fl2 'kraddle wumpet frobian glorpish zorvex')"
+ok "F4 words no note holds count with their full weight, so no note is kept" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
+ok "F7 when the floor drops every note Basic Memory's search does not run" "[ ! -s '$FAKE/bm.calls' ]"
+# zorvex 1.281 and quibbit 2.197: the order note holds 0.632, the Zorvex note 0.368. The index puts Zorvex first.
+ok "F6 the floor comes before the cut: without it Zorvex is first, with it the order note" "[ \"\$(unit brain_search_fast 'zorvex quibbit' 1 | jq -r '.[].file_path')\" = people/zorvex.md ] && [ \"\$(unit brain_search_fast 'zorvex quibbit' 1 floor | jq -r '.[].file_path')\" = people/floor-order.md ]"
+cat > "$T/searchbm" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$FAKE/bm.calls"
+echo '{"results":[{"title":"Zorvex","file_path":"people/zorvex.md","content":"Zorvex alone."}]}'
+EOF
+chmod +x "$T/searchbm"
+KITSUNE_BM="$T/searchbm" hook brain-prompt.sh "$(prompt_in fl3 'kraddle wumpet frobian glorpish snoodle')"
+ok "F8 when the index finds nothing Basic Memory's search runs once, with no floor" "[ \$(grep -c 'tool search' '$FAKE/bm.calls') -eq 1 ] && printf '%s' \"\$CTX\" | grep -qF '(people/zorvex.md)'"
+mkdir -p "$T/jqbin"; REAL_JQ=$(command -v jq)
+printf '#!/bin/bash\nfor a in "$@"; do case $a in *"the floor"*) exit 1 ;; esac; done\nexec "%s" "$@"\n' "$REAL_JQ" > "$T/jqbin/jq"; chmod +x "$T/jqbin/jq"
+rm -f "$FAKE/bm.calls"
+PATH="$T/jqbin:$PATH" KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in fl4 "$FLOOR_P")"
+ok "F13 when the floor cannot be computed the notes come without it and Basic Memory is not called" "printf '%s' \"\$CTX\" | grep -qF '(people/zorvex.md)' && printf '%s' \"\$CTX\" | grep -qF '(people/floor-low.md)' && [ ! -s '$FAKE/bm.calls' ]"
+# A second brain of two notes that both hold every word: each weighs ln(3/3) = 0.
+mkdir -p "$T/brain2" "$T/bmcfg2"
+HOME="$T/home" BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm project add brain "$T/brain2" --default --local >/dev/null 2>&1
+HOME="$T/home" BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm project remove main --local >/dev/null 2>&1
+for n in alpha beta; do printf "# %s\n\nSnorble wazzock pindle.\n" "$n" | BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm tool write --identifier "notes/$n.md" --title "$n" --note-type note --project brain >/dev/null 2>&1; done
+ok "F5 when every word weighs zero no note is dropped" "[ \"\$(BASIC_MEMORY_CONFIG_DIR='$T/bmcfg2' KITSUNE_BRAIN='$T/brain2' unit brain_search_fast 'snorble wazzock pindle' 6 floor | jq -r '[.[].file_path] | sort | join(\",\")')\" = notes/alpha.md,notes/beta.md ]"
+# The folder's name is the space, not a word of the note: a prompt that names `gizmos` and the one
+# title word `gravlo` does not keep gizmos/flarn.md by the title rule. Its file name flarn and its
+# title gravlo hold one prompt word. Five prompt words nobody holds weigh ln(19/1) = 2.944 each at most,
+# gravlo ln(19/2) = 2.251, so the share is at most 4.50 / 16.3 = 0.28 and the share rule drops it too.
+pnote gizmos/flarn.md "Gravlo" "Unrelated plain text."
+FOLDER_Q='gizmos gravlo kraddle wumpet frobian glorpish'
+ok "F2 a prompt that holds the folder's name and one title word does not keep the note by the title rule" "unit brain_search_fast '$FOLDER_Q' 6 | grep -qF 'gizmos/flarn.md' && ! unit brain_search_fast '$FOLDER_Q' 6 floor | grep -qF 'gizmos/flarn.md'"
+# The file name counts: people/wibblon.md has the title Trondak, and the prompt holds both words.
+# Seeded after every other floor test, so their N stays. Here N is 19, so a word one note holds
+# weighs ln(20/2) = 2.303 at most and a word no note holds ln(20/1) = 2.996. Four of the six words
+# are in no note. The note holds trondak, and wibblon if the index has the path: at most
+# 2 x 2.303 = 4.605 of 4.605 + 4 x 2.996 = 16.589, a share of 0.278 at most. Kept by the title rule only.
+pnote people/wibblon.md "Trondak" "Unrelated plain text."
+FILE_Q='trondak wibblon kraddle wumpet frobian glorpish'
+ok "F2 a note with one prompt word in its title and another in its file name is kept below the share" "unit brain_search_fast '$FILE_Q' 6 floor | grep -qF 'people/wibblon.md'"
+
 # ── R20: the router ──
 LONG='poke holes in my plan to move the shared database to a new host this week'
 router_said() { printf '%s' "$CTX" | grep -c '<kitsune_router>'; }
@@ -483,11 +551,11 @@ retain_in() { jq -nc --arg d "$DEMO" --arg t "$TR" --arg e "${2:-Stop}" --arg s 
 OLD_CMD='- [command] npm run smoke checks the deploy (session t, 2026-11-01)'
 NEW_CMD="- [command] npm run smoke:prod checks the deploy (session ret1, $TODAY)"
 jq -nc '{facts:[
-  {what:"demo-repo checks the deploy with npm run smoke:prod",space:"projects",category:"command",search:"demo-repo smoke deploy",kind:"state"},
-  {what:"setopt nullglob changes the zsh no matches behavior",space:"learnings",category:"caveat",search:"zsh glob no matches",kind:"state"},
-  {what:"gh auth fails in the sandbox without GH_TOKEN",space:"learnings",category:"gotcha",search:"gh auth sandbox token",kind:"state"},
-  {what:"Max decided to keep the brain local",space:"decisions",category:"decision",search:"brain local",kind:"state"}],
-  session:{worked_on:["The smoke check of demo-repo"],decided:["Keep both learnings"],open:["Nothing"]}}' > "$FAKE/extract.json"
+  {what:"demo-repo checks the deploy with npm run smoke:prod",space:"projects",category:"command",search:"demo-repo smoke deploy",kind:"state",basis:"max"},
+  {what:"setopt nullglob changes the zsh no matches behavior",space:"learnings",category:"caveat",search:"zsh glob no matches",kind:"state",basis:"observed"},
+  {what:"gh auth fails in the sandbox without GH_TOKEN",space:"learnings",category:"gotcha",search:"gh auth sandbox token",kind:"state",basis:"observed"},
+  {what:"Max decided to keep the brain local",space:"decisions",category:"decision",search:"brain local",kind:"state",basis:"max"}],
+  session:{worked_on:["The smoke check of demo-repo"],decided:[{what:"Keep both learnings",basis:"max"}],open:["Nothing"]}}' > "$FAKE/extract.json"
 jq -nc --arg old "$OLD_CMD" --arg new "$NEW_CMD" --arg day "$TODAY" '{verdicts:[{fact:"F1",verdict:"changes",path:"projects/demo-repo.md"}],ops:[
   {op:"find_replace",path:"projects/demo-repo.md",find:$old,content:$new},
   {op:"append",path:"learnings/zsh-globs.md",content:("- [caveat] setopt nullglob changes the behavior (session ret1, " + $day + ")")},
@@ -538,7 +606,7 @@ ok "R14 under the lock the retain does nothing" "[ $RC -eq 0 ] && [ \$(calls) -e
 rmdir "$B/.kitsune/lock-ret1"
 
 # PreCompact: the short form. One model call, the session note, the facts queued.
-jq -nc '{facts:[{what:"Ghostty is the terminal on the second machine too",space:"me",category:"tool",search:"ghostty terminal",kind:"state"}],
+jq -nc '{facts:[{what:"Ghostty is the terminal on the second machine too",space:"me",category:"tool",search:"ghostty terminal",kind:"state",basis:"max"}],
   session:{worked_on:["The compaction case"],decided:[],open:[]}}' > "$FAKE/extract.json"
 BLOCKS=$(grep -c '^## ' "$SNOTE")
 old_at() { jq -c '.at = "2000-01-01T00:00:00Z"' "$B/.kitsune/state.json" > "$T/state.tmp" && mv "$T/state.tmp" "$B/.kitsune/state.json"; }
@@ -559,7 +627,7 @@ C0=$(calls); hook brain-retain.sh "$(retain_in ret1)" --force
 ok "R14 an answer of the wrong shape changes nothing and is logged" "[ $RC -eq 0 ] && [ \$(calls) -eq $((C0 + 1)) ] && tail -1 '$B/.kitsune/retain.log' | jq -e '.errors[0] | startswith(\"extract: the answer is not the expected JSON\")' >/dev/null"
 
 # The retain's details: an existing note, the Relations section, the reindex marker, the cap.
-jq -nc '{facts:[{what:"zsh quoting matters",space:"learnings",category:"caveat",search:"zsh quoting",kind:"state"}],session:{}}' > "$FAKE/extract.json"
+jq -nc '{facts:[{what:"zsh quoting matters",space:"learnings",category:"caveat",search:"zsh quoting",kind:"state",basis:"observed"}],session:{}}' > "$FAKE/extract.json"
 rt() { # rt <session>: one forced retain over a fresh copy of the transcript
   cp "$HERE/fixtures/transcript.jsonl" "$T/tr-$1.jsonl"; TR="$T/tr-$1.jsonl"
   hook brain-retain.sh "$(retain_in "$1")" --force
@@ -617,6 +685,217 @@ cp "$HERE/fixtures/transcript.jsonl" "$T/tr-race.jsonl"
 KITSUNE_BM="$T/racebm" hook brain-retain.sh "$(jq -nc --arg d "$OTHER" --arg t "$T/tr-race.jsonl" '{session_id:"race1",cwd:$d,hook_event_name:"PreCompact",transcript_path:$t}')"
 RNOTE="$B/sessions/$TODAY-other-repo.md"
 skip_win "R15 the PreCompact race" "two bm calls of about 30 s each do not fit in its one-minute bound" || ok "R15 a session note written by another session meanwhile gets the block appended" "grep -q 'Written by another session' '$RNOTE' && grep -q '\[worked-on\] The race case' '$RNOTE' && tail -1 '$B/.kitsune/retain.log' | jq -e '(.errors | length == 0) and .ops[0].op == \"session\" and .ops[0].result == \"ok\"' >/dev/null"
+
+# ── P1 to P32: the basis of a fact, the open list of proposals, the confirmation ──
+rtn() { # rtn <session> [event]: one forced retain over the session's own transcript, grown by the fixture on each call
+  TR="$T/trn-$1.jsonl"; cat "$HERE/fixtures/transcript.jsonl" >> "$TR"
+  K0=$(calls)
+  hook brain-retain.sh "$(retain_in "$1" "${2:-Stop}")" --force
+  LAST=$(tail -1 "$B/.kitsune/retain.log"); N1=$((K0 + 1)); N2=$((K0 + 2))   # the run's first and second model call
+}
+ext() { printf '%s' "$1" > "$FAKE/extract.json"; }
+pre() { printf '%s' "$2" > "$B/.kitsune/retain-$1.json"; }   # pre <session> <state json>
+stq() { jq -e "$2" "$B/.kitsune/retain-$1.json" >/dev/null 2>&1; }   # stq <session> <jq test on the state file>
+ids() { jq -r '[.proposals[].id] | join(",")' "$B/.kitsune/retain-$1.json" 2>/dev/null; }
+lastq() { printf '%s' "$LAST" | jq -e "$1" >/dev/null 2>&1; }
+nowhere() { [ -z "$(grep -rlF --include='*.md' -- "$1" "$B" | grep -v "^$B/sessions/")" ]; }   # in no note outside sessions/
+plines() { grep -cF -- "- [proposed] $1 (" "$SNOTE"; }
+in_prompt() { grep -qF -- "$2" "$FAKE/prompt.$1" 2>/dev/null; }
+held() { # held <text> <triage call>: held back, a [proposed] line, nowhere else
+  ! in_prompt "$2" "$1" && nowhere "$1" && [ "$(plines "$1")" -eq 1 ]
+}
+basis_section() { awk '/^## The basis/ { s = 1; next } /^## / { s = 0 } s' "$FAKE/prompt.$1" > "$T/basis"
+  grep -q '^- `max`: ' "$T/basis" && grep -q '^- `observed`: ' "$T/basis" && grep -q '^- `proposed`: ' "$T/basis"; }
+sf() { jq -nc --arg w "$1" --arg sp "${3:-learnings}" --arg c "${4:-gotcha}" --arg b "$2" \
+  '{what:$w,space:$sp,category:$c,search:"zsh globs",kind:"state"} + (if $b == "" then {} else {basis:$b} end)'; }   # sf <what> <basis> [space] [category]
+ext "$(jq -nc --argjson a "$(sf 'Wobblequartz is a max fact' max)" --argjson b "$(sf 'Snarfleby is an observed fact' observed)" \
+  --argjson c "$(sf 'Plinkerbaum is a proposed fact' proposed)" --argjson d "$(sf 'Grumbleton has no basis' '')" \
+  --argjson e "$(sf 'Frizzlewick has the basis sure' sure)" --argjson f "$(sf 'Next step quorblat was observed' observed projects next)" \
+  --argjson g "$(sf 'Next step dwindlefox from Max' max projects next)" --argjson h "$(sf 'Decision jabberkeel was proposed' proposed decisions decision)" \
+  '{facts:[$a,$b,$c,$d,$e,$f,$g,$h],session:{worked_on:["Basis worked on"],
+    decided:[{what:"Basis decided by Max",basis:"max"},{what:"Basis decided proposed",basis:"proposed"},{what:"Basis decided without basis"},"Basis decided as text"],
+    open:["Basis left open"]}}')"
+tri "$(jq -nc --arg d "$TODAY" '[{op:"append",path:"learnings/zsh-globs.md",content:("- [gotcha] Applied wobblequartz (session bs1, " + $d + ")\n- [gotcha] Applied snarfleby (session bs1, " + $d + ")")},
+  {op:"append",path:"projects/demo-repo.md",content:("- [next] Applied dwindlefox (session bs1, " + $d + ")")}]')"
+rtn bs1
+ok "P1 the extract prompt names the three bases in its basis section" "basis_section $N1"
+ok "P27 the extract prompt's line for sessions lists proposed" "in_prompt $N1 'sessions (note type session: worked-on, decided, proposed, open, learned)'"
+ok "P2 a fact with the basis max reaches the triage and its operation is applied" "in_prompt $N2 'Wobblequartz is a max fact' && grep -q 'Applied wobblequartz' '$B/learnings/zsh-globs.md'"
+ok "P3 a fact with the basis observed reaches the triage and its operation is applied" "in_prompt $N2 'Snarfleby is an observed fact' && grep -q 'Applied snarfleby' '$B/learnings/zsh-globs.md'"
+ok "P4 a fact with the basis proposed is held back: no triage, no queue, no note outside sessions/" "held 'Plinkerbaum is a proposed fact' $N2 && stq bs1 '.pending == []'"
+ok "P5 a fact with no basis is held back" "held 'Grumbleton has no basis' $N2"
+ok "P5 a fact with the basis sure is held back" "held 'Frizzlewick has the basis sure' $N2"
+ok "P6 a next fact with the basis observed is held back" "held 'Next step quorblat was observed' $N2"
+ok "P7 a next fact with the basis max reaches the triage" "in_prompt $N2 'Next step dwindlefox from Max' && grep -q 'Applied dwindlefox' '$B/projects/demo-repo.md'"
+ok "P8 a held-back fact for decisions/ gets its [proposed] line too" "[ \$(plines 'Decision jabberkeel was proposed') -eq 1 ] && ! grep -rqF 'jabberkeel' '$B/decisions'"
+ok "P9 a decided entry with the basis max is written as [decided]" "[ \$(grep -cF -- '- [decided] Basis decided by Max (' '$SNOTE') -eq 1 ]"
+ok "P10 decided entries with the basis proposed, with none, and as text are written as [proposed]" "[ \$(plines 'Basis decided proposed') -eq 1 ] && [ \$(plines 'Basis decided without basis') -eq 1 ] && [ \$(plines 'Basis decided as text') -eq 1 ] && ! grep -qF '[decided] Basis decided proposed' '$SNOTE' && ! grep -qF '[decided] Basis decided without' '$SNOTE' && ! grep -qF '[decided] Basis decided as text' '$SNOTE'"
+ok "P11 worked_on and open are written as before" "grep -qF -- '- [worked-on] Basis worked on (session bs1, $TODAY)' '$SNOTE' && grep -qF -- '- [open] Basis left open (session bs1, $TODAY)' '$SNOTE'"
+ext "$(jq -nc --argjson a "$(sf 'Lonely gribbet proposal' proposed)" '{facts:[$a],session:{}}')"
+rtn bs2
+ok "P12 an empty summary with one held-back fact still writes a block" "grep -q '^## [0-9:]* session bs2\$' '$SNOTE' && [ \$(plines 'Lonely gribbet proposal') -eq 1 ] && [ \$(calls) -eq $N1 ]"
+pre bs3 "$(jq -nc '{offset:16,at:0,pending:[{what:"Queued snorkelvane fact",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state"}]}')"
+tri '[]'
+rtn bs3
+ok "P23 a queued fact without a basis reaches the triage" "in_prompt $N1 'Queued snorkelvane fact' && grep -q '^# Retain: triage' '$FAKE/prompt.$N1'"
+
+# The open list over five runs of one session.
+ext "$(jq -nc --argjson a "$(sf 'Glimmerpost should be confirmed' proposed)" --argjson b "$(sf 'Wobbleton should be rejected' proposed)" '{facts:[$a,$b],session:{}}')"
+ext "$(jq -c '.facts[0].search = "glimmerpost"' "$FAKE/extract.json")"   # its own word, so the index finds its session note line
+rtn op1
+ok "P13 two held-back facts get the ids P1 and P2" "[ \"\$(ids op1)\" = P1,P2 ]"
+ext "$(jq -nc --argjson a "$(sf 'Third proposal yarnspinner' proposed)" '{facts:[$a],confirmed:["P1"],rejected:["P2"],session:{}}')"
+tri "$(jq -nc --arg d "$TODAY" '[{op:"append",path:"learnings/zsh-globs.md",content:("- [gotcha] Applied glimmerpost (session op1, " + $d + ")")}]')"
+rtn op1; OP1_LOG=$LAST
+ok "P15 the next extract gets the open proposals with their ids" "in_prompt $N1 'P1: Glimmerpost should be confirmed' && in_prompt $N1 'P2: Wobbleton should be rejected'"
+ok "P16 a confirmed proposal reaches the triage, is applied and leaves the list" "in_prompt $N2 'Glimmerpost should be confirmed' && grep -q 'Applied glimmerpost' '$B/learnings/zsh-globs.md' && ! stq op1 'any(.proposals[]; .id == \"P1\")'"
+ok "P17 a rejected proposal leaves the list and is written nowhere" "! stq op1 'any(.proposals[]; .id == \"P2\")' && ! in_prompt $N2 'Wobbleton should be rejected' && nowhere 'Wobbleton should be rejected'"
+ok "P13 a held-back fact of a later run gets the next id, P3" "[ \"\$(ids op1)\" = P3 ]"
+ok "P32 the triage of a confirmed proposal sees no sessions/ note, though one holds its [proposed] line" "unit brain_search_fast glimmerpost 3 | grep -q '\"sessions/' && [ \$(plines 'Glimmerpost should be confirmed') -eq 1 ] && ! in_prompt $N2 '\"path\": \"sessions/'"
+ext '{"facts":[],"confirmed":["P99","x",7],"session":{}}'
+rtn op1
+ok "P18 ids not in the open list change nothing and are logged" "[ \"\$(ids op1)\" = P3 ] && lastq '[.dropped[] | select(.reason == \"id not in the open list\") | .id] == [\"P99\",\"x\",7]'"
+ok "P18 ids not in the open list are no error in state.json" "jq -e '.errors == 0' '$B/.kitsune/state.json' >/dev/null"
+ok "P20 a proposal the answer does not name stays in the list" "[ \"\$(ids op1)\" = P3 ] && stq op1 '.proposals[0].what == \"Third proposal yarnspinner\"'"
+ext '{"facts":[],"confirmed":"P3","rejected":{"P3":true},"session":{}}'
+rtn op1
+ok "P18 confirmed and rejected that are not lists are ignored and logged" "[ \"\$(ids op1)\" = P3 ] && lastq '[.dropped[].reason] == [\"confirmed is not a list\",\"rejected is not a list\"]'"
+ok "P18 confirmed and rejected that are not lists are no error in state.json" "jq -e '.errors == 0' '$B/.kitsune/state.json' >/dev/null"
+ext '{"facts":[],"confirmed":["P3"],"rejected":["P3"],"session":{}}'
+rtn op1
+ok "P19 an id both confirmed and rejected counts as rejected" "[ \"\$(ids op1)\" = '' ] && [ \$(calls) -eq $N1 ] && nowhere 'Third proposal yarnspinner' && lastq '.rejected == [\"P3\"] and .confirmed == []'"
+
+ext "$(jq -nc --argjson a "$(sf 'Repeated proposal frobnitz' proposed)" '{facts:[$a],session:{}}')"
+rtn op2; rtn op2
+ok "P31 the same text held back again is no second proposal and no second line" "[ \"\$(ids op2)\" = P1 ] && [ \$(plines 'Repeated proposal frobnitz') -eq 1 ]"
+
+pre op3 "$(jq -nc '{offset:0,at:0,pending:[],next_proposal:21,
+  proposals:[range(1;21) | {id:"P\(.)",what:"Old cap proposal \(.)",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state",noted:true}]}')"
+ext "$(jq -nc --argjson a "$(sf 'Cap new proposal one' proposed)" --argjson b "$(sf 'Cap new proposal two' proposed)" '{facts:[$a,$b],session:{}}')"
+rtn op3
+ok "P14 the open list holds 20, the two oldest are dropped and logged" "[ \"\$(ids op3)\" = P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22 ] && lastq '[.dropped[] | select(.reason == \"open list over 20 proposals, oldest dropped\") | .proposal.id] == [\"P1\",\"P2\"]'"
+ok "P14 the cap of 20 is no error in state.json" "jq -e '.errors == 0' '$B/.kitsune/state.json' >/dev/null"
+
+pre op4 '{"offset":0,"at":0,"pending":[],"next_proposal":2,"proposals":[{"id":"P1","what":"Confirmed in the crowd","space":"learnings","category":"gotcha","search":"zsh globs","kind":"state","noted":true}]}'
+ext "$(jq -nc --argjson h1 "$(sf 'Crowd held one' proposed)" --argjson h2 "$(sf 'Crowd held two' proposed)" \
+  '{facts:([range(1;12) | {what:"Crowd fact \(.) here",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state",basis:"max"}] + [$h1,$h2]),confirmed:["P1"],session:{}}')"
+tri '[]'
+rtn op4
+ok "P29 ten new facts and the confirmed one reach the triage, both held-back facts are written" "in_prompt $N2 'Crowd fact 10 here' && ! in_prompt $N2 'Crowd fact 11 here' && in_prompt $N2 'Confirmed in the crowd' && in_prompt $N2 '\"id\": \"F11\"' && ! in_prompt $N2 '\"id\": \"F12\"' && [ \$(plines 'Crowd held one') -eq 1 ] && [ \$(plines 'Crowd held two') -eq 1 ]"
+pre op5 "$(jq -nc '{offset:0,at:0,next_proposal:2,pending:[range(1;31) | {what:"Queued crowd \(.)",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state"}],
+  proposals:[{id:"P1",what:"Confirmed into a full queue",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state",noted:true}]}')"
+ext '{"facts":[],"confirmed":["P1"],"session":{}}'
+rtn op5 PreCompact
+ok "P29 with 30 queued and one confirmed the queue holds 30 and the dropped one is logged" "stq op5 '(.pending | length) == 30 and .pending[29].what == \"Confirmed into a full queue\" and .pending[0].what == \"Queued crowd 2\"' && lastq '[.dropped[] | select(.reason == \"pending queue over 30 facts, oldest dropped\") | .fact.what] == [\"Queued crowd 1\"]'"
+pre op6 '{"offset":0,"at":0,"pending":[],"next_proposal":2,"proposals":[{"id":"P1","what":"Decision proposal vexilla","space":"decisions","category":"decision","search":"brain local","kind":"state","noted":true}]}'
+ext '{"facts":[],"confirmed":["P1"],"session":{}}'
+rtn op6
+ok "P30 a confirmed proposal for decisions/ is dropped and logged like a new fact for it" "[ \$(calls) -eq $N1 ] && [ \"\$(ids op6)\" = '' ] && lastq '[.dropped[] | select(.reason == \"fact for a space the retain may not write\") | .fact.what] == [\"Decision proposal vexilla\"]' && ! grep -rqF vexilla '$B/decisions'"
+
+# P32: three session notes rank above the real note for the fact's words, and the real note still reaches the triage.
+for i in 1 2 3; do
+  printf '# Tarnwhistle log %s\n\nTarnwhistle tarnwhistle tarnwhistle tarnwhistle.\n' "$i" \
+    | bm tool write --identifier "sessions/2026-10-0$i-p32.md" --title "Tarnwhistle log $i" --note-type session --project brain >/dev/null 2>&1
+done
+pnote people/p32-real.md "Real note" "$FILL Tarnwhistle once. $FILL"
+ext "$(jq -nc --argjson a "$(sf 'Tarnwhistle fact for P32' max | jq -c '.search = "tarnwhistle"')" '{facts:[$a],session:{}}')"
+tri '[]'
+# Basic Memory's own search finds nothing here: it would otherwise bring the real note back after the index's three places went to session notes.
+printf '#!/bin/bash\n[ "$1 $2" = "tool search" ] && { echo "{\\"results\\":[]}"; exit 0; }\nexec "%s" "$@"\n' "$REAL_BM" > "$T/nosearchbm"
+chmod +x "$T/nosearchbm"
+KITSUNE_BM="$T/nosearchbm" rtn p32
+ok "P32 three session notes ahead of the real note leave the triage with the real note" "[ \"\$(unit brain_search_fast tarnwhistle 3 | jq -r '[.[].file_path | split(\"/\")[0]] | join(\",\")')\" = sessions,sessions,sessions ] && in_prompt $N2 '\"path\": \"people/p32-real.md\"' && ! in_prompt $N2 '\"path\": \"sessions/'"
+
+# P31 against the list as it was read: a confirmed proposal's text held back in the same answer adds nothing.
+ext "$(jq -nc --argjson a "$(sf 'Confirm and repeat zuffle' proposed)" '{facts:[$a],session:{}}')"
+rtn rp1
+ext "$(jq -nc --argjson a "$(sf 'Confirm and repeat zuffle' proposed)" '{facts:[$a],confirmed:["P1"],session:{}}')"
+tri '[]'
+rtn rp1
+ok "P31 a text held back again while its proposal is confirmed gets no new id and no second line" "[ \"\$(ids rp1)\" = '' ] && stq rp1 '.next_proposal == 2' && [ \$(plines 'Confirm and repeat zuffle') -eq 1 ] && in_prompt $N2 'Confirm and repeat zuffle'"
+ext "$(jq -nc --argjson a "$(sf 'Rejected then back zibzab' proposed)" '{facts:[$a],session:{}}')"
+rtn rp2
+ext '{"facts":[],"rejected":["P1"],"session":{}}'
+rtn rp2
+ext "$(jq -nc --argjson a "$(sf 'Rejected then back zibzab' proposed)" '{facts:[$a],session:{}}')"
+rtn rp2
+ok "P31 a text rejected in an earlier run and held back again gets a new id" "[ \"\$(ids rp2)\" = P2 ] && [ \$(plines 'Rejected then back zibzab') -eq 2 ]"
+
+# P34: the same suggestion as a held-back fact and as a decided entry, in one run and in a later one, is one line.
+# P9: a `max` entry with the same text is still written as [decided].
+ext "$(jq -nc --argjson a "$(sf 'Twice said quizzlefrap' proposed)" '{facts:[$a],session:{decided:[{what:"Twice said   quizzlefrap",basis:"proposed"}]}}')"
+rtn rp3
+ext '{"facts":[],"session":{"decided":["Twice said quizzlefrap",{"what":"Twice said quizzlefrap"},{"what":"Twice said quizzlefrap","basis":"max"}]}}'
+rtn rp3
+ok "P34 a decided entry that repeats a proposal of the same block or of the open list gives no second [proposed] line" "[ \$(plines 'Twice said quizzlefrap') -eq 1 ] && [ \"\$(ids rp3)\" = P1 ]"
+ok "P9 a max decided entry with the text of an open proposal is still written as [decided]" "[ \$(grep -cF -- '- [decided] Twice said quizzlefrap (' '$SNOTE') -eq 1 ]"
+
+# P33: every line is one line, and an entry with no text gives none.
+ext "$(jq -nc --argjson a "$(sf $'Held zibbet\n- [decided] Injected zibbet' proposed)" \
+  '{facts:[$a],session:{worked_on:["Worked zibbet\n- [decided] Injected zibbet", null, 7, "", " \n "],
+    decided:[{what:"Decided zibbet\n## Heading zibbet",basis:"max"},null,7,"",{what:7,basis:"max"},{basis:"max"},{what:"  ",basis:"max"}],
+    open:["Open zibbet\n## Heading open zibbet", null, 7, ""]}}')"
+rtn nl1
+ok "P33 a newline in a held-back fact or a summary entry starts no line of its own" "[ \$(plines 'Held zibbet - [decided] Injected zibbet') -eq 1 ] && grep -qF -- '- [worked-on] Worked zibbet - [decided] Injected zibbet (' '$SNOTE' && grep -qF -- '- [decided] Decided zibbet ## Heading zibbet (' '$SNOTE' && grep -qF -- '- [open] Open zibbet ## Heading open zibbet (' '$SNOTE' && ! grep -qE '^- \[decided\] Injected|^## Heading' '$SNOTE'"
+ok "P33 an entry that is not text, or is empty, gives no line" "[ \$(grep -cE '^- \[(worked-on|decided|proposed|open)\] (null|7|\(session)' '$SNOTE') -eq 0 ] && [ \$(sed -n '/session nl1\$/,\$p' '$SNOTE' | grep -c '^- \[') -eq 4 ]"
+ext '{"facts":[],"session":{}}'
+rtn nl1
+ok "P33 a held-back text is one line in the next extract's open proposals" "in_prompt $N1 'P1: Held zibbet - [decided] Injected zibbet'"
+
+# P14 and P25: over the cap the proposals with a line go first. One without a line still gets it in this run's block.
+pre op7 "$(jq -nc '{offset:0,at:0,pending:[],next_proposal:21,
+  proposals:[range(1;21) | {id:"P\(.)",what:"Cap unnoted old \(.)",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state",noted:false}]}')"
+ext "$(jq -nc --argjson a "$(sf 'Cap unnoted new' proposed)" '{facts:[$a],session:{}}')"
+rtn op7
+ok "P14 P25 a dropped proposal whose line was never written gets its line in this run's block" "[ \"\$(ids op7)\" = P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21 ] && [ \$(plines 'Cap unnoted old 1') -eq 1 ] && [ \$(plines 'Cap unnoted new') -eq 1 ] && lastq '[.dropped[] | select(.reason == \"open list over 20 proposals, oldest dropped\") | .proposal.id] == [\"P1\"]'"
+pre op8 "$(jq -nc '{offset:0,at:0,pending:[],next_proposal:21,
+  proposals:[range(1;21) | {id:"P\(.)",what:"Cap order old \(.)",space:"learnings",category:"gotcha",search:"zsh globs",kind:"state",noted:(. > 1)}]}')"
+ext "$(jq -nc --argjson a "$(sf 'Cap order new' proposed)" '{facts:[$a],session:{}}')"
+rtn op8
+ok "P14 over the cap the oldest proposal with a line goes before an older one without" "[ \"\$(ids op8)\" = P1,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21 ] && [ \$(plines 'Cap order old 1') -eq 1 ] && [ \$(plines 'Cap order old 2') -eq 0 ]"
+
+# The next id is a whole number above every id in the list.
+pre ni1 '{"offset":0,"at":0,"pending":[],"next_proposal":3.5,"proposals":[{"id":"P3","what":"Existing three","space":"learnings","category":"gotcha","search":"zsh globs","kind":"state","noted":true}]}'
+ext "$(jq -nc --argjson a "$(sf 'Id after a fraction' proposed)" '{facts:[$a],session:{}}')"
+rtn ni1
+ok "P13 a next_proposal of 3.5 above P3 gives P4" "[ \"\$(ids ni1)\" = P3,P4 ] && stq ni1 '.next_proposal == 5'"
+pre ni2 '{"offset":0,"at":0,"pending":[],"next_proposal":2,"proposals":[{"id":"P3","what":"Existing three","space":"learnings","category":"gotcha","search":"zsh globs","kind":"state","noted":true}]}'
+rtn ni2
+ok "P13 a next_proposal of 2 below P3 gives P4" "[ \"\$(ids ni2)\" = P3,P4 ]"
+
+# Before compaction, and failures.
+ext "$(jq -nc --argjson a "$(sf 'Compaction proposal tindle' proposed)" '{facts:[$a],session:{}}')"
+rtn pc1 PreCompact
+ok "P21 before compaction a held-back fact gets its line and joins the open list, in one model call" "[ \$(calls) -eq $N1 ] && [ \$(plines 'Compaction proposal tindle') -eq 1 ] && [ \"\$(ids pc1)\" = P1 ] && stq pc1 '.pending == []'"
+ext '{"facts":[],"confirmed":["P1"],"session":{}}'
+rtn pc1 PreCompact
+ok "P22 before compaction a confirmed proposal joins the queue" "stq pc1 '.pending == [{what:\"Compaction proposal tindle\",space:\"learnings\",category:\"gotcha\",search:\"zsh globs\",kind:\"state\"}] and .proposals == []'"
+pre pc2 '{"offset":0,"at":0,"pending":[]}'
+ext '{"facts":[],"session":{"worked_on":["The state file without a list"]}}'
+rtn pc2
+ok "P24 a state file without an open list is read as an empty one" "lastq '.errors == []' && stq pc2 '.proposals == [] and .next_proposal == 1'"
+cat > "$T/nosessbm" <<EOF
+#!/bin/bash
+for a in "\$@"; do case \$a in sessions/*) echo 'the session note cannot be written'; exit 1 ;; esac; done
+exec "$REAL_BM" "\$@"
+EOF
+chmod +x "$T/nosessbm"
+ext "$(jq -nc --argjson a "$(sf 'Unwritten proposal quaffle' proposed)" '{facts:[$a],session:{}}')"
+KITSUNE_BM="$T/nosessbm" rtn pc3
+ok "P25 a failed session note keeps the proposal in the list with noted false and logs the error" "stq pc3 '.proposals == [{what:\"Unwritten proposal quaffle\",space:\"learnings\",category:\"gotcha\",search:\"zsh globs\",kind:\"state\",id:\"P1\",noted:false}]' && lastq 'any(.errors[]; startswith(\"session note: the session note cannot be written\"))' && [ \$(plines 'Unwritten proposal quaffle') -eq 0 ]"
+ext '{"facts":[],"session":{}}'
+rtn pc3
+ok "P25 the next block that is written carries its line" "[ \$(plines 'Unwritten proposal quaffle') -eq 1 ] && stq pc3 '.proposals[0].noted == true'"
+pre pc4 '{"offset":0,"at":0,"pending":[],"next_proposal":2,"proposals":[{"id":"P1","what":"Steady proposal mumblecrust","space":"learnings","category":"gotcha","search":"zsh globs","kind":"state","noted":true}]}'
+STEADY=$(jq -c '{proposals,next_proposal}' "$B/.kitsune/retain-pc4.json")
+: > "$FAKE/extract.json"
+rtn pc4
+ok "P28 with no answer from the model the open list is unchanged" "lastq 'any(.errors[]; . == \"extract: no answer from the model\")' && [ \"\$(jq -c '{proposals,next_proposal}' '$B/.kitsune/retain-pc4.json')\" = '$STEADY' ]"
+ext '{"facts":"not a list","confirmed":["P1"],"session":{}}'
+rtn pc4
+ok "P28 with an answer of the wrong shape the open list is unchanged" "lastq 'any(.errors[]; startswith(\"extract: the answer is not the expected JSON\"))' && [ \"\$(jq -c '{proposals,next_proposal}' '$B/.kitsune/retain-pc4.json')\" = '$STEADY' ]"
+LAST=$OP1_LOG
+ok "P26 the log line lists the held-back facts and the confirmed and rejected ids" "lastq '([.proposed[].what] == [\"Third proposal yarnspinner\"]) and .confirmed == [\"P1\"] and .rejected == [\"P2\"]'"
 
 # ── R28: the import ──
 IMP="$T/import"; cp -R "$HERE/fixtures/import" "$IMP"
@@ -687,6 +966,22 @@ ok "R25 the dry run would register the brain" "printf '%s' \"\$BS\" | grep -q 'w
 # brew, code and claude keep their own caches under HOME even for a read, so the check is on what the steps write.
 ok "R25 the dry run writes none of its targets, nor the repo" "[ ! -e '$T/bshome/.claude/settings.json' ] && [ ! -e '$T/bshome/.claude/CLAUDE.md' ] && [ ! -e '$T/bshome/.claude/rules' ] && [ ! -e '$T/bshome/.basic-memory' ] && [ ! -e '$T/bshome/basic-memory' ] && [ \"\$(git -C '$ROOT' status --porcelain)\" = \"\$GS0\" ]"
 ok "R25 --only runs one step" "[ \"\$(HOME='$T/bshome' bash '$ROOT/bootstrap/install.sh' --dry-run --only git | grep -c '^== ')\" -ge 1 ] && ! HOME='$T/bshome' bash '$ROOT/bootstrap/install.sh' --dry-run --only git | grep -q '^== brain'"
+
+# ── F9 to F11: the other callers of the index have no floor ──
+# A learning that holds zorvex, one of five notes that do. With three words no note holds the
+# floor would drop it: zorvex weighs ln((N + 1) / 6), each other word ln(N + 1). At N = 10 that is
+# 0.606 of 3 x 2.398 + 0.606, a share of 0.078, at N = 60 2.319 of 3 x 4.111 + 2.319, 0.158.
+printf '# Gotcha note\n\nZorvex shows up in this gotcha.\n' | bm tool write --identifier learnings/floor-gotcha.md --title "Gotcha note" --note-type learning --project brain >/dev/null 2>&1
+FLOOR_E='kraddle wumpet frobian zorvex'
+hook brain-prompt.sh "$(prompt_in fl9 "$FLOOR_E glorpish")"; FL_PROMPT=$OUT
+hook brain-failure.sh "$(jq -nc --arg d "$DEMO" --arg e "$FLOOR_E" '{session_id:"fl9",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",error:$e}')"
+ok "F9 the recall on a failed command brings a note the prompt's floor drops" "[ -z \"\$FL_PROMPT\" ] && printf '%s' \"\$CTX\" | grep -qF '(learnings/floor-gotcha.md)'"
+hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" --arg p "$FLOOR_E" '{session_id:"fl10",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x1",agent_type:"kitsune:builder",prompt:$p}')"
+ok "F10 the subagent's brief brings a note the prompt's floor drops" "printf '%s' \"\$CTX\" | grep -qF '(learnings/floor-gotcha.md)'"
+ext "$(jq -nc --arg q "$FLOOR_E" '{facts:[{what:"A fact about kraddle",space:"learnings",category:"gotcha",search:$q,kind:"state",basis:"max"}],session:{}}')"
+tri '[]'
+rtn fl11
+ok "F11 the retain's search for matching notes has no floor" "grep -qE '\"path\": \"(people/(floor-|zorvex)|learnings/floor-gotcha)' '$FAKE/prompt.$N2'"
 
 # ── R5: no brain script writes a note file by hand ──
 ok "R5 no redirect into the brain folder in the brain scripts" "! grep -nE '>>?[[:space:]]*\"?\\\$\\{?BRAIN_DIR' '$SCRIPTS'/brain-*.sh '$SCRIPTS/_brain.sh'"

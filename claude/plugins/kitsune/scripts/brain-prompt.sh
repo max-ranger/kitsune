@@ -5,6 +5,8 @@
 # lines. A note injected in this session is not injected again for ten prompts. No model call.
 # The fast index answers first. Basic Memory's own search runs only when the index finds
 # nothing or fails, and it is bounded at four seconds so the hook stays under five (R8).
+# The fast index applies the floor here only (F1 to F13): a note that holds too little of the
+# prompt's weight and has fewer than two of its words in its title or file name is dropped.
 source "$(dirname "$0")/_brain.sh"
 INPUT=$(cat)
 brain_init "$INPUT"
@@ -24,7 +26,7 @@ case $PROMPT in
       SEEN="$BRAIN_STATE/seen-$BRAIN_SESSION.txt"
       # paths injected fewer than ten prompts ago
       RECENT=$(awk -F"\t" -v n="$N" '$1 > n - 10 { print $2 }' "$SEEN" 2>/dev/null | sort -u | jq -R . | jq -sc .)
-      HITS=$(brain_recall "$PROMPT" 12 4 | jq -c --argjson seen "${RECENT:-[]}" '
+      HITS=$(brain_recall "$PROMPT" 12 4 floor | jq -c --argjson seen "${RECENT:-[]}" '
         map(select((.file_path | test("^schema/|^README\\.md$")) | not)
             | select(.file_path as $p | $seen | index($p) | not)) | .[:6]' 2>/dev/null)
       if [ -n "$HITS" ] && [ "$HITS" != "[]" ]; then

@@ -3,6 +3,9 @@
 # last retain, extracts the facts worth keeping (Sonnet), searches the brain per fact,
 # triages each against the matching notes (Sonnet) and applies the answer as bm edits
 # and writes. Appends the session note. Logs everything to brain/.kitsune/retain.log.
+# Only a fact Max said or confirmed (basis max) or one the work showed (observed, never for a
+# `next`) reaches the triage. Every other fact is held back: a [proposed] line in the session
+# note and an entry in the session's open list, until an extract names its id as confirmed.
 #   Stop: runs when the transcript grew by 40 lines, or by 10 lines and ten minutes passed.
 #   PreCompact: the short form. Extraction and the session note only, the facts are
 #     queued in `pending` for the next Stop run to triage first.
@@ -28,6 +31,12 @@ STATE=$(jq -c 'select(type == "object")' "$STATEF" 2>/dev/null)
 OFFSET=$(printf '%s' "$STATE" | jq -r '.offset // 0')
 AT=$(printf '%s' "$STATE" | jq -r '.at // 0')
 PENDING=$(printf '%s' "$STATE" | jq -c '.pending // [] | if type == "array" then . else [] end')
+# The open list: the held-back facts of this session, each with an id P<n>, until Max confirms
+# or rejects them. The next id is the next_proposal rounded down, and at least one more than the
+# highest id in the list, so a next_proposal that is not a whole number or is too low gives no id in use.
+PROPOSALS=$(printf '%s' "$STATE" | jq -c '.proposals // [] | if type == "array" then map(select(type == "object" and (.id | type) == "string" and (.what | type) == "string")) else [] end')
+NEXT_PROPOSAL=$(printf '%s' "$STATE" | jq -r '([.proposals // [] | arrays | .[] | objects | .id | strings | ltrimstr("P") | tonumber?] | max // 0) as $hi
+  | .next_proposal | if type == "number" then ([floor, $hi + 1] | max) else $hi + 1 end')
 TOTAL=$(wc -l < "$TRANSCRIPT" | tr -d ' ')
 [ "$OFFSET" -le "$TOTAL" ] 2>/dev/null || OFFSET=0
 NEW=$((TOTAL - OFFSET))
@@ -52,16 +61,19 @@ merge_cap() {
     MERGED=$(jq -c '.[-30:]' <<< "$MERGED")
   fi
 }
-save_state() { # save_state <offset> <pending-json>
-  jq -nc --argjson o "$1" --argjson a "$NOW" --argjson p "$2" '{offset:$o,at:$a,pending:$p}' > "$STATEF"
+# save_state <offset> <pending-json>: the open list comes from PROPOSALS and NEXT_PROPOSAL.
+# Through a temp file, so a failed jq never leaves an empty state file behind.
+save_state() {
+  jq -nc --argjson o "$1" --argjson a "$NOW" --argjson p "$2" --argjson r "$PROPOSALS" --argjson np "$NEXT_PROPOSAL" \
+    '{offset:$o,at:$a,pending:$p,proposals:$r,next_proposal:$np}' > "$STATEF.tmp" && mv "$STATEF.tmp" "$STATEF" || rm -f "$STATEF.tmp"
 }
-ERRORS='[]'; DROPPED='[]'; OPS_LOG='[]'; VERDICTS='[]'; FACTS='[]'
+ERRORS='[]'; DROPPED='[]'; OPS_LOG='[]'; VERDICTS='[]'; FACTS='[]'; HELD='[]'; CONFIRMED='[]'; REJECTED='[]'; EXTRA='[]'
 err() { ERRORS=$(jq -c --arg e "$1" '. + [$e]' <<< "$ERRORS"); }
 log_run() {
   jq -nc --arg s "$BRAIN_SESSION" --arg ev "$BRAIN_EVENT" --arg m "$MODE" --argjson n "$NEW" \
     --argjson sk "${SKIPPED:-0}" --argjson f "$FACTS" --argjson v "$VERDICTS" --argjson o "$OPS_LOG" \
-    --argjson d "$DROPPED" --argjson e "$ERRORS" \
-    '{at:(now|todate),session:$s,event:$ev,mode:$m,lines:$n,skipped:$sk,facts:$f,verdicts:$v,ops:$o,dropped:$d,errors:$e}' \
+    --argjson d "$DROPPED" --argjson e "$ERRORS" --argjson pr "$HELD" --argjson cf "$CONFIRMED" --argjson rj "$REJECTED" \
+    '{at:(now|todate),session:$s,event:$ev,mode:$m,lines:$n,skipped:$sk,facts:$f,proposed:$pr,confirmed:$cf,rejected:$rj,verdicts:$v,ops:$o,dropped:$d,errors:$e}' \
     >> "$BRAIN_STATE/retain.log"
   # A note written through bm is already indexed: it must not count as a hand edit at the next
   # start. The marker moves only when every operation succeeded and no other note is newer
@@ -87,7 +99,7 @@ write_pane_state() {
   done
   old=$(jq -c '.recent // [] | if type == "array" then . else [] end' "$BRAIN_STATE/state.json" 2>/dev/null); [ -n "$old" ] || old='[]'
   jq -nc --arg s "$BRAIN_SESSION" --arg ev "$BRAIN_EVENT" --argjson f "$(jq length <<< "$FACTS")" --argjson o "$OPS_LOG" \
-    --argjson e "$(jq length <<< "$ERRORS")" --argjson d "$(jq length <<< "$DROPPED")" --argjson n "$notes" --argjson old "$old" '
+    --argjson e "$(jq length <<< "$ERRORS")" --argjson d "$(jq '[.[] | select((.reason // "") | IN("id not in the open list", "confirmed is not a list", "rejected is not a list", "open list over 20 proposals, oldest dropped") | not)] | length' <<< "$DROPPED")" --argjson n "$notes" --argjson old "$old" '
     (now | todate) as $at
     | {at: $at, session: $s, event: $ev, facts: $f, ops: ($o | map(select(.result == "ok")) | length), errors: ($e + $d), notes: $n,
        recent: (([$o[] | select(.result == "ok") | {at: $at, op, path}] | reverse) + $old | .[:5])}' \
@@ -135,6 +147,7 @@ if [ "$NEW" -gt 0 ]; then
 
   if [ -s "$WORK/delta" ] && grep -q '[[:alnum:]]' "$WORK/delta"; then
     { echo "Date: $DATE"; echo "Repo: $BRAIN_REPO"; echo; echo "Spaces:"; printf '%s' "$SPACES"
+      if [ "$PROPOSALS" != '[]' ]; then echo; echo "Open proposals:"; jq -r '.[] | "\(.id): \(.what)"' <<< "$PROPOSALS"; fi
       echo; echo "Transcript:"; cat "$WORK/delta"; } > "$WORK/extract-input"
     BOUND=120; [ "$SHORT" = 1 ] && BOUND=40
     ANSWER=$(brain_model sonnet "$BRAIN_PROMPTS/retain-extract.md" "$WORK/extract-input" "$BOUND")
@@ -146,20 +159,73 @@ if [ "$NEW" -gt 0 ]; then
     if ! printf '%s' "$EXTRACT" | jq -e '(.facts | type == "array") and ((.session // {}) | type == "object")' >/dev/null 2>&1; then
       err "extract: the answer is not the expected JSON: ${ANSWER:0:200}"
     else
-      ALL=$(printf '%s' "$EXTRACT" | jq -c '[.facts[] | select(type == "object" and (.what | type) == "string" and (.space | type) == "string")
-        | {what, space, category: (.category // "context"), search: (.search // .what), kind: (.kind // "state")}] | .[:10]')
+      # The split by basis, the one place it happens. For the triage: `max`, or `observed` for any
+      # category but `next`. Everything else is held back and never joins NEWFACTS, PENDING or FACTS.
+      # Each group is cut to ten on its own (P29), then the basis is removed.
+      { IFS= read -r FORTRIAGE; IFS= read -r HELD; } < <(printf '%s' "$EXTRACT" | jq -c '
+        [.facts[] | select(type == "object" and (.what | type) == "string" and (.space | type) == "string")
+          | {what, space, category: (.category // "context"), search: (.search // .what), kind: (.kind // "state"), basis}]
+        | def ok: .basis == "max" or (.basis == "observed" and .category != "next");
+          # a held-back text is one line wherever it is written (P33)
+          def one: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+          (map(select(ok)) | .[:10] | map(del(.basis))),
+          (map(select(ok | not) | .what |= one | select(.what != "")) | .[:10] | map(del(.basis)))')
+      # confirmed and rejected: only an id of the open list counts, anything else is logged. An id
+      # in both lists is rejected (P19).
+      IDS=$(printf '%s' "$EXTRACT" | jq -c --argjson open "$PROPOSALS" '
+        [$open[].id] as $ids
+        | def list(k): (.[k] // []) as $v | if ($v | type) == "array" then {ok: $v, bad: []}
+            else {ok: [], bad: [{reason: "\(k) is not a list", value: $v}]} end;
+          def known: type == "string" and test("^P[0-9]+$") and (. as $i | any($ids[]; . == $i));
+        list("confirmed") as $c | list("rejected") as $r
+        | ($r.ok | map(select(known)) | unique) as $rej
+        | {rej: $rej, conf: ($c.ok | map(select(known)) | unique | map(select(. as $i | any($rej[]; . == $i) | not))),
+           bad: ($c.bad + $r.bad + [($c.ok + $r.ok)[] | select(known | not) | {reason: "id not in the open list", id: .}])}')
+      CONFIRMED=$(jq -c '.conf' <<< "$IDS"); REJECTED=$(jq -c '.rej' <<< "$IDS")
+      DROPPED=$(jq -c --argjson i "$IDS" '. + $i.bad' <<< "$DROPPED")
+      # The open list: confirmed and rejected leave it, then the new held-back facts join it with
+      # the next ids. A text that is in the list as it was read, or already added in this run, is not
+      # added again (P31), also when its proposal is confirmed or rejected in this run. Over 20, the
+      # oldest proposals whose line is in the session note go first, then the oldest of the others (P14).
+      LIST=$(jq -c --argjson h "$HELD" --argjson n "$NEXT_PROPOSAL" --argjson ids "$IDS" '
+        . as $orig
+        | (map(select(.id as $i | any($ids.conf[]; . == $i))) | map(del(.id, .noted))) as $conf
+        | reduce $h[] as $f ({l: map(select(.id as $i | any(($ids.conf + $ids.rej)[]; . == $i) | not)), a: [], n: $n};
+            if any($orig[]; .what == $f.what) or any(.a[]; .what == $f.what) then .
+            else ($f + {id: "P\(.n)", noted: false}) as $p | .l += [$p] | .a += [$p] | .n += 1 end)
+        | (.l | length - 20) as $over
+        | (if $over > 0 then ((.l | map(select(.noted))) + (.l | map(select(.noted | not))) | .[:$over]) else [] end) as $gone
+        | {conf: $conf, n, over: $gone, l: (.l | map(select(.id as $i | any($gone[]; .id == $i) | not)))}' <<< "$PROPOSALS")
+      PROPOSALS=$(jq -c '.l' <<< "$LIST"); NEXT_PROPOSAL=$(jq -r '.n' <<< "$LIST")
+      DROPPED=$(jq -c --argjson l "$LIST" '. + [$l.over[] | {reason: "open list over 20 proposals, oldest dropped", proposal: .}]' <<< "$DROPPED")
+      # A dropped proposal without a line still gets its line in this run's block (P14).
+      EXTRA=$(jq -c '[.over[] | select(.noted | not)]' <<< "$LIST")
+      # The confirmed proposals join the new facts, outside the cut to ten, through the same space filter.
+      ALL=$(jq -c --argjson l "$LIST" '. + $l.conf' <<< "$FORTRIAGE")
       NEWFACTS=$(jq -c --arg sp "$BRAIN_WRITABLE" '($sp | split(" ")) as $ok | map(select(.space as $s | $ok | index($s)))' <<< "$ALL")
-      DROPPED=$(jq -c --arg sp "$BRAIN_WRITABLE" '($sp | split(" ")) as $ok
-        | map(select(.space as $s | $ok | index($s) | not) | {reason: "fact for a space the retain may not write", fact: .})' <<< "$ALL")
+      DROPPED=$(jq -c --arg sp "$BRAIN_WRITABLE" --argjson all "$ALL" '($sp | split(" ")) as $ok
+        | . + [$all[] | select(.space as $s | $ok | index($s) | not) | {reason: "fact for a space the retain may not write", fact: .}]' <<< "$DROPPED")
       SESSION_NOTE=$(printf '%s' "$EXTRACT" | jq -c '.session // {}')
     fi
   fi
 fi
 
 # ── The session note: sessions/<date>-<repo>.md, written on first use, appended after ──
-BLOCK=$(jq -r --arg src "$SOURCE" '
-  [(.worked_on // [])[] | "- [worked-on] \(.) (\($src))"] + [(.decided // [])[] | "- [decided] \(.) (\($src))"]
-  + [(.open // [])[] | "- [open] \(.) (\($src))"] | join("\n")' <<< "$SESSION_NOTE" 2>/dev/null)
+# Only a `decided` entry with the basis `max` is [decided], every other one is [proposed]. Each
+# proposal without a line yet gets one, also one that left the list over the cap in this run. A field
+# that is not a list counts as empty. Every line is one line, and an entry that is not text, or is
+# empty, gives none (P33).
+BLOCK=$(jq -r --arg src "$SOURCE" --argjson props "$PROPOSALS" --argjson extra "$EXTRA" '
+  def list(k): .[k] // [] | if type == "array" then . else [] end;
+  def txt: select(type == "string") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | select(. != "");
+  # a `decided` entry that is not `max` and repeats a proposal of the open list or of this block is skipped (P34)
+  ([($extra + $props)[] | .what | txt]) as $seen
+  | [list("worked_on")[] | txt | "- [worked-on] \(.) (\($src))"]
+  + [list("decided")[] | if type == "object" then (.what | txt) as $t | (.basis == "max") as $m
+        | select($m or ($t as $x | any($seen[]; . == $x) | not)) | "- [\(if $m then "decided" else "proposed" end)] \($t) (\($src))"
+      else txt | select(. as $x | any($seen[]; . == $x) | not) | "- [proposed] \(.) (\($src))" end]
+  + [($extra + ($props | map(select(.noted | not))))[] | .what | txt | "- [proposed] \(.) (\($src))"]
+  + [list("open")[] | txt | "- [open] \(.) (\($src))"] | join("\n")' <<< "$SESSION_NOTE" 2>/dev/null)
 if [ -n "$BLOCK" ]; then
   SPATH="sessions/$DATE-$BRAIN_REPO.md"
   BLOCK="
@@ -179,8 +245,10 @@ $BLOCK"
       session_append
     fi
   fi
-  if [ "$RC" -eq 0 ]; then OPS_LOG=$(jq -c --arg p "$SPATH" '. + [{op:"session",path:$p,result:"ok"}]' <<< "$OPS_LOG")
-  else err "session note: $MSG"; fi
+  if [ "$RC" -eq 0 ]; then
+    OPS_LOG=$(jq -c --arg p "$SPATH" '. + [{op:"session",path:$p,result:"ok"}]' <<< "$OPS_LOG")
+    PROPOSALS=$(jq -c 'map(.noted = true)' <<< "$PROPOSALS")
+  else err "session note: $MSG"; fi   # the proposals keep noted false: the next block carries their lines (P25)
 fi
 
 if [ "$SHORT" = 1 ]; then
@@ -202,19 +270,21 @@ while IFS= read -r fact; do
   q=$(jq -r '.search' <<< "$fact")
   # The full-text index first (about 10 ms), Basic Memory's own search only when it finds nothing.
   cand='[]'
-  fast=$(brain_search_fast "$q" 3)
+  # Eight notes are fetched, the templates and session notes filtered out, and the first three kept:
+  # session notes would otherwise take the places of the real notes.
+  fast=$(brain_search_fast "$q" 8)
   if [ -n "$fast" ]; then
     cand=$(jq -r '.[].file_path' <<< "$fast" | while IFS= read -r fp; do
       [[ $fp == *..* || $fp == /* ]] && continue
       [ -f "$BRAIN_DIR/$fp" ] || continue
       jq -nc --arg p "$fp" --arg b "$(head -c 2000 "$BRAIN_DIR/$fp")" '{path: $p, body: $b}'
-    done | jq -sc 'map(select(.path | test("^schema/|^README\\.md$") | not))' 2>/dev/null)
+    done | jq -sc 'map(select(.path | test("^schema/|^sessions/|^README\\.md$") | not)) | .[:3]' 2>/dev/null)
     [ -n "$cand" ] || cand='[]'
   fi
   if [ "$cand" = '[]' ] && [ "$FALLBACK_LEFT" -gt 0 ]; then
     fb=$(( FALLBACK_LEFT < 10 ? FALLBACK_LEFT : 10 )); t0=$(date +%s)
-    cand=$(brain_search "$q" 3 "$fb" | jq -c '[.results[]? | select((.file_path // "") | test("^schema/|^README\\.md$") | not)
-      | {path: .file_path, body: ((.content // "")[:2000])}]' 2>/dev/null)
+    cand=$(brain_search "$q" 8 "$fb" | jq -c '[.results[]? | select((.file_path // "") | test("^schema/|^sessions/|^README\\.md$") | not)
+      | {path: .file_path, body: ((.content // "")[:2000])}] | .[:3]' 2>/dev/null)
     FALLBACK_LEFT=$(( FALLBACK_LEFT - ($(date +%s) - t0) ))
   fi
   matches=$(jq -c --argjson b "$BUDGET" '
