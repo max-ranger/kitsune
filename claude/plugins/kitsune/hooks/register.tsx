@@ -308,7 +308,8 @@ const clockOf = (date: Date): string => `${two(date.getHours())}:${two(date.getM
 const whenRan = (run: Timed): string => {
   const passes = passesOf(run)
   const ends = passes.flatMap(pass => pass.stages.map(stage => Date.parse(stage.ended ?? ''))).filter(ms => !Number.isNaN(ms))
-  const from = run.record?.shapingStarted ? Date.parse(run.record.shapingStarted) : Date.parse(passes[0]!.started)
+  // The same condition as the label: a shaping start that gives no shaping time is not a start.
+  const from = shapingMs(run) > 0 ? Date.parse(run.record!.shapingStarted!) : Date.parse(passes[0]!.started)
   if (!ends.length || Number.isNaN(from)) return ''
   const start = new Date(from)
   const end = new Date(Math.max(...ends))
@@ -419,13 +420,15 @@ const cleanRecord = (raw: unknown, feature: string): RunRecord | null => {
   }
 }
 
-// Reads in a row that found a feature's record unreadable. Past UNREADABLE_CAP the record counts as none.
+// Reads in a row that found a feature's record unreadable, one per poll or per claim. Past UNREADABLE_CAP the record
+// counts as none.
 const unreadableRecords = new Map<string, number>()
 
 // The record on disk, null for none, and UNREADABLE for a file that exists and cannot be read (a poll caught it half
 // written), as the state file's reader does: the first changes nothing a session already knows. A record that stays
-// unreadable past the cap counts as none, so a claim can write over it.
-async function readRecord($: EngineInterface, feature: string): Promise<RunRecord | null | typeof UNREADABLE> {
+// unreadable past the cap counts as none, so a claim can write over it. Only the read of a poll counts: a claim polls
+// first, so the reads after that, while another session may still be writing the same file, add nothing.
+async function readRecord($: EngineInterface, feature: string, counted = false): Promise<RunRecord | null | typeof UNREADABLE> {
   const path = runFile(feature, 'json')
   if (!path) return null
   try {
@@ -433,33 +436,71 @@ async function readRecord($: EngineInterface, feature: string): Promise<RunRecor
     unreadableRecords.delete(feature)
     return record
   } catch {
-    const count = (unreadableRecords.get(feature) ?? 0) + 1
+    const count = (unreadableRecords.get(feature) ?? 0) + (counted ? 1 : 0)
     unreadableRecords.set(feature, count)
     return count > UNREADABLE_CAP ? null : UNREADABLE
   }
 }
 
+// The record on disk has a pass the session's own does not: the session that runs that pass wrote it.
+const hasOtherPass = (disk: RunRecord, mine: RunRecord): boolean => {
+  const known = new Set(mine.passes.map(pass => pass.started))
+  return disk.passes.some(pass => !known.has(pass.started))
+}
+
 // The text last written per feature, so the owner writes only after a change.
 const written = new Map<string, string>()
 
+// A change the writer has not written yet, and whether the one writer is running.
+let dirty = false
+let writerRunning = false
+
 // The owner session writes the record of each run it owns, whole, when it changed. A session that owns nothing writes nothing.
-async function persist($: EngineInterface): Promise<void> {
-  for (const run of await read($, runs)) {
-    const path = runFile(run.feature, 'json')
-    if (!run.writes || run.repo !== commonDir || !run.record || !path) continue
-    const text = JSON.stringify({ feature: run.feature, ...run.record })
-    if (written.get(path) === text) continue
+// No hook waits on a write: this marks the change and starts the one writer when none runs. A change that arrives during
+// a write makes the same writer write once more after it, so the newest record is the last one written. A write that
+// never returns stops this session's record writes until the mod reloads, and holds no hook.
+function persist($: EngineInterface): void {
+  dirty = true
+  if (writerRunning) return
+  writerRunning = true
+  void (async () => {
+    try {
+      while (dirty) {
+        dirty = false
+        try {
+          await persistNow($)
+        } catch {
+          // best effort, as the run log: the next change writes it again
+        }
+      }
+    } finally {
+      writerRunning = false
+    }
+  })()
+}
+
+async function persistNow($: EngineInterface): Promise<void> {
+  for (const first of await read($, runs)) {
+    const known = runFile(first.feature, 'json')
+    if (!first.writes || first.repo !== commonDir || !first.record || !known) continue
+    if (written.get(known) === JSON.stringify({ feature: first.feature, ...first.record })) continue
     // A record on disk with a pass this session does not have was written by the session that runs that pass:
     // this one's record is older and must not overwrite it.
-    const disk = await readRecord($, run.feature)
-    const mine = new Set(run.record.passes.map(pass => pass.started))
-    if (disk && disk !== UNREADABLE && disk.passes.some(pass => !mine.has(pass.started))) continue
-    written.set(path, text)
+    const disk = await readRecord($, first.feature)
+    // The run as it is now, after the read: what is written is the newest record at the moment of the write.
+    const run = (await read($, runs)).find(one => one.feature === first.feature)
+    if (!run?.writes || run.repo !== commonDir || !run.record) continue
+    const text = JSON.stringify({ feature: run.feature, ...run.record })
+    if (written.get(known) === text) continue
+    // A file that cannot be read may be half way through another session's write: this one's older record stays off it.
+    // The next change writes again, and a file that stays unreadable counts as none after the cap.
+    if (disk === UNREADABLE || (disk && hasOtherPass(disk, run.record))) continue
+    written.set(known, text)
     try {
-      await $.fs.write(path, text)
+      await $.fs.write(known, text)
     } catch {
       // best effort, as the run log: the next change writes it again
-      written.delete(path)
+      written.delete(known)
     }
   }
 }
@@ -542,7 +583,7 @@ async function sync($: EngineInterface): Promise<void> {
   const feature = file.feature
   const filePr = typeof file.prNumber === 'number' ? file.prNumber : undefined
   // What the owner of the run wrote. Only a session that does not own the run takes it from the file.
-  const disk = await readRecord($, feature)
+  const disk = await readRecord($, feature, true)
   const build = (list: Run[]): Run[] => {
     const old = list.find(run => run.feature === feature)
     // The same slug in another repo is another run, and not this session's.
@@ -554,7 +595,9 @@ async function sync($: EngineInterface): Promise<void> {
     const stages = file.stages ? cleanStages(file.stages) : (old?.stages ?? [])
     // The session that claimed the pass keeps the record and adds the pass under way to it. A pass it did not claim is
     // written by another session: this one lets go of the record and shows what is on disk, so the two never overwrite each other.
-    const writes = !!old?.writes && old.repo === commonDir && started === old.started
+    // The record on disk holds a pass this session does not have when another session ran a send-back: the session
+    // lets go of the record then, even though its own state file is unchanged.
+    const writes = !!old?.writes && old.repo === commonDir && started === old.started && !(old.record && disk && disk !== UNREADABLE && hasOtherPass(disk, old.record))
     // A record on disk that cannot be read for now leaves the one the session had. So does a name that gets no file:
     // the session's own state holds the only copy, and a send-back adds to it.
     const record = writes ? old?.record && withPass(old.record, started, stages) : disk === UNREADABLE || !runFile(feature, 'json') ? old?.record : (disk ?? undefined)
@@ -595,7 +638,7 @@ async function sync($: EngineInterface): Promise<void> {
   const changed = JSON.stringify(built) !== JSON.stringify(current)
   if (changed) {
     await update($, runs, build)
-    await persist($)
+    persist($)
   }
   const active = activeRun(await read($, runs), now)
   heartbeat($, !!active || busy)
@@ -703,7 +746,7 @@ async function claim($: EngineInterface): Promise<void> {
   if (unread) return
   if (taken.length) await dropShapings($, feature, taken)
   await retargetMain($, () => ({ feature }))
-  await persist($)
+  persist($)
 }
 
 // The shapings a run took, by their start, and the run's feature: a turn that counted for one of them lands in that run.
@@ -763,9 +806,9 @@ const FEATURE_SKILL = 'kitsune:feature'
 // skill, and the skill asks its rounds inside it, so it counts for the shaping now, unless the mod submitted it.
 // A new shaping takes that turn from an older one too, since the newest open shaping is the one turns count for (R131).
 // A failure leaves the prompt and the call alone.
-async function startShaping($: EngineInterface): Promise<void> {
+async function startShaping($: EngineInterface, at?: number): Promise<void> {
   try {
-    const started = new Date(await $.clock.now()).toISOString()
+    const started = new Date(at ?? (await $.clock.now())).toISOString()
     let opened = false
     await update($, shapings, list => {
       const newest = list.at(-1)
@@ -841,7 +884,7 @@ async function addTurn($: EngineInterface, target: Target, agentId: string | und
   const next = (record: RunRecord): RunRecord => withAgent({ ...record, usage: plus(record.usage, usage) }, agentId, part)
   if (JSON.stringify(next(run.record)) === JSON.stringify(run.record)) return
   await update($, runs, list => list.map(one => (one.feature === run.feature && one.writes && one.record ? { ...one, record: next(one.record) } : one)))
-  await persist($)
+  persist($)
   $.ui.invalidate('ui.render')
 }
 
@@ -1144,13 +1187,17 @@ async function watchTick($: EngineInterface): Promise<void> {
 // False when the engine refused the prompt, which it answers with { drop } rather than a rejection.
 // The main turn that starts next is the mod's own: set before the submit, since the turn can start before it returns.
 async function entered($: EngineInterface, text: string): Promise<boolean> {
-  await update($, modWork, now => ({ ...modOf(now), owed: true }))
   try {
+    await update($, modWork, now => ({ ...modOf(now), owed: true }))
     if (!('drop' in (await $.prompt.submit({ text })))) return true
   } catch {
-    // refused as below
+    // refused as below, and so is a state write that failed: nothing was submitted, the work is still owed
   }
-  await update($, modWork, now => ({ ...modOf(now), owed: false }))
+  try {
+    await update($, modWork, now => ({ ...modOf(now), owed: false }))
+  } catch {
+    // the same write failing again: the flag stays, and the next main turn counts as the mod's once
+  }
   return false
 }
 
@@ -1606,17 +1653,23 @@ export const register: Register = on => {
     // What was on at the turn's start, so the turn that ends the run counts in full. A turn whose start
     // this module did not hear counts for what is on now. With nothing on the tokens are nobody's.
     // The main turn's target is in state, so a reload during the turn keeps it.
+    // A failing state read here loses this turn's count at most and no longer skips sync. Sync itself is unguarded,
+    // so a throw there still skips the queue's next start.
     const key = turnKey(e)
-    const main = e.agentId === undefined ? (await readMod($)).main : null
-    const target = main?.key === key ? main.target : turns.has(key) ? turns.get(key)! : await targetNow($)
-    turns.delete(key)
-    if (main?.key === key) {
-      await update($, modWork, now => {
-        const work = modOf(now)
-        return work.main?.key === key ? { ...work, main: null } : work
-      })
+    try {
+      const main = e.agentId === undefined ? (await readMod($)).main : null
+      const target = main?.key === key ? main.target : turns.has(key) ? turns.get(key)! : await targetNow($)
+      turns.delete(key)
+      if (main?.key === key) {
+        await update($, modWork, now => {
+          const work = modOf(now)
+          return work.main?.key === key ? { ...work, main: null } : work
+        })
+      }
+      if (target) await addTurn($, target, e.agentId, fromTurn(e.usage))
+    } catch {
+      turns.delete(key)
     }
-    if (target) await addTurn($, target, e.agentId, fromTurn(e.usage))
     const now = await $.clock.now()
     await sync($)
     if (e.agentId !== undefined) await syncAgents($)
@@ -1631,8 +1684,6 @@ export const register: Register = on => {
     const call = e as { subagent_type?: string; model?: string; description?: string; prompt?: string }
     const isAgentCall = e.tool === 'Agent' && e.agentId === undefined
     const startedAt = await $.clock.now()
-    // The model starting the feature skill starts a shaping too.
-    if (e.tool === 'Skill' && e.agentId === undefined && (e as { skill?: unknown }).skill === FEATURE_SKILL) await startShaping($)
     if (e.agentId !== undefined) {
       const what = target(e.tool, e)
       lastCalls.set(e.agentId, { tool: e.tool, what })
@@ -1657,6 +1708,8 @@ export const register: Register = on => {
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)
+      // The model starting the feature skill starts a shaping too, once the call was not refused, from the call's start.
+      if (e.tool === 'Skill' && e.agentId === undefined && (e as { skill?: unknown }).skill === FEATURE_SKILL && !ran.deny && !ran.isError) await startShaping($, startedAt)
       // R128: the main conversation wrote a file into a feature's spec folder. A write an agent made binds nothing.
       const spec = e.agentId === undefined && WRITE_TOOLS.has(e.tool) && !ran.deny && !ran.isError ? specFeature(target(e.tool, e)) : null
       if (spec) await bindShaping($, spec)
@@ -1683,6 +1736,7 @@ export const register: Register = on => {
     // Read once the call returned, then dropped.
     const spawnedNow = spawnedBy.get(e.tool_use_id)
     spawnedBy.delete(e.tool_use_id)
+    let ending: string | undefined
     if (e.tool === 'Agent') {
       const answered = ran.result as { status?: string; agentId?: string } | undefined
       const id = answered?.agentId ?? spawnedNow
@@ -1691,7 +1745,7 @@ export const register: Register = on => {
       const result = ran.isError || ran.deny ? 'failed' : answered?.status === 'completed' ? 'completed' : undefined
       if (id && result) {
         callEnds.set(id, result)
-        forget(id)
+        ending = id
       }
     }
     if (isAgentCall) {
@@ -1710,6 +1764,8 @@ export const register: Register = on => {
       }
       await syncAgents($)
     }
+    // After the patch above took the agent's last tool: a foreground agent that ends with no turn end has no other source for it.
+    if (ending) forget(ending)
     const text = ran.deny ?? (ran.isError ? String(ran.text ?? '') : '')
     if (!text) return ran
     const active = activeRun(await read($, runs), await $.clock.now())
@@ -1865,7 +1921,7 @@ export const register: Register = on => {
       const cached = record ? record.usage.cacheRead + record.usage.cacheWrite : 0
       const shapers = record ? record.agents.filter(agent => agent.part === 'shape').length : 0
       const workers = record ? record.agents.length - shapers : 0
-      const label = sendBackFirst(run) ? 'Send-back' : prOf(run) ? 'Start to PR' : 'Start to stop'
+      const label = sendBackFirst(run) ? 'Send-back' : shaped === 0 ? 'Pipeline' : prOf(run) ? 'Start to PR' : 'Start to stop'
       const legend = (part: { name: string; ms: number; n: number }): string =>
         `${span(part.ms)}${part.n > 1 ? ` in ${part.n} ${part.name === 'fix' ? 'rounds' : 'passes'}` : ''}`
       return [

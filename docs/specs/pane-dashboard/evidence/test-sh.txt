@@ -13,13 +13,13 @@ catalogue tests: 30 passed, 0 failed
 brain tests: 307 passed, 0 failed
 == bash claude/plugins/kitsune/tests/format-on-save.test.sh
 2 passed, 0 failed
-== shellcheck -S warning claude/plugins/kitsune/scripts/_brain.sh claude/plugins/kitsune/scripts/_git-cmd.sh c
+== shellcheck -S warning claude/plugins/kitsune/scripts/_brain.sh claude/plugins/kitsune/scripts/_git-cmd.sh claude/plugins/kitsune/scripts/_markers.sh claude/plugins/kitsune/scripts/_parse-input.sh c
 == claude plugin validate claude/plugins/kitsune
 ✔ Validation passed
 == claude plugin validate .
 ✔ Validation passed
 == claude plugin test claude/plugins/kitsune
- 321 pass
+ 335 pass
  0 fail
-Ran 321 tests across 1 file. [12.27s]
-test.sh exit code: 0
+Ran 335 tests across 1 file. [11.54s]
+exit 0
