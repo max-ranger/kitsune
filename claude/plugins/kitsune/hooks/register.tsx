@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentInfo, EngineInterface, Register } from 'claude-code'
+import type { AgentInfo, EngineInterface, Register, RenderChildren, ThemeKey, TurnUsage } from 'claude-code'
 
-import type { AgentRun, BrainState, LogLine, Run, Stage } from '../types'
+import type { AgentRun, BrainState, EndedAgent, LogLine, MainTurn, ModWork, Pass, Run, RunRecord, Shaping, Stage, Target, Usage } from '../types'
 
 // The mod shows and logs the kitsune pipeline. It decides no permission:
 // the classifier and the gates do that. State comes from the file the pipeline
@@ -21,8 +21,21 @@ const runs = atom({ plugin: 'kitsune', key: 'runs' } as const, [] as Run[], { sh
 const queue = atom({ plugin: 'kitsune', key: 'queue' } as const, [] as string[], { shape: 'queue-1' })
 // The run or busy stretch the pane last opened itself for, so a pane Max closed stays closed.
 const opened = atom({ plugin: 'kitsune', key: 'opened' } as const, '', { shape: 'opened-1' })
-// Step rows Max toggled, by `<feature>@<started>/<step>`, so a later run of the feature starts folded again.
+// Agent cards Max toggled, by `agent:<id>`. Step keys an older version stored are ignored.
 const expanded = atom({ plugin: 'kitsune', key: 'expanded' } as const, {} as Record<string, boolean>, { shape: 'expanded-1' })
+// The agents of this session that ended, newest last.
+const finished = atom({ plugin: 'kitsune', key: 'finished' } as const, [] as EndedAgent[], { shape: 'finished-1' })
+const MAX_FINISHED = 30
+// The feature a shaping is for. A shaping an older version stored holds a list and is for its first.
+const featureOf = (one: Shaping): string | undefined => one.feature ?? (one as { features?: string[] }).features?.[0]
+
+// The open shapings of this session, oldest first, from the start of the feature skill until a run takes one or the
+// session ends. The oldest go beyond the cap.
+const shapings = atom({ plugin: 'kitsune', key: 'shapings' } as const, [] as Shaping[], { shape: 'shapings-1' })
+const MAX_SHAPINGS = 5
+// The mod's own main turn, owed or under way, and what the main turn under way counts for. In state, so a reload in
+// the middle of a turn forgets neither. A value an older version stored keeps `owed`, and its other fields are ignored.
+const modWork = atom({ plugin: 'kitsune', key: 'mod' } as const, { owed: false, main: null } as ModWork, { shape: 'mod-1' })
 
 type PipelineFile = {
   feature?: string
@@ -57,10 +70,24 @@ let busy = false
 let stretchOpened = false
 // The status line's text as last set. Null until the first set, so a reload sets it once.
 let lastStatus: string | undefined | null = null
-// The last tool each agent called, by agent id. Module memory only: a state write would redraw the pane per call.
-const lastTools = new Map<string, string>()
+// The latest tool call of each agent, by agent id: the tool and its target, known before the call runs.
+// Module memory only: a state write would redraw the pane per call.
+const lastCalls = new Map<string, { tool: string; what: string }>()
+// The calls of agents under way, by tool_use_id, so a permission request finds the call it is about.
+const inFlight = new Map<string, { agentId: string; tool: string; what: string }>()
+// The calls put to Max, by tool_use_id: whose, and when the request began. Two calls of one agent are two entries.
+const asking = new Map<string, { agentId: string; since: number }>()
+// A request answered within this long marks nothing: a hook answers in a moment, a person does not.
+const ASK_MS = 2000
+// What each agent's turn end and its Agent call said about how it ended, for an agent that leaves the list.
+const turnEnds = new Map<string, EndedAgent['result']>()
+const callEnds = new Map<string, EndedAgent['result']>()
+// The agents of the last good read of the agent list, so one that leaves the list is known to have ended.
+let lastListed = new Map<string, AgentInfo>()
 // The tool_use_id of each running Agent call of the session, so its spawn finds its run-history entry.
 const callStarts = new Set<string>()
+// The agent each Agent call under way spawned, by the call's tool_use_id, so a call that errors knows whose end it is.
+const spawnedBy = new Map<string, string>()
 // The status each listed agent had at the last agent-list read, so an agent that turns running from idle is no new start.
 let seenStatus = new Map<string, string>()
 // The working agents at the last good read of the agent list. A failed read keeps the status line's agent part.
@@ -214,7 +241,92 @@ const mins = (ms: number): string => fmtMins(Math.max(0, Math.round(ms / 60000))
 // Agent elapsed time truncates: under one minute reads 0m.
 const agentMins = (ms: number): string => fmtMins(Math.max(0, Math.floor(ms / 60000)))
 
-// The run and the working agents, minutes only, so the text changes at most once a minute. Set only on a change.
+// A time as the pane draws it: seconds under a minute, nothing at zero or for a value that is no time.
+const span = (ms: number): string => {
+  if (!(ms > 0)) return ''
+  return ms < 60000 ? `${Math.floor(ms / 1000)}s` : agentMins(ms)
+}
+
+// One stage entry's time. A running entry counts to now while the run is on; an entry without an end
+// in a run that ended adds nothing. An entry that cannot be read, or ends before it starts, is zero.
+const entryMs = (stage: Stage, live: boolean, now: number): number => {
+  const end = stage.status === 'running' ? (live ? now : NaN) : Date.parse(stage.ended ?? '')
+  const ms = end - Date.parse(stage.started ?? '')
+  return ms > 0 ? ms : 0
+}
+
+type Timed = Pick<Run, 'stage' | 'started' | 'stages' | 'record'>
+
+// Every pass of the feature the mod knows, oldest first: the record's, with the pass under way as the state file has it.
+// Ordered by start: a stale state file of an older pass in another worktree is not the latest pass.
+const startOf = (pass: Pass): number => {
+  const ms = Date.parse(pass.started)
+  return Number.isNaN(ms) ? Infinity : ms
+}
+const passesOf = (run: Timed): Pass[] =>
+  [...(run.record?.passes ?? []).filter(pass => pass.started !== run.started), { started: run.started, stages: run.stages }].sort(
+    (a, b) => startOf(a) - startOf(b) || 0,
+  )
+
+// From the start of shaping to the start of the first pass. Zero when either is unknown.
+const shapingMs = (run: Timed): number => {
+  const ms = Date.parse(passesOf(run)[0]!.started) - Date.parse(run.record?.shapingStarted ?? '')
+  return ms > 0 ? ms : 0
+}
+
+// The parts of a run's time, in the split's order, each with how many entries gave it time.
+// Shape is the shaping time. Every other part is its stage entries over all passes; an entry of another name adds nothing.
+const PARTS = ['shape', 'build', 'review', 'fix', 'verify', 'ship']
+
+const partsOf = (run: Timed, now: number): Array<{ name: string; ms: number; n: number }> => {
+  const live = isActive(run, now)
+  const parts = PARTS.map(name => ({ name, ms: 0, n: 0 }))
+  parts[0]!.ms = shapingMs(run)
+  for (const pass of passesOf(run)) {
+    for (const stage of pass.stages) {
+      const part = stage.name === 'shape' ? undefined : parts.find(one => one.name === stage.name)
+      // Only the pass under way has an entry that still runs.
+      const ms = part ? entryMs(stage, live && pass.started === run.started, now) : 0
+      if (!part || !ms) continue
+      part.ms += ms
+      part.n += 1
+    }
+  }
+  return parts
+}
+
+// A run's time: its shaping and the stage entries of every pass, from the same parts as the split, so the two agree.
+const runTime = (run: Timed, now: number): number => partsOf(run, now).reduce((sum, part) => sum + part.ms, 0)
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const two = (n: number): string => String(n).padStart(2, '0')
+const dayOf = (date: Date): string => `${MONTHS[date.getMonth()]} ${date.getDate()}`
+const clockOf = (date: Date): string => `${two(date.getHours())}:${two(date.getMinutes())}`
+
+// When a run ran, in the machine's local time: from the start of shaping, else of the first pass, to the latest end
+// of a stage entry. Nothing without an entry that ended.
+const whenRan = (run: Timed): string => {
+  const passes = passesOf(run)
+  const ends = passes.flatMap(pass => pass.stages.map(stage => Date.parse(stage.ended ?? ''))).filter(ms => !Number.isNaN(ms))
+  // The same condition as the label: a shaping start that gives no shaping time is not a start.
+  const from = shapingMs(run) > 0 ? Date.parse(run.record!.shapingStarted!) : Date.parse(passes[0]!.started)
+  if (!ends.length || Number.isNaN(from)) return ''
+  const start = new Date(from)
+  const end = new Date(Math.max(...ends))
+  return dayOf(start) === dayOf(end) && start.getFullYear() === end.getFullYear()
+    ? `${dayOf(start)} · ${clockOf(start)} to ${clockOf(end)}`
+    : `${dayOf(start)} ${clockOf(start)} to ${dayOf(end)} ${clockOf(end)}`
+}
+
+// A first pass whose first entry is a fix is a send-back.
+const sendBackFirst = (run: Timed): boolean => passesOf(run)[0]!.stages[0]?.name === 'fix'
+
+// A token count written short: as it is under 1,000, then 640K, 1.2M and 98M. Rounded down, so a count never reads
+// as the next range.
+const short = (n: number): string =>
+  n < 1000 ? String(n) : n < 1e6 ? `${Math.floor(n / 1000)}K` : n < 1e7 ? `${(Math.floor(n / 1e5) / 10).toFixed(1)}M` : `${Math.floor(n / 1e6)}M`
+
+// The run and the working agents, minutes only, so the text changes once a minute, or when an agent starts or stops waiting for Max. Set only on a change.
 // `from` is the agent list the caller just read and that read's number, else the list is read here.
 async function refreshStatus($: EngineInterface, now: number, from?: { list: AgentInfo[] | null; asked: number }): Promise<void> {
   const asked = from?.asked ?? ++listAsked
@@ -228,19 +340,181 @@ async function refreshStatus($: EngineInterface, now: number, from?: { list: Age
   if (asked < statusFrom) return
   statusFrom = asked
   lastWorking = working
-  const parts = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune']
+  const pieces = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune']
   const [only] = working
-  if (only && working.length === 1) parts.push(`${shortType(only.type)} ${agentMins(now - only.startTime)}`)
-  else if (working.length > 1) parts.push(`${working.length} agents`)
-  if (hint) parts.push('/kitsune opens the pane')
-  const text = active || working.length ? parts.join(' · ') : undefined
+  if (only && working.length === 1) pieces.push(`${shortType(only.type)} ${agentMins(now - only.startTime)}`)
+  else if (working.length > 1) pieces.push(`${working.length} agents`)
+  const waits = working.filter(agent => waitsForMax(agent.id, now)).length
+  if (waits) pieces.push(waitWords(waits))
+  if (hint) pieces.push('/kitsune opens the pane')
+  const text = active || working.length ? pieces.join(' · ') : undefined
   if (text === lastStatus) return
   lastStatus = text
   $.ui.status(text)
 }
 
+// Stage entries as the pane reads them: a name and a status, and a start and an end only when they are text.
 const cleanStages = (stages: unknown): Stage[] =>
-  Array.isArray(stages) ? stages.filter(stage => typeof stage?.name === 'string' && typeof stage?.status === 'string') : []
+  Array.isArray(stages)
+    ? stages
+        .filter(stage => typeof stage?.name === 'string' && typeof stage?.status === 'string')
+        .map(({ name, status, started, ended }) => ({
+          name,
+          status,
+          ...(typeof started === 'string' ? { started } : {}),
+          ...(typeof ended === 'string' ? { ended } : {}),
+        }))
+    : []
+
+// --- the record: one file per feature next to its run log, written by the session that owns the run, read by every other.
+
+const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+const tally = (n: unknown): number => Math.max(0, count(n))
+const cleanUsage = (raw: unknown): Usage => {
+  const usage = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return { input: tally(usage.input), output: tally(usage.output), cacheRead: tally(usage.cacheRead), cacheWrite: tally(usage.cacheWrite) }
+}
+const plus = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite })
+const fromTurn = (usage: TurnUsage | undefined): Usage =>
+  usage
+    ? { input: tally(usage.input_tokens), output: tally(usage.output_tokens), cacheRead: tally(usage.cache_read_input_tokens), cacheWrite: tally(usage.cache_creation_input_tokens) }
+    : zero()
+const total = (usage: Usage): number => usage.input + usage.output + usage.cacheRead + usage.cacheWrite
+
+// Files in the run-logs folder are named after the feature, so only ASCII letters, digits, `.`, `_` and `-` pass, the
+// first a letter or a digit, and never `..`. Any other name builds no path at all, and nothing leaves the run-logs folder.
+const goodName = (feature: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(feature) && !feature.includes('..')
+const runFile = (feature: string, extension: 'json' | 'log'): string | null =>
+  goodName(feature) ? `${commonDir || '.git'}/ranger/run-logs/${feature}.${extension}` : null
+
+// R128, R133, R134: the file tools that write a file, and the feature whose spec file a path is. Read takes a path too and
+// writes nothing. The path may be absolute or relative, and in a worktree the repo root is another one, so the file is
+// found by its own parts, `docs/specs/<name>/<file>`. Only the three files the feature skill writes bind: `rulings.md`
+// does not, since the pipeline's own first step writes it. A name that fails the record's name check binds nothing,
+// `_template` included, since it starts with `_`. A path with a `..` part anywhere binds nothing.
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const specFeature = (path: string): string | null => {
+  const clean = path.replace(/\\/g, '/')
+  if (clean.split('/').includes('..')) return null
+  const name = /(?:^|\/)docs\/specs\/([^/]+)\/(?:intent|spec|plan)\.md$/.exec(clean)?.[1]
+  return name && goodName(name) ? name : null
+}
+
+// The record as another session wrote it, or null for a file that does not parse, is another feature's or has the wrong shape.
+const cleanRecord = (raw: unknown, feature: string): RunRecord | null => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  if (record.feature !== feature || !Array.isArray(record.passes)) return null
+  const shaped = record.shapingStarted
+  return {
+    ...(typeof shaped === 'string' && !Number.isNaN(Date.parse(shaped)) ? { shapingStarted: shaped } : {}),
+    passes: (record.passes as Array<Record<string, unknown> | null>)
+      .filter(pass => typeof pass?.started === 'string')
+      .map(pass => ({ started: pass!.started as string, stages: cleanStages(pass!.stages) })),
+    usage: cleanUsage(record.usage),
+    agents: Array.isArray(record.agents)
+      ? (record.agents as Array<Record<string, unknown> | null>)
+          .filter(agent => typeof agent?.id === 'string' && typeof agent?.part === 'string')
+          .map(agent => ({ id: agent!.id as string, part: agent!.part as string }))
+      : [],
+  }
+}
+
+// Reads in a row that found a feature's record unreadable, one per poll or per claim. Past UNREADABLE_CAP the record
+// counts as none.
+const unreadableRecords = new Map<string, number>()
+
+// The record on disk, null for none, and UNREADABLE for a file that exists and cannot be read (a poll caught it half
+// written), as the state file's reader does: the first changes nothing a session already knows. A record that stays
+// unreadable past the cap counts as none, so a claim can write over it. Only the read of a poll counts: a claim polls
+// first, so the reads after that, while another session may still be writing the same file, add nothing.
+async function readRecord($: EngineInterface, feature: string, counted = false): Promise<RunRecord | null | typeof UNREADABLE> {
+  const path = runFile(feature, 'json')
+  if (!path) return null
+  try {
+    const record = (await $.fs.exists(path)) ? cleanRecord(JSON.parse(await $.fs.read(path)), feature) : null
+    unreadableRecords.delete(feature)
+    return record
+  } catch {
+    const count = (unreadableRecords.get(feature) ?? 0) + (counted ? 1 : 0)
+    unreadableRecords.set(feature, count)
+    return count > UNREADABLE_CAP ? null : UNREADABLE
+  }
+}
+
+// The record on disk has a pass the session's own does not: the session that runs that pass wrote it.
+const hasOtherPass = (disk: RunRecord, mine: RunRecord): boolean => {
+  const known = new Set(mine.passes.map(pass => pass.started))
+  return disk.passes.some(pass => !known.has(pass.started))
+}
+
+// The text last written per feature, so the owner writes only after a change.
+const written = new Map<string, string>()
+
+// A change the writer has not written yet, and whether the one writer is running.
+let dirty = false
+let writerRunning = false
+
+// The owner session writes the record of each run it owns, whole, when it changed. A session that owns nothing writes nothing.
+// No hook waits on a write: this marks the change and starts the one writer when none runs. A change that arrives during
+// a write makes the same writer write once more after it, so the newest record is the last one written. A write that
+// never returns stops this session's record writes until the mod reloads, and holds no hook.
+function persist($: EngineInterface): void {
+  dirty = true
+  if (writerRunning) return
+  writerRunning = true
+  void (async () => {
+    try {
+      while (dirty) {
+        dirty = false
+        try {
+          await persistNow($)
+        } catch {
+          // best effort, as the run log: the next change writes it again
+        }
+      }
+    } finally {
+      writerRunning = false
+    }
+  })()
+}
+
+async function persistNow($: EngineInterface): Promise<void> {
+  for (const first of await read($, runs)) {
+    const known = runFile(first.feature, 'json')
+    if (!first.writes || first.repo !== commonDir || !first.record || !known) continue
+    if (written.get(known) === JSON.stringify({ feature: first.feature, ...first.record })) continue
+    // A record on disk with a pass this session does not have was written by the session that runs that pass:
+    // this one's record is older and must not overwrite it.
+    const disk = await readRecord($, first.feature)
+    // The run as it is now, after the read: what is written is the newest record at the moment of the write.
+    const run = (await read($, runs)).find(one => one.feature === first.feature)
+    if (!run?.writes || run.repo !== commonDir || !run.record) continue
+    const text = JSON.stringify({ feature: run.feature, ...run.record })
+    if (written.get(known) === text) continue
+    // A file that cannot be read may be half way through another session's write: this one's older record stays off it.
+    // The next change writes again, and a file that stays unreadable counts as none after the cap.
+    if (disk === UNREADABLE || (disk && hasOtherPass(disk, run.record))) continue
+    written.set(known, text)
+    try {
+      await $.fs.write(known, text)
+    } catch {
+      // best effort, as the run log: the next change writes it again
+      written.delete(known)
+    }
+  }
+}
+
+// The record with the pass that started at `started` as the state file has it now.
+const withPass = (record: RunRecord, started: string, stages: Stage[]): RunRecord => {
+  const pass = { started, stages }
+  const at = record.passes.findIndex(known => known.started === started)
+  return { ...record, passes: at < 0 ? [...record.passes, pass] : record.passes.map((known, index) => (index === at ? pass : known)) }
+}
+
+// Adds an agent once, with the part it worked in.
+const withAgent = (record: RunRecord, id: string | undefined, part: string): RunRecord =>
+  !id || record.agents.some(agent => agent.id === id) ? record : { ...record, agents: [...record.agents, { id, part }] }
 
 function heartbeat($: EngineInterface, on: boolean): void {
   if (on && !stopBeat) {
@@ -278,7 +552,7 @@ const stopped = (run: Run, now: number): Run => ({ ...failRunning(run, now), sta
 const finalise = (list: Run[], now: number): Run[] => list.map(run => (isActive(run, now) ? run : failRunning(run, now)))
 
 const drawn = (list: Run[]): string =>
-  JSON.stringify(list.map(r => [r.feature, r.started, r.stage, r.stages, r.pr, r.fixRounds, r.blockers, r.usage]))
+  JSON.stringify(list.map(r => [r.feature, r.started, r.stage, r.stages, r.pr, r.fixRounds, r.blockers, r.record]))
 
 async function sync($: EngineInterface): Promise<void> {
   await followCwd($)
@@ -308,6 +582,8 @@ async function sync($: EngineInterface): Promise<void> {
   }
   const feature = file.feature
   const filePr = typeof file.prNumber === 'number' ? file.prNumber : undefined
+  // What the owner of the run wrote. Only a session that does not own the run takes it from the file.
+  const disk = await readRecord($, feature, true)
   const build = (list: Run[]): Run[] => {
     const old = list.find(run => run.feature === feature)
     // The same slug in another repo is another run, and not this session's.
@@ -315,19 +591,30 @@ async function sync($: EngineInterface): Promise<void> {
     // A new PR is a new watch. A lower number is a stale file from another checkout and changes nothing.
     const fresh = owned && filePr !== undefined && (!old?.watch || filePr > (old?.prNumber ?? 0))
     const kept = owned && !fresh ? old : undefined
+    const started = file.started ?? old?.started ?? new Date(now).toISOString()
+    const stages = file.stages ? cleanStages(file.stages) : (old?.stages ?? [])
+    // The session that claimed the pass keeps the record and adds the pass under way to it. A pass it did not claim is
+    // written by another session: this one lets go of the record and shows what is on disk, so the two never overwrite each other.
+    // The record on disk holds a pass this session does not have when another session ran a send-back: the session
+    // lets go of the record then, even though its own state file is unchanged.
+    const writes = !!old?.writes && old.repo === commonDir && started === old.started && !(old.record && disk && disk !== UNREADABLE && hasOtherPass(disk, old.record))
+    // A record on disk that cannot be read for now leaves the one the session had. So does a name that gets no file:
+    // the session's own state holds the only copy, and a send-back adds to it.
+    const record = writes ? old?.record && withPass(old.record, started, stages) : disk === UNREADABLE || !runFile(feature, 'json') ? old?.record : (disk ?? undefined)
     const next: Run = {
       feature,
       // The file stays at done (or stopped) after a merge. The watch knows better.
       stage: kept?.merged && !ACTIVE.has(file.stage ?? '') ? 'merged' : (file.stage ?? 'started'),
-      started: file.started ?? old?.started ?? new Date(now).toISOString(),
+      started,
       fixRounds: file.fixRounds ?? old?.fixRounds ?? 0,
       blockers: file.blockers ?? old?.blockers ?? 0,
       pr: file.pr ?? old?.pr,
       prNumber: fresh ? filePr : owned ? old?.prNumber : (filePr ?? old?.prNumber),
-      stages: file.stages ? cleanStages(file.stages) : (old?.stages ?? []),
+      stages,
       // A send-back rewrites the file with a new `started` and new stages: the first run's agents are not this one's.
       agents: file.started && file.started !== old?.started ? [] : (old?.agents ?? []),
       owned,
+      writes,
       repo: owned ? commonDir : undefined,
       worktree: fresh ? repoRoot : kept?.worktree,
       watch: fresh ? 'on' : kept?.watch,
@@ -335,7 +622,7 @@ async function sync($: EngineInterface): Promise<void> {
       sendBacks: kept?.sendBacks ?? 0,
       merged: kept?.merged,
       retroPending: kept?.retroPending,
-      usage: old?.usage ?? { input: 0, output: 0 },
+      ...(record ? { record } : {}),
       log: old?.log ?? [],
       updated: old?.updated ?? now,
     }
@@ -349,7 +636,10 @@ async function sync($: EngineInterface): Promise<void> {
   const built = build(current)
   // A write redraws the pane, so a poll that finds the same list writes nothing.
   const changed = JSON.stringify(built) !== JSON.stringify(current)
-  if (changed) await update($, runs, build)
+  if (changed) {
+    await update($, runs, build)
+    persist($)
+  }
   const active = activeRun(await read($, runs), now)
   heartbeat($, !!active || busy)
   const activeId = active ? runId(active) : ''
@@ -393,8 +683,9 @@ async function syncAgents($: EngineInterface, open = true): Promise<void> {
   // A failed read keeps the statuses last seen, so an idle teammate that wakes after it is still no new start.
   if (list) seenStatus = new Map(list.map(agent => [agent.id, agent.status]))
   const was = busy
-  // A failed read leaves busy as it was.
+  // A failed read leaves busy as it was. Set before the first await after the guard, so an older read cannot overwrite a newer one.
   if (list) busy = list.some(agent => BUSY.has(agent.status))
+  if (list) await recordEnds($, list, await $.clock.now(), asked)
   if (!busy) stretchOpened = false
   const now = await $.clock.now()
   const active = activeRun(await read($, runs), now)
@@ -416,11 +707,185 @@ async function paneDrawn($: EngineInterface): Promise<boolean> {
 
 // A session owns a run when its own Agent call spawns a kitsune: agent while the file names that run
 // as running. A finished run's file left in the checkout gives nobody its PR.
+// The owner keeps the feature's record: the one it already keeps, else the file another session wrote, else a new one.
+// R125: a run takes the open shapings that are for its feature (R128) only at the claim that gives its record its
+// first pass, and only those that started before that pass. Every later claim takes none. A send-back (its first
+// stage entry is a fix) takes none (R122). Who started the run does not matter (R123).
+// R127: the main turn under way started this pass, so it counts for this run, whatever it counted for before.
 async function claim($: EngineInterface): Promise<void> {
   await sync($)
   const file = await readPipelineFile($)
   if (!file?.feature || !isActive({ stage: file.stage ?? '', started: file.started ?? '' }, await $.clock.now())) return
-  await update($, runs, list => list.map(run => (run.feature === file.feature ? { ...run, owned: true, repo: commonDir } : run)))
+  const feature = file.feature
+  const before = (await read($, runs)).find(run => run.feature === feature)
+  if (!before) return
+  const disk = before.writes && before.repo === commonDir ? null : await readRecord($, feature)
+  const open = await read($, shapings)
+  let taken: Shaping[] = []
+  let unread = false
+  // The record is built from the run as it is at the write, so a turn that ended during the reads above stays in it.
+  await update($, runs, list =>
+    list.map(run => {
+      if (run.feature !== feature) return run
+      const mine = run.writes && run.repo === commonDir ? run.record : undefined
+      // A record on disk that cannot be read for now, with no copy of its own: the run is this session's, but it does
+      // not write, so the record is not overwritten from nothing. The next claim reads it again.
+      unread = !mine && disk === UNREADABLE
+      if (unread) return { ...run, owned: true, repo: commonDir }
+      const known = mine ?? (disk && disk !== UNREADABLE ? disk : (run.record ?? { passes: [], usage: zero(), agents: [] }))
+      const first = !known.passes.length && run.stages[0]?.name !== 'fix'
+      taken = first ? open.filter(one => featureOf(one) === feature && Date.parse(one.started) < Date.parse(run.started)) : []
+      // Oldest first, so the record's start of shaping is the earliest of them.
+      const record = taken.reduce(
+        (sum, one) => one.agents.reduce((acc, id) => withAgent(acc, id, 'shape'), { ...sum, usage: plus(sum.usage, one.usage) }),
+        taken.length ? { ...withPass(known, run.started, run.stages), shapingStarted: taken[0]!.started } : withPass(known, run.started, run.stages),
+      )
+      return { ...run, owned: true, writes: true, repo: commonDir, record }
+    }),
+  )
+  if (unread) return
+  if (taken.length) await dropShapings($, feature, taken)
+  await retargetMain($, () => ({ feature }))
+  persist($)
+}
+
+// The shapings a run took, by their start, and the run's feature: a turn that counted for one of them lands in that run.
+// Module memory: a reload ends every agent turn's target, and the main turn's moved to the run at the claim.
+const takenBy = new Map<string, string>()
+
+// The run holds the shapings now, so they leave the open ones. A turn that ended since they were read added to them:
+// that goes to the run too, or the drop would lose it. A turn that ends after the drop finds the run by `takenBy`.
+async function dropShapings($: EngineInterface, feature: string, taken: Shaping[]): Promise<void> {
+  const ids = new Set(taken.map(one => one.started))
+  for (const id of ids) takenBy.set(id, feature)
+  const late: Shaping[] = []
+  await update($, shapings, list => {
+    late.splice(0, late.length, ...list.filter(one => ids.has(one.started)))
+    return list.filter(one => !ids.has(one.started))
+  })
+  let usage = zero()
+  const agents: string[] = []
+  for (const now of late) {
+    const was = taken.find(one => one.started === now.started)!
+    usage = plus(usage, {
+      input: now.usage.input - was.usage.input,
+      output: now.usage.output - was.usage.output,
+      cacheRead: now.usage.cacheRead - was.usage.cacheRead,
+      cacheWrite: now.usage.cacheWrite - was.usage.cacheWrite,
+    })
+    agents.push(...now.agents.filter(id => !was.agents.includes(id)))
+  }
+  if (!total(usage) && !agents.length) return
+  const add = (record: RunRecord): RunRecord => agents.reduce((one, id) => withAgent(one, id, 'shape'), { ...record, usage: plus(record.usage, usage) })
+  await update($, runs, list => list.map(run => (run.feature === feature && run.record ? { ...run, record: add(run.record) } : run)))
+}
+
+// The mod's work as state holds it. A value an older version stored has no `main` and reads as none.
+const modOf = (work: Partial<ModWork> | null | undefined): ModWork => ({
+  owed: work?.owed === true,
+  main: work?.main && typeof work.main.key === 'string' ? work.main : null,
+})
+
+const readMod = async ($: EngineInterface): Promise<ModWork> => modOf(await read($, modWork))
+
+// Points the main turn under way to what `to` gives for it. Nothing new writes nothing.
+async function retargetMain($: EngineInterface, to: (main: MainTurn) => Target | null): Promise<void> {
+  const main = (await readMod($)).main
+  if (!main || JSON.stringify(to(main)) === JSON.stringify(main.target)) return
+  await update($, modWork, now => {
+    const work = modOf(now)
+    return work.main ? { ...work, main: { ...work.main, target: to(work.main) } } : work
+  })
+}
+
+const FEATURE_SKILL = 'kitsune:feature'
+
+// The feature skill started. R130: an open shaping that is for no feature yet keeps its start, since the skill started
+// again before any spec was written is the same shaping. R129: once the newest one is for a feature, a new one opens.
+// R114: the main turn under way began before the shaping, so it counted for nothing. It is the turn that started the
+// skill, and the skill asks its rounds inside it, so it counts for the shaping now, unless the mod submitted it.
+// A new shaping takes that turn from an older one too, since the newest open shaping is the one turns count for (R131).
+// A failure leaves the prompt and the call alone.
+async function startShaping($: EngineInterface, at?: number): Promise<void> {
+  try {
+    const started = new Date(at ?? (await $.clock.now())).toISOString()
+    let opened = false
+    await update($, shapings, list => {
+      const newest = list.at(-1)
+      opened = !newest || featureOf(newest) !== undefined
+      return opened ? [...list, { started, usage: zero(), agents: [] }].slice(-MAX_SHAPINGS) : list
+    })
+    const newest = (await read($, shapings)).at(-1)
+    if (!newest || (await readMod($)).main?.mod) return
+    await retargetMain($, main => (main.target === null || (opened && 'shape' in main.target) ? { shape: newest.started } : main.target))
+  } catch {
+    // no shaping time for this feature
+  }
+}
+
+// R128, R132: the main conversation wrote one of the feature skill's files for `feature`. The newest open shaping is for
+// it, unless it is already for a feature. A failure leaves the call alone.
+async function bindShaping($: EngineInterface, feature: string): Promise<void> {
+  try {
+    const newest = (await read($, shapings)).at(-1)
+    if (!newest || featureOf(newest)) return
+    await update($, shapings, list =>
+      list.map((one, at) => (at === list.length - 1 && !featureOf(one) ? { ...one, feature } : one)),
+    )
+  } catch {
+    // the shaping stays for no feature
+  }
+}
+
+// The target of each agent turn under way, by `<agent id>/<turn id>`, set when it starts. Module memory only.
+// The main turn's is in state, `mod.main`, so a reload in the middle of it keeps it.
+const turns = new Map<string, Target | null>()
+
+const turnKey = (e: { agentId?: string; turnId: string }): string => `${e.agentId ?? ''}/${e.turnId}`
+
+// R126: what a turn that starts now counts for, one feature: the active run this session writes, else the newest open
+// shaping (R131). Its end adds its tokens there once. While a main turn the mod submitted (a send-back, the queue's
+// pipeline, a retro) is under way, no shaping: it is not Max's shaping.
+async function targetNow($: EngineInterface): Promise<Target | null> {
+  const active = activeRun(await read($, runs), await $.clock.now())
+  if (active?.writes && active.repo === commonDir && active.record) return { feature: active.feature }
+  if ((await readMod($)).main?.mod) return null
+  const newest = (await read($, shapings)).at(-1)
+  return newest ? { shape: newest.started } : null
+}
+
+// Adds a turn's tokens and its agent to what the turn counts for, once. A shaping a run has taken counts in that run:
+// the shaping is checked inside its own update, so one dropped since it was read sends the turn to the run that took it.
+// Nothing new writes nothing.
+async function addTurn($: EngineInterface, target: Target, agentId: string | undefined, usage: Usage): Promise<void> {
+  const fresh = total(usage) > 0
+  let feature: string | undefined
+  if ('shape' in target) {
+    const open = (await read($, shapings)).find(one => one.started === target.shape)
+    if (open) {
+      if (!fresh && (!agentId || open.agents.includes(agentId))) return
+      let landed = false
+      await update($, shapings, list =>
+        list.map(one => {
+          if (one.started !== target.shape) return one
+          landed = true
+          return { ...one, usage: plus(one.usage, usage), agents: agentId && !one.agents.includes(agentId) ? [...one.agents, agentId] : one.agents }
+        }),
+      )
+      if (landed) return
+    }
+    feature = takenBy.get(target.shape)
+  } else {
+    feature = target.feature
+  }
+  const run = (await read($, runs)).find(one => one.feature === feature && one.writes && one.repo === commonDir && one.record)
+  if (!run?.record) return
+  const part = 'shape' in target ? 'shape' : (run.stages.find(stage => stage.status === 'running')?.name ?? run.stage)
+  const next = (record: RunRecord): RunRecord => withAgent({ ...record, usage: plus(record.usage, usage) }, agentId, part)
+  if (JSON.stringify(next(run.record)) === JSON.stringify(run.record)) return
+  await update($, runs, list => list.map(one => (one.feature === run.feature && one.writes && one.record ? { ...one, record: next(one.record) } : one)))
+  persist($)
+  $.ui.invalidate('ui.render')
 }
 
 // The active run records the agent under the entry the file names as running when the call starts,
@@ -453,7 +918,7 @@ async function patchAgents(
 
 // The last tool an agent of the run history called, when the module heard one.
 const lastToolOf = (agent: AgentRun): Partial<AgentRun> => {
-  const tool = agent.agentId ? lastTools.get(agent.agentId) : undefined
+  const tool = agent.agentId ? lastCalls.get(agent.agentId)?.tool : undefined
   return tool ? { lastTool: tool } : {}
 }
 
@@ -720,12 +1185,20 @@ async function watchTick($: EngineInterface): Promise<void> {
 }
 
 // False when the engine refused the prompt, which it answers with { drop } rather than a rejection.
+// The main turn that starts next is the mod's own: set before the submit, since the turn can start before it returns.
 async function entered($: EngineInterface, text: string): Promise<boolean> {
   try {
-    return !('drop' in (await $.prompt.submit({ text })))
+    await update($, modWork, now => ({ ...modOf(now), owed: true }))
+    if (!('drop' in (await $.prompt.submit({ text })))) return true
   } catch {
-    return false
+    // refused as below, and so is a state write that failed: nothing was submitted, the work is still owed
   }
+  try {
+    await update($, modWork, now => ({ ...modOf(now), owed: false }))
+  } catch {
+    // the same write failing again: the flag stays, and the next main turn counts as the mod's once
+  }
+  return false
 }
 
 async function startNext($: EngineInterface): Promise<string | null> {
@@ -747,7 +1220,8 @@ async function appendLog($: EngineInterface, feature: string, line: LogLine): Pr
     all.map(run => (run.feature === feature ? { ...run, log: [...run.log, line].slice(-200) } : run)),
   )
   try {
-    const path = `${commonDir || '.git'}/ranger/run-logs/${feature}.log`
+    const path = runFile(feature, 'log')
+    if (!path) throw new Error('no log for this name')
     const previous = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
     const stamp = new Date(line.ts).toISOString()
     await $.fs.write(path, `${previous}${stamp} ${line.tool} ${line.what}\n  ${line.text.replace(/\n/g, ' ')}\n`)
@@ -770,8 +1244,8 @@ async function readIcon($: EngineInterface): Promise<string | null> {
 const iconSvg = (png: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><image href="data:image/png;base64,${png}" width="64" height="64"/></svg>`
 
-// One row of the runbook. `ms` is null while no entry of the step has a time.
-type Step = { name: string; status: Stage['status']; ms: number | null; agents: AgentRun[] }
+// One step of the runbook and the time of its entries.
+type Step = { name: string; status: Stage['status']; ms: number }
 
 const FEATURE_STEPS = ['shape', 'build', 'review', 'verify', 'ship']
 const SEND_BACK_STEPS = ['fix', 'review', 'verify', 'ship']
@@ -799,31 +1273,80 @@ const agentSteps = (run: Run): Map<string, string> => {
 }
 
 // The fixed steps of a run, filled from the entries of its state file. Pure: the pane draws what this returns.
-function runbook(run: Pick<Run, 'stage' | 'started' | 'stages' | 'agents'>, now: number): Step[] {
+function runbook(run: Timed, now: number): Step[] {
   const steps = stepsOf(run)
   const filled = run.stages.map((stage, index) => stepOf(steps, stage.name, index))
   const live = isActive(run, now)
   let behind = false
   return steps.map(name => {
-    if (name === 'shape') return { name, status: 'done', ms: null, agents: [] }
+    if (name === 'shape') return { name, status: 'done', ms: shapingMs(run) }
     // An entry still to come fills nothing yet.
     const entries = run.stages.filter((stage, index) => filled[index] === name && stage.status !== 'todo')
     const status: Stage['status'] = entries.some(stage => stage.status === 'running') ? 'running' : !entries.length || behind ? 'todo' : 'done'
     behind ||= status === 'running'
-    // A running entry counts to now while the run is on. In a run that ended it has no end, so it adds nothing.
-    const times = entries
-      .map(stage => (stage.status === 'running' ? (live ? now : NaN) : Date.parse(stage.ended ?? '')) - Date.parse(stage.started ?? ''))
-      .filter(ms => !Number.isNaN(ms))
-    const agents = run.agents.filter(agent => agent.entry >= 0 && filled[agent.entry] === name)
-    return { name, status, ms: times.length ? times.reduce((a, b) => a + b, 0) : null, agents }
+    return { name, status, ms: entries.reduce((sum, stage) => sum + entryMs(stage, live, now), 0) }
   })
 }
+
+// What a run is, for its badge and for what its card shows.
+type RunKind = 'running' | 'done' | 'merged' | 'stopped'
+
+const kindOf = (run: Run, now: number): RunKind =>
+  isActive(run, now) ? 'running' : run.stage === 'merged' || run.merged ? 'merged' : run.stage === 'done' ? 'done' : 'stopped'
+
+const KIND_TONE: Record<RunKind, ThemeKey> = { running: 'success', done: 'success', merged: 'merged', stopped: 'warning' }
+
+// The PR's number, from the file's prNumber or the number at the end of its URL.
+const prOf = (run: Run): string => {
+  const n = run.prNumber ?? Number(/\/pull\/(\d+)/.exec(run.pr ?? '')?.[1])
+  return Number.isFinite(n) && n > 0 ? `PR ${n}` : ''
+}
+
+// --- drawing helpers. One row of text is a list of parts, each with its own style, cut together at a width.
+
+type Part = { text: string; color?: ThemeKey; bg?: ThemeKey; bold?: boolean; dim?: boolean }
+type Row = Array<Part | string | false | null | undefined>
+
+const parts = (row: Row): Part[] => row.filter(Boolean).map(part => (typeof part === 'string' ? { text: part } : (part as Part)))
+
+// Cut at `columns` characters, the last one an ellipsis, so a row never wraps and never runs past its box.
+function fit(row: Row, columns: number): Part[] {
+  const all = parts(row)
+  if (all.reduce((n, part) => n + [...part.text].length, 0) <= columns) return all
+  let left = Math.max(0, columns - 1)
+  const out: Part[] = []
+  for (const part of all) {
+    const chars = [...part.text]
+    if (chars.length <= left) {
+      out.push(part)
+      left -= chars.length
+      continue
+    }
+    out.push({ ...part, text: `${chars.slice(0, left).join('')}…` })
+    break
+  }
+  return out
+}
+
+const joined = (items: Array<string | false | null | undefined>, by = ' · '): string => items.filter(Boolean).join(by)
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+
+// "1 waits for you", "3 wait for you".
+const waitWords = (n: number): string => `${n} ${n === 1 ? 'waits' : 'wait'} for you`
+
+const STEP_TONE: Record<string, ThemeKey> = { shape: 'permission', fix: 'warning', build: 'claude', review: 'suggestion', verify: 'success', ship: 'merged' }
 
 // --- the Agents section: the engine's agent list, read at every draw and never stored.
 
 const LIVE = new Set(['pending', 'running', 'waiting', 'idle'])
 const BUSY = new Set(['pending', 'running', 'waiting'])
 const MAX_AGENT_ROWS = 12
+const MAX_FINISHED_ROWS = 8
+// A card narrower than this takes no child card inside it.
+const MIN_CARD = 12
+// From this share of its context an agent's bar turns to the warning colour.
+const CONTEXT_WARN = 0.8
 
 type AgentLine = { agent: AgentInfo; depth: number }
 
@@ -860,7 +1383,7 @@ function agentTree(list: AgentInfo[]): AgentLine[] {
   return lines
 }
 
-// Null when the engine has no agent list or the call fails: the section then draws its header only.
+// Null when the engine has no agent list or the call fails: the pane then draws `Agents · list unavailable`, no hint and no cards.
 async function liveAgents($: EngineInterface): Promise<AgentInfo[] | null> {
   try {
     const list = await $.agent.list()
@@ -875,6 +1398,111 @@ async function liveAgents($: EngineInterface): Promise<AgentInfo[] | null> {
 // characters, the soft hyphen), line and paragraph separators, private-use, unassigned and lone surrogates.
 const flat = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/gu, ' ')
 
+// The target of a tool call: the command, the file path or the search pattern, else nothing.
+const target = (tool: string, input: unknown): string => {
+  const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  if (tool === 'Bash' && typeof args.command === 'string') return args.command
+  if (typeof args.file_path === 'string') return args.file_path
+  if (typeof args.notebook_path === 'string') return args.notebook_path
+  if (typeof args.pattern === 'string') return args.pattern
+  return ''
+}
+
+// Whether a call of the agent has waited for Max's answer for two seconds or more.
+const waitsForMax = (id: string, now: number): boolean => [...asking.values()].some(ask => ask.agentId === id && now - ask.since >= ASK_MS)
+
+// The call a permission request is about: one of the agent's calls under way with that tool and not yet asked,
+// the one with the same target first. The request names no call id.
+const askedCall = (agentId: string, tool: string, what: string): string | undefined => {
+  const open = [...inFlight].filter(([id, call]) => call.agentId === agentId && call.tool === tool && !asking.has(id))
+  return (open.find(([, call]) => call.what === what) ?? open[0])?.[0]
+}
+
+const RESULT: Record<string, EndedAgent['result']> = { completed: 'completed', failed: 'failed', killed: 'killed' }
+const turnResult = (reason: string): EndedAgent['result'] => (reason === 'answer' ? 'completed' : reason === 'aborted' ? 'killed' : 'failed')
+
+// The ids recorded as ended while the module ran, so one the 30-row cap dropped is not added again.
+const recorded = new Set<string>()
+// The agent-list read the finished list last took.
+let endsFrom = 0
+
+// An agent that ended has no latest call, no call under way and nothing put to Max.
+const forget = (id: string): void => {
+  lastCalls.delete(id)
+  for (const [call, open] of inFlight) if (open.agentId === id) inFlight.delete(call)
+  for (const [call, ask] of asking) if (ask.agentId === id) asking.delete(call)
+}
+
+// Records the agents the list calls ended and those that left it since the last read, takes an agent that works
+// again off the list, and fills a result a later source gave. Nothing new writes nothing.
+async function recordEnds($: EngineInterface, list: AgentInfo[], now: number, asked: number): Promise<void> {
+  // A read asked before the one already recorded is older news: it changes nothing.
+  if (asked < endsFrom) return
+  endsFrom = asked
+  const listed = new Map(list.map(agent => [agent.id, agent]))
+  const gone = [...lastListed.values()].filter(agent => LIVE.has(agent.status) && !listed.has(agent.id))
+  const seenLive = new Set([...lastListed.values()].filter(agent => LIVE.has(agent.status)).map(agent => agent.id))
+  const live = new Set(list.filter(agent => LIVE.has(agent.status)).map(agent => agent.id))
+  const before = await read($, finished)
+  if (asked !== endsFrom) return
+  // With the cap full, an agent that started before the oldest kept row and was never seen live by this module is one
+  // the cap dropped earlier (a reload forgot `recorded`), not a new end.
+  const oldest = before.length >= MAX_FINISHED ? Math.min(...before.map(row => row.startedAt)) : -Infinity
+  const ended = [...list.filter(agent => !LIVE.has(agent.status) && !recorded.has(agent.id) && (seenLive.has(agent.id) || agent.startTime >= oldest)), ...gone]
+  if (!ended.length && !before.some(row => live.has(row.id) || !row.result)) {
+    lastListed = listed
+    // A row the cap dropped can work again too: its next end is recorded anew.
+    for (const id of live) recorded.delete(id)
+    return
+  }
+  const steps = new Map((await read($, runs)).flatMap(run => [...agentSteps(run)]))
+  const resultOf = (id: string, status = ''): EndedAgent['result'] => RESULT[status] ?? turnEnds.get(id) ?? callEnds.get(id)
+  const build = (rows: EndedAgent[]): EndedAgent[] => {
+    const next = rows.filter(row => !live.has(row.id)).map(row => {
+      const result = row.result ?? resultOf(row.id)
+      return result ? { ...row, result } : row
+    })
+    const known = new Set(next.map(row => row.id))
+    for (const agent of ended) {
+      if (known.has(agent.id)) continue
+      known.add(agent.id)
+      const step = steps.get(agent.id)
+      const result = resultOf(agent.id, agent.status)
+      next.push({
+        id: agent.id,
+        type: agent.type,
+        ...(agent.model ? { model: agent.model } : {}),
+        ...(step ? { step } : {}),
+        startedAt: agent.startTime,
+        // First seen already ended: when it ended is unknown, so the row shows no time rather than the time the mod was away.
+        endedAt: seenLive.has(agent.id) ? now : agent.startTime,
+        ...(result ? { result } : {}),
+        tokens: agent.tokenCount,
+      })
+    }
+    return next.slice(-MAX_FINISHED)
+  }
+  // A newer read that ran while this one waited has done this work, from the list this one found: what left the list
+  // in between is that read's to find, so the list this read saw is taken only when it goes on.
+  if (asked !== endsFrom) return
+  lastListed = listed
+  // Only a read no newer one superseded says an agent works again, so an older read never undoes a newer one's record.
+  for (const id of live) recorded.delete(id)
+  for (const agent of ended) {
+    recorded.add(agent.id)
+    forget(agent.id)
+  }
+  const built = build(before)
+  if (JSON.stringify(built) === JSON.stringify(before)) return
+  await update($, finished, build)
+  for (const row of built) {
+    if (!row.result) continue
+    turnEnds.delete(row.id)
+    callEnds.delete(row.id)
+  }
+  $.ui.invalidate('ui.render')
+}
+
 // The line breaks a summary is split on: newlines and the Unicode line and paragraph separators.
 const LINES = /\r?\n|[\u2028\u2029]/
 
@@ -882,30 +1510,18 @@ const firstLine = (text: string): string => flat(text.split(LINES).map(line => l
 
 const alias = (model: string): string => /(opus|sonnet|haiku|fable)/i.exec(model)?.[1]?.toLowerCase() ?? model
 
-const elapsed = (ms: number): string => (ms < 60000 ? `${Math.max(0, Math.floor(ms / 1000))}s` : agentMins(ms))
+// An agent's elapsed time reads 0s at the start, where a run's time of zero reads nothing.
+const elapsed = (ms: number): string => span(ms) || '0s'
 
 const thousands = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
 const MARKS: Record<string, string> = { pending: '·', waiting: '…', idle: '○' }
-
-// One folded row: mark, step, type, model and effort, time, tokens and share, last tool, summary.
-// A value the engine does not report is left out.
-function agentRowText(agent: AgentInfo, now: number, lastTool: string, step: string): string {
-  const mark = agent.status === 'running' ? SPIN[tick % SPIN.length]! : (MARKS[agent.status] ?? '·')
-  const model = [agent.model ? alias(agent.model) : '', agent.effort !== undefined ? String(agent.effort) : ''].filter(Boolean).join(' ')
-  const tokens = agent.tokenCount > 0 ? `${thousands(agent.tokenCount)} tokens${agent.contextWindowSize ? ` ${Math.round((agent.tokenCount / agent.contextWindowSize) * 100)}%` : ''}` : ''
-  const fields = [step, shortType(flat(agent.type)), model, elapsed(now - agent.startTime), tokens, lastTool, firstLine(agent.label)]
-  return `${mark} ${fields.filter(Boolean).join(' · ')}`
-}
 
 // Cut at the pane's edge by characters, so a row never wraps. The Text's own cut covers wide characters.
 const cut = (text: string, columns: number): string => {
   const chars = [...text]
   return chars.length <= columns ? text : `${chars.slice(0, Math.max(0, columns - 1)).join('')}…`
 }
-
-const agentRow = (agent: AgentRun, now: number): string =>
-  `${shortType(agent.type)} · ${agent.model} · ${agentMins((agent.endedAt ?? now) - agent.startedAt)}${agent.lastTool ? ` · ${agent.lastTool}` : ''} · ${agent.status}`
 
 // The pipeline names a model only to override the agent file, so the file is where it usually is.
 async function agentFileModel($: EngineInterface, type: string): Promise<string> {
@@ -937,6 +1553,10 @@ export const register: Register = on => {
     lastWorking = []
     stretchOpened = false
     lastStatus = null
+    // The memory of the old session's agents is not the new session's.
+    // The mod's own turn and the main turn under way are in state and stay: a reload in the middle of one must not forget it.
+    for (const memory of [lastCalls, inFlight, asking, turnEnds, callEnds, recorded, spawnedBy, turns, takenBy, unreadableRecords]) memory.clear()
+    lastListed = new Map()
     const stopSync = $.clock.every(POLL_MS, async () => {
       await sync($)
       await syncAgents($)
@@ -973,10 +1593,51 @@ export const register: Register = on => {
     return { text: `Starting the pipeline for ${feature}.` }
   })
 
+  // The feature skill typed as a slash command starts a shaping, once the prompt entered: one a hook beneath dropped
+  // starts none. The mod only notes it and passes on what the hooks beneath answered, unchanged.
+  // The prompt's turn starts inside `next`, before the shaping, so `startShaping` points it to the shaping.
+  on('prompt.submit', async ($, e, next) => {
+    const answer = await next(e)
+    if (!('drop' in answer) && (e.command?.name === FEATURE_SKILL || /^\/kitsune:feature(\s|$)/.test(e.text))) await startShaping($)
+    return answer
+  })
+
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) idle = false
-    else await syncAgents($)
-    return next(e)
+    let mod = false
+    if (e.agentId === undefined) {
+      idle = false
+      // The main turn the mod owed is the mod's own. Any other main turn ends what the last one marked. The mod's own
+      // bookkeeping never stops a turn, as for an agent's below.
+      try {
+        const work = await readMod($)
+        mod = work.owed
+        if (work.owed || work.main) await update($, modWork, () => ({ owed: false, main: mod ? { key: turnKey(e), mod, target: null } : null }))
+      } catch {
+        // the turn starts anyway
+      }
+    } else {
+      // It works again: an earlier turn's end says nothing of how this one ends.
+      turnEnds.delete(e.agentId)
+      // The mod's own bookkeeping never stops a turn: a failed read is redone at the next poll.
+      try {
+        await syncAgents($)
+      } catch {
+        // the turn starts anyway
+      }
+    }
+    const started = await next(e)
+    // A turn counts for what was on when it started: the run this session owns, or the shaping.
+    // The turn has started by now: it does not wait for this bookkeeping. A throw here is the engine's to skip, and it
+    // delivers what `next` answered, so the turn starts anyway and its end counts for what is on then.
+    const target = await targetNow($)
+    if (e.agentId === undefined) {
+      const main = { key: turnKey(e), mod, target }
+      await update($, modWork, now => ({ ...modOf(now), main }))
+    } else {
+      turns.set(turnKey(e), target)
+      if (target) await addTurn($, target, e.agentId, zero())
+    }
+    return started
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -987,22 +1648,29 @@ export const register: Register = on => {
       const endedAt = await $.clock.now()
       const status = e.reason === 'answer' ? 'done' : 'failed'
       await patchAgents($, agent => agent.agentId === e.agentId, agent => ({ endedAt, status, ...lastToolOf(agent) }))
-      lastTools.delete(e.agentId)
+      turnEnds.set(e.agentId, turnResult(e.reason))
     }
-    const usage = e.usage
+    // What was on at the turn's start, so the turn that ends the run counts in full. A turn whose start
+    // this module did not hear counts for what is on now. With nothing on the tokens are nobody's.
+    // The main turn's target is in state, so a reload during the turn keeps it.
+    // A failing state read here loses this turn's count at most and no longer skips sync. Sync itself is unguarded,
+    // so a throw there still skips the queue's next start.
+    const key = turnKey(e)
+    try {
+      const main = e.agentId === undefined ? (await readMod($)).main : null
+      const target = main?.key === key ? main.target : turns.has(key) ? turns.get(key)! : await targetNow($)
+      turns.delete(key)
+      if (main?.key === key) {
+        await update($, modWork, now => {
+          const work = modOf(now)
+          return work.main?.key === key ? { ...work, main: null } : work
+        })
+      }
+      if (target) await addTurn($, target, e.agentId, fromTurn(e.usage))
+    } catch {
+      turns.delete(key)
+    }
     const now = await $.clock.now()
-    // With no run on, the token count is nobody's, and a write would redraw the pane.
-    if (usage && activeRun(await read($, runs), now)) {
-      await update($, runs, list => {
-        const active = activeRun(list, now)
-        if (!active) return list
-        return list.map(run =>
-          run.feature === active.feature
-            ? { ...run, usage: { input: run.usage.input + usage.input_tokens, output: run.usage.output + usage.output_tokens } }
-            : run,
-        )
-      })
-    }
     await sync($)
     if (e.agentId !== undefined) await syncAgents($)
     if (e.agentId === undefined && !activeRun(await read($, runs), now)) {
@@ -1016,7 +1684,11 @@ export const register: Register = on => {
     const call = e as { subagent_type?: string; model?: string; description?: string; prompt?: string }
     const isAgentCall = e.tool === 'Agent' && e.agentId === undefined
     const startedAt = await $.clock.now()
-    if (e.agentId !== undefined) lastTools.set(e.agentId, e.tool)
+    if (e.agentId !== undefined) {
+      const what = target(e.tool, e)
+      lastCalls.set(e.agentId, { tool: e.tool, what })
+      inFlight.set(e.tool_use_id, { agentId: e.agentId, tool: e.tool, what })
+    }
     // An agent's own call only notes its tool: no state write, so no redraw.
     if (isAgentCall) {
       callStarts.add(e.tool_use_id)
@@ -1036,14 +1708,45 @@ export const register: Register = on => {
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)
+      // The model starting the feature skill starts a shaping too, once the call was not refused, from the call's start.
+      if (e.tool === 'Skill' && e.agentId === undefined && (e as { skill?: unknown }).skill === FEATURE_SKILL && !ran.deny && !ran.isError) await startShaping($, startedAt)
+      // R128: the main conversation wrote a file into a feature's spec folder. A write an agent made binds nothing.
+      const spec = e.agentId === undefined && WRITE_TOOLS.has(e.tool) && !ran.deny && !ran.isError ? specFeature(target(e.tool, e)) : null
+      if (spec) await bindShaping($, spec)
     } catch (error) {
       if (isAgentCall) {
         callStarts.delete(e.tool_use_id)
         const endedAt = await $.clock.now()
         const ended = await patchAgents($, agent => agent.callId === e.tool_use_id, agent => ({ endedAt, status: 'failed', ...lastToolOf(agent) }))
-        for (const id of ended) lastTools.delete(id)
+        for (const id of ended) forget(id)
+      }
+      // An Agent call that throws ended the agent it spawned as failed.
+      const spawned = spawnedBy.get(e.tool_use_id)
+      spawnedBy.delete(e.tool_use_id)
+      if (e.tool === 'Agent' && spawned) {
+        callEnds.set(spawned, 'failed')
+        forget(spawned)
       }
       throw error
+    } finally {
+      // The call ran, was refused or ended: whatever it waited for is over.
+      inFlight.delete(e.tool_use_id)
+      asking.delete(e.tool_use_id)
+    }
+    // Read once the call returned, then dropped.
+    const spawnedNow = spawnedBy.get(e.tool_use_id)
+    spawnedBy.delete(e.tool_use_id)
+    let ending: string | undefined
+    if (e.tool === 'Agent') {
+      const answered = ran.result as { status?: string; agentId?: string } | undefined
+      const id = answered?.agentId ?? spawnedNow
+      // A call that errors ended its agent as failed, one that completed ended it, also when the list cannot be read.
+      // A background launch or a teammate's spawn returns at once and ends nothing.
+      const result = ran.isError || ran.deny ? 'failed' : answered?.status === 'completed' ? 'completed' : undefined
+      if (id && result) {
+        callEnds.set(id, result)
+        ending = id
+      }
     }
     if (isAgentCall) {
       callStarts.delete(e.tool_use_id)
@@ -1057,16 +1760,17 @@ export const register: Register = on => {
         const endedAt = await $.clock.now()
         const status = ran.isError || ran.deny ? 'failed' : 'done'
         const ended = await patchAgents($, agent => agent.callId === e.tool_use_id, agent => ({ endedAt, status, ...lastToolOf(agent) }))
-        for (const id of ended) lastTools.delete(id)
+        for (const id of ended) forget(id)
       }
       await syncAgents($)
     }
+    // After the patch above took the agent's last tool: a foreground agent that ends with no turn end has no other source for it.
+    if (ending) forget(ending)
     const text = ran.deny ?? (ran.isError ? String(ran.text ?? '') : '')
     if (!text) return ran
     const active = activeRun(await read($, runs), await $.clock.now())
     if (!active) return ran
-    const input = e as { command?: string; file_path?: string }
-    const what = e.tool === 'Bash' ? String(input.command ?? '').slice(0, 80) : String(input.file_path ?? '')
+    const what = [...target(e.tool, e)].slice(0, 80).join('')
     await appendLog($, active.feature, { ts: await $.clock.now(), tool: e.tool, what, text: text.slice(0, 300) })
     return ran
   }).catch((_$, e, next) => (next.called ? undefined : next(e)))
@@ -1076,32 +1780,50 @@ export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const spawned = await next(e)
     const agentId = spawned.agentId
+    if (agentId && e.tool_use_id) spawnedBy.set(e.tool_use_id, agentId)
     if (e.parentAgentId === undefined && agentId && callStarts.has(e.tool_use_id)) {
       await patchAgents($, agent => agent.callId === e.tool_use_id && !agent.agentId, { agentId })
     }
     return spawned
   }).catch((_$, e, next) => (next.called ? undefined : next(e)))
 
+  // A permission request to a person names the agent whose call is held. The mod only notes it: it returns what
+  // the hooks beneath answer, unchanged, and decides nothing. A request a hook beneath answered is no wait for Max.
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const call = e.agent_id ? askedCall(e.agent_id, e.tool_name, target(e.tool_name, e.tool_input)) : undefined
+    if (call && e.agent_id) asking.set(call, { agentId: e.agent_id, since: await $.clock.now() })
+    let answer: Awaited<ReturnType<typeof next>>
+    try {
+      answer = await next(e)
+    } catch (error) {
+      if (call) asking.delete(call)
+      throw error
+    }
+    if (call && answer?.decision) asking.delete(call)
+    return answer
+    // A failure of this hook answers what the hooks beneath answered: replayed when they ran, run once when not.
+  }).catch((_$, e, next) => next(e))
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = await read($, runs)
     const waiting = await read($, queue)
     const toggled = await read($, expanded)
+    const ended = await read($, finished)
     const now = await $.clock.now()
-    const minutes = (run: Run) => Math.max(0, Math.round((now - Date.parse(run.started)) / 60000))
     const active = activeRun(list, now)
     // The latest run is the active one, else the one updated last. Only it shows its runbook.
     const [latest, ...rest] = active ? [active, ...list.filter(run => run !== active)] : [...list].sort((a, b) => b.updated - a.updated)
     const earlier = rest.sort((a, b) => b.updated - a.updated).slice(0, 5)
     const spin = SPIN[tick % SPIN.length]
-    // Every step row starts folded, the running one too, since the Agents section shows what runs. Kept per run.
-    const foldKey = (run: Run, step: string) => `${runId(run)}/${step}`
+    // Every live agent of the session, read at each draw and never stored.
+    const agents = await liveAgents($)
     const toggle = async (key: string) => {
       const listed = new Set((agents ?? []).map(one => `agent:${one.id}`))
-      // A fold key of an agent no longer listed goes, so the state does not keep every agent ever pressed.
-      // An unreadable list prunes nothing.
+      // A fold key of an agent no longer listed goes, and so does a step key an older version stored,
+      // so the state does not keep every agent ever pressed. An unreadable list prunes nothing.
       await update($, expanded, all => ({
-        ...(agents === null ? all : Object.fromEntries(Object.entries(all).filter(([name]) => !name.startsWith('agent:') || listed.has(name.split('/')[0])))),
+        ...(agents === null ? all : Object.fromEntries(Object.entries(all).filter(([name]) => listed.has(name)))),
         [key]: !all[key],
       }))
       $.ui.invalidate('ui.render')
@@ -1118,77 +1840,142 @@ export const register: Register = on => {
     ) : (
       <Text>=^.^=</Text>
     )
-    const runLine = (run: Run) => (
-      <Text dimColor={!isActive(run, now)}>
-        {isActive(run, now) ? '▶' : run.stage === 'done' || run.stage === 'merged' ? '✔' : '■'} {run.feature} · {run.stage} · {minutes(run)} min ·{' '}
-        {thousands(run.usage.input + run.usage.output)} tokens
-        {run.fixRounds ? ` · fix ${run.fixRounds}/3` : ''}
-        {run.blockers ? ` · ${run.blockers} blocker${run.blockers === 1 ? '' : 's'}` : ''}
-        {run.pr ? ` · ${run.pr}` : ''}
-      </Text>
+    const columns = Math.max(1, e.props.bodyColumns)
+    // A section's border and padding take two columns on each side.
+    const inner = Math.max(1, columns - 4)
+    // One part as drawn: plain text, or a Text of its own for a colour, emphasis or dim.
+    const styled = (part: Part, index: number) => {
+      if (!part.color && !part.bg && !part.bold && !part.dim) return part.text
+      const style: Record<string, unknown> = {}
+      if (part.color) style.color = part.color
+      if (part.bg) style.backgroundColor = part.bg
+      if (part.bold) style.weight = 'bold'
+      if (part.dim) style.dimColor = true
+      return h(Text, { key: String(index), ...style }, part.text)
+    }
+    // One row of text, cut at `width`. A dim row is dim as a whole, and no caller gives one emphasis.
+    const line = (key: string, row: Row, width: number, dim = false) =>
+      h(Text, { key, wrap: 'truncate-end', ...(dim ? { dimColor: true } : {}) }, ...fit(row, width).map(styled))
+    // Every section is a box with a border and a title row. A tone colours the border, else it is dim.
+    const section = (key: string, title: Row, children: unknown[], tone?: ThemeKey) =>
+      h(
+        Box,
+        { key, flexDirection: 'column', borderStyle: 'round', ...(tone ? { borderColor: tone } : { borderDimColor: true }), paddingX: 1 },
+        line(`${key}/title`, title, inner),
+        ...children,
+      )
+    // Whole percent: the engine takes no fraction. A share that cannot be read is empty.
+    const pct = (share: number, to: (n: number) => number = Math.floor): string => `${to(Math.min(1, Math.max(0, share || 0)) * 100)}%`
+    // A bar: a box with a background inside a box, the inner one as wide as the share.
+    const bar = (key: string, share: number, tone: ThemeKey, to?: (n: number) => number) => (
+      <Box key={key} flexDirection="row" height={1} backgroundColor="inactive">
+        <Box height={1} width={pct(share, to)} backgroundColor={tone} />
+      </Box>
     )
-    const stepRows = (run: Run) => {
-      const live = isActive(run, now)
-      return runbook(run, now).map(step => {
-        const key = foldKey(run, step.name)
-        const open = !!toggled[key]
-        // A running step of a run that ended was interrupted: it stops, and only a live run moves.
-        const mark = step.status === 'todo' ? '·' : step.status === 'done' ? '✔' : live ? spin : '■'
-        const text = [
-          `${mark} ${step.name}${step.status !== 'todo' && step.ms !== null ? ` ${mins(step.ms)}` : ''}`,
-          step.name === 'review' && run.fixRounds > 0 ? `fix ${run.fixRounds}/3` : '',
-          !open && step.agents.length ? step.agents.map(row => shortType(row.type)).join(', ') : '',
-        ].filter(Boolean).join(' · ')
-        return [
-          <Button key={`${run.feature}/${step.name}`} plain dimColor={step.status === 'todo'} onPress={() => toggle(key)}>
-            {text}
-          </Button>,
-          ...(open ? step.agents.map(row => <Text>{agentRow(row, now)}</Text>) : []),
-        ]
-      })
+    const tile = (key: string, label: string, value: string, second?: string | false) => (
+      <Box key={key} flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
+        {line('label', [label], inner - 4)}
+        {line('value', [{ text: value, bold: true }], inner - 4)}
+        {second ? line('second', [second], inner - 4) : null}
+      </Box>
+    )
+    // The stage bar: one segment per step of the runbook, a bar under each name.
+    const stageBar = (run: Run, live: boolean) => {
+      const book = runbook(run, now)
+      const width = Math.max(1, Math.floor((inner - (book.length - 1)) / book.length))
+      return (
+        <Box key="stages" flexDirection="row" gap={1}>
+          {book.map(step => {
+            const running = step.status === 'running'
+            const time = step.ms ? ` ${span(step.ms)}` : ''
+            // A running step of a run that ended was interrupted: it stops, and only a live run moves.
+            const label: Row =
+              step.status === 'todo'
+                ? [step.name]
+                : running && live
+                  ? [{ text: spin!, color: 'claude' }, ' ', { text: step.name, bold: true }, time]
+                  : running
+                    ? [{ text: '■', color: 'warning' }, ' ', step.name]
+                    : [step.name, ' ', { text: '✔', color: 'success' }, time]
+            const tone: ThemeKey = step.status === 'done' ? 'success' : live ? 'claude' : 'warning'
+            return (
+              <Box key={step.name} flexDirection="column" width={width}>
+                {line('label', label, width, step.status === 'todo')}
+                {bar('bar', step.status === 'todo' ? 0 : 1, tone)}
+                {step.name === 'review' && run.fixRounds > 0 && line('fix', [`fix ${run.fixRounds}/3`], width)}
+              </Box>
+            )
+          })}
+        </Box>
+      )
+    }
+    // After a run: what it took, as tiles, and for a finished one where the time went.
+    const totals = (run: Run, kind: RunKind) => {
+      const parts = partsOf(run, now)
+      const time = parts.reduce((sum, part) => sum + part.ms, 0)
+      const shaped = parts[0]!.ms
+      const timed = parts.filter(part => part.ms > 0)
+      const split = (kind === 'done' || kind === 'merged') && time > 0
+      const { record } = run
+      const fresh = record ? record.usage.input + record.usage.output : 0
+      const cached = record ? record.usage.cacheRead + record.usage.cacheWrite : 0
+      const shapers = record ? record.agents.filter(agent => agent.part === 'shape').length : 0
+      const workers = record ? record.agents.length - shapers : 0
+      const label = sendBackFirst(run) ? 'Send-back' : shaped === 0 ? 'Pipeline' : prOf(run) ? 'Start to PR' : 'Start to stop'
+      const legend = (part: { name: string; ms: number; n: number }): string =>
+        `${span(part.ms)}${part.n > 1 ? ` in ${part.n} ${part.name === 'fix' ? 'rounds' : 'passes'}` : ''}`
+      return [
+        <Box key="tiles" flexDirection="row" flexWrap="wrap" gap={1}>
+          {tile('time', label, span(time), shaped > 0 && `pipeline ${span(time - shaped)}`)}
+          {tile('tokens', 'Tokens', record ? short(total(record.usage)) : 'not recorded', cached > 0 && `${short(fresh)} new, rest cached`)}
+          {tile('agents', 'Agents', record ? String(record.agents.length) : 'not recorded', shapers > 0 && workers > 0 && `${shapers} shaping, ${workers} pipeline`)}
+          {tile('fix', 'Fix rounds', String(run.fixRounds), 'the limit is 3')}
+        </Box>,
+        split && line('split/title', ['Where the time went'], inner),
+        split && (
+          <Box key="split" flexDirection="row" height={1} backgroundColor="inactive">
+            {timed.map(part => <Box key={part.name} height={1} width={pct(part.ms / time)} backgroundColor={STEP_TONE[part.name] ?? 'subtle'} />)}
+          </Box>
+        ),
+        // One entry per part, and entries that do not fit in one row continue in the next, as the tiles do.
+        split && (
+          <Box key="split/legend" flexDirection="row" flexWrap="wrap" columnGap={3}>
+            {timed.map(part => line(part.name, [{ text: part.name, color: STEP_TONE[part.name] }, ` ${legend(part)}`], inner))}
+          </Box>
+        ),
+      ]
+    }
+    const runCard = (run: Run) => {
+      const kind = kindOf(run, now)
+      const live = kind === 'running'
+      const tokens = run.record ? total(run.record.usage) : 0
+      const meta = live
+        ? joined([span(runTime(run, now)), tokens > 0 && `${short(tokens)} tokens`, run.fixRounds > 0 && `fix ${run.fixRounds}/3`, run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
+        : joined([run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
+      const ran = live ? '' : whenRan(run)
+      const title: Row = [{ text: flat(run.feature), bold: true }, ' ', { text: ` ${kind} `, bg: KIND_TONE[kind], color: 'inverseText' }, meta && `  ${meta}`, ran && `  ${ran}`]
+      return section('run', title, [kind === 'running' || kind === 'stopped' ? stageBar(run, live) : null, ...(live ? [] : totals(run, kind))])
     }
     const ago = (at: string) => `${Number.isNaN(Date.parse(at)) ? '?' : mins(now - Date.parse(at))} ago`
-    const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-    // The brain under the earlier runs: notes per space, the last retain and its last five writes.
-    const brainRows = brain
-      ? [
-          <Text key="brain">Brain</Text>,
-          <Text key="brain/notes">notes: {Object.entries(brain.notes).map(([space, n]) => `${space} ${n}`).join(' · ') || 'none'}</Text>,
-          <Text key="brain/retain">
-            {`last retain ${ago(brain.at)}: ${counted(brain.facts, 'fact')}, ${counted(brain.ops, 'op')}, ${counted(brain.errors, 'error')}`}
-          </Text>,
-          ...brain.recent.map((write, index) => (
-            <Text key={`brain/recent/${index}`} dimColor>
-              {`${ago(write.at)} · ${write.op} · ${write.path}`}
-            </Text>
-          )),
-        ]
-      : [
-          <Text key="brain" dimColor>
-            No brain state yet
-          </Text>,
-        ]
-    // Every live agent of the session, under the runbook. The header stays, so rows move only when an agent starts or ends.
-    const agents = await liveAgents($)
-    const columns = Math.max(1, e.props.bodyColumns)
     const working = agents?.filter(one => BUSY.has(one.status)).length ?? 0
-    const tree = agents ? agentTree(agents) : []
     const stepFor = active ? agentSteps(active) : new Map<string, string>()
     const viewed = e.props.view.agentId
-    const line = (key: string, text: string, depth: number) => (
-      <Text key={key} wrap="truncate-end" dimColor>
-        {cut(`${'  '.repeat(depth)}${text}`, columns)}
-      </Text>
-    )
+    const tree = agents ? agentTree(agents) : []
+    const shown = tree.slice(0, MAX_AGENT_ROWS)
+    const hidden = tree.slice(MAX_AGENT_ROWS)
+    const waitsYou = (one: AgentInfo) => BUSY.has(one.status) && waitsForMax(one.id, now)
+    const asks = (lines: AgentLine[]) => lines.filter(({ agent: one }) => waitsYou(one)).length
+    const waits = asks(tree)
+    const hiddenWaits = asks(hidden)
     // Unfolded: the summary up to 6 lines, the task when it says more, the folder when it is another, and the transcript.
-    const detail = (one: AgentInfo, depth: number) => {
-      const summary = one.label.split(LINES).map(text => flat(text).trimEnd()).filter(text => text.trim()).slice(0, 6)
+    const detail = (one: AgentInfo, width: number, dim: boolean) => {
+      const summary = one.label.split(LINES).map(text => flat(text).trim()).filter(Boolean).slice(0, 6)
       const back = viewed === one.id
       return [
-        ...summary.map((text, index) => line(`agent:${one.id}/summary/${index}`, text, depth + 1)),
-        one.description.trim() && one.description.trim() !== one.label.trim() ? line(`agent:${one.id}/task`, `task: ${flat(one.description)}`, depth + 1) : null,
-        knownCwd && one.cwd && one.cwd !== knownCwd ? line(`agent:${one.id}/cwd`, `in ${flat(one.cwd)}`, depth + 1) : null,
-        <Button key={`agent:${one.id}/view`} plain dimColor onPress={async () => {
+        ...summary.map((text, index) => line(`summary/${index}`, [text], width, dim)),
+        one.description.trim() && one.description.trim() !== one.label.trim() ? line('task', [`task: ${flat(one.description)}`], width, dim) : null,
+        knownCwd && one.cwd && one.cwd !== knownCwd ? line('cwd', [`in ${flat(one.cwd)}`], width, dim) : null,
+        <Button key={`agent:${one.id}/view`} plain onPress={async () => {
           try {
             const shown = await $.ui.view(back ? {} : { agentId: one.id })
             if (shown.deny) $.ui.toast(`Kitsune: the transcript stays as it is: ${shown.deny}`)
@@ -1196,50 +1983,171 @@ export const register: Register = on => {
             $.ui.toast(`Kitsune: the transcript stays as it is: ${String(error)}`)
           }
         }}>
-          {cut(`${'  '.repeat(depth + 1)}${back ? 'Back to the main conversation' : 'Show transcript'}`, columns)}
+          {cut(back ? 'Back to the main conversation' : 'Show transcript', width)}
         </Button>,
       ]
     }
-    const agentRows = [
-      <Text key="agents" dimColor={!working}>
-        {agents === null ? 'Agents · list unavailable' : `Agents · ${working ? `${working} working` : 'none working'}`}
-      </Text>,
-      ...tree.slice(0, MAX_AGENT_ROWS).flatMap(({ agent: one, depth }) => {
-        const key = `agent:${one.id}`
-        return [
-          <Button key={key} plain dimColor={one.status === 'idle'} onPress={() => toggle(key)}>
-            <Text wrap="truncate-end">{cut(`${'  '.repeat(depth)}${agentRowText(one, now, lastTools.get(one.id) ?? '', stepFor.get(one.id) ?? '')}`, columns)}</Text>
-          </Button>,
-          ...(toggled[key] ? detail(one, depth) : []),
-        ]
-      }),
-      ...(tree.length > MAX_AGENT_ROWS ? [<Text key="agents/more" dimColor>{`${tree.length - MAX_AGENT_ROWS} more`}</Text>] : []),
-    ]
-    // The active run's last five denials. No denial, no box: what runs is in the Agents section.
-    const box = !!active?.log.length && (
-      <Box key="now" borderStyle="round" borderDimColor paddingX={1} flexDirection="column">
-        {active.log.slice(-5).map(line => (
-          <Text dimColor>{`${flat(`${line.tool} ${line.what}`)}: ${cut(flat(line.text), 90)}`}</Text>
-        ))}
-      </Box>
+    // A card: its first row the button that folds it, then the latest tool call, the summary and the context in use.
+    const card = (one: AgentInfo, width: number, kids: RenderChildren[]) => {
+      const key = `agent:${one.id}`
+      const asksYou = waitsYou(one)
+      const dim = !asksYou && (one.status === 'pending' || one.status === 'idle')
+      const word = asksYou ? 'waits for you' : one.status === 'pending' ? 'pending' : one.status === 'waiting' ? 'held' : one.status === 'idle' ? 'idle' : ''
+      const mark: Part = asksYou ? { text: '!', color: 'warning' } : one.status === 'running' ? { text: spin!, color: 'success' } : { text: MARKS[one.status] ?? '·' }
+      const model = joined([one.model ? alias(one.model) : '', one.effort !== undefined ? String(one.effort) : ''], ' ')
+      const step = stepFor.get(one.id)
+      const first: Row = [
+        mark,
+        ' ',
+        { text: shortType(flat(one.type)), bold: !dim },
+        step && ` · ${step}`,
+        model && ` · ${model}`,
+        word && { text: ` · ${word}`, ...(asksYou ? { color: 'warning' as const } : {}) },
+        ` · ${elapsed(now - one.startTime)}`,
+      ]
+      const call = lastCalls.get(one.id)
+      const summary = firstLine(one.label)
+      const open = !!toggled[key]
+      const share = one.contextWindowSize ? one.tokenCount / one.contextWindowSize : 0
+      // The bar, the colour and the text all use this one whole percent.
+      const percent = Math.min(100, Math.round(share * 100))
+      const barWidth = Math.max(1, Math.min(10, Math.floor(width / 3)))
+      return (
+        <Box key={`card:${one.id}`} flexDirection="column" borderStyle="round" {...(asksYou ? { borderColor: 'warning' as const } : { borderDimColor: true })} paddingX={1}>
+          <Button key={key} plain {...(dim ? { dimColor: true } : {})} onPress={() => toggle(key)}>
+            <Text wrap="truncate-end">{fit(first, width).map(styled)}</Text>
+          </Button>
+          {call && line('call', [call.tool, call.what && ` ${call.tool === 'Bash' ? cut(flat(call.what), 80) : flat(call.what)}`], width, dim)}
+          {!open && summary ? line('summary', [summary], width, dim) : null}
+          {one.tokenCount > 0 && one.contextWindowSize ? (
+            <Box key="context" flexDirection="row" gap={1}>
+              <Box key="track" flexDirection="column" width={barWidth}>
+                {bar('bar', share, percent >= CONTEXT_WARN * 100 ? 'warning' : 'suggestion', Math.round)}
+              </Box>
+              {line('tokens', [`${thousands(one.tokenCount)} · ${percent}% of context`], Math.max(1, width - barWidth - 1), dim)}
+            </Box>
+          ) : one.tokenCount > 0 ? (
+            line('tokens', [`${thousands(one.tokenCount)} tokens`], width, dim)
+          ) : null}
+          {open && detail(one, width, dim)}
+          {kids}
+        </Box>
+      )
+    }
+    // The cards nest as the agents do. A child that would leave its card too narrow sits beside it instead.
+    type Node = { agent: AgentInfo; kids: Node[] }
+    const roots: Node[] = []
+    const path: Node[] = []
+    for (const { agent: one, depth } of shown) {
+      const node: Node = { agent: one, kids: [] }
+      const parent = depth > 0 ? path[depth - 1] : undefined
+      ;(parent ? parent.kids : roots).push(node)
+      path.length = parent ? depth : 0
+      path.push(node)
+    }
+    const draw = (node: Node, width: number): RenderChildren[] => {
+      const nest = width - 4 >= MIN_CARD
+      const kids = node.kids.flatMap(kid => draw(kid, nest ? width - 4 : width))
+      return nest ? [card(node.agent, width, kids)] : [card(node.agent, width, []), ...kids]
+    }
+    const workingBox =
+      agents === null
+        ? section('working', [{ text: 'Agents · list unavailable', bold: true }], [])
+        : tree.length > 0 &&
+          section('working', [{ text: 'Working now', bold: true }, ` · ${working}`, waits > 0 && { text: ` · ${waitWords(waits)}`, color: 'warning' }], [
+            ...roots.flatMap(node => draw(node, inner - 4)),
+            hidden.length > 0 && line('more', [`${hidden.length} more`, hiddenWaits > 0 && { text: ` · ${waitWords(hiddenWaits)}`, color: 'warning' }], inner),
+          ])
+    // The agents that ended, newest first.
+    // An ended agent that works again is a card already, and its row stays until the next poll takes it off the state.
+    const carded = new Set(tree.map(({ agent }) => agent.id))
+    const newest = [...ended].reverse().filter(row => !carded.has(row.id))
+    const endMark = (row: EndedAgent): Part =>
+      row.result === 'completed'
+        ? { text: '✔', color: 'success' }
+        : row.result === 'failed'
+          ? { text: '✘', color: 'error' }
+          : row.result === 'killed'
+            ? { text: '■', color: 'warning' }
+            : { text: '·' }
+    const finishedBox =
+      newest.length > 0 &&
+      section('finished', [{ text: 'Finished', bold: true }, ` · ${newest.length}`], [
+        ...newest.slice(0, MAX_FINISHED_ROWS).map(row =>
+          line(
+            `ended:${row.id}`,
+            [
+              endMark(row),
+              ' ',
+              joined([
+                shortType(flat(row.type)),
+                row.model && alias(row.model),
+                row.step,
+                row.result === 'failed' ? 'failed' : row.result === 'killed' ? 'stopped' : '',
+                span(row.endedAt - row.startedAt),
+                row.tokens > 0 && thousands(row.tokens),
+              ]),
+            ],
+            inner,
+          ),
+        ),
+        newest.length > MAX_FINISHED_ROWS && line('finished/more', [`${newest.length - MAX_FINISHED_ROWS} earlier`], inner),
+      ])
+    // The active run's last five denials.
+    const denials =
+      !!active?.log.length &&
+      section(
+        'denials',
+        [{ text: 'Denials', bold: true }],
+        active.log.slice(-5).map((entry, index) => line(`denial/${index}`, [flat(`${entry.tool} ${entry.what}`), ': ', flat(entry.text)], inner)),
+        'error',
+      )
+    const earlierRow = (run: Run) => {
+      const tokens = run.record ? total(run.record.usage) : 0
+      return line(`earlier:${run.feature}`, [joined([flat(run.feature), kindOf(run, now), span(runTime(run, now)), tokens > 0 && `${short(tokens)} tokens`, prOf(run)])], inner, true)
+    }
+    const queueRow: Row = [{ text: 'Queue', bold: true }, ` ${waiting.map(flat).join(', ')}`]
+    const earlierBox = earlier.length
+      ? section('earlier', [{ text: 'Earlier runs', bold: true }], [...earlier.map(earlierRow), waiting.length > 0 && line('queue', queueRow, inner)])
+      : waiting.length > 0 && section('earlier', queueRow, [])
+    // The brain: notes per space, the last retain and its last five writes.
+    const brainBox = section(
+      'brain',
+      [{ text: 'Brain', bold: true }],
+      brain
+        ? [
+            line('notes', [`notes: ${Object.entries(brain.notes).map(([space, n]) => `${flat(space)} ${n}`).join(' · ') || 'none'}`], inner),
+            line(
+              'retain',
+              ['last retain ', { text: ago(brain.at), dim: true }, `: ${plural(brain.facts, 'fact')}, ${plural(brain.ops, 'op')}, `, { text: plural(brain.errors, 'error'), ...(brain.errors > 0 ? { color: 'error' as const } : {}) }],
+              inner,
+            ),
+            ...brain.recent.map((write, index) => line(`write/${index}`, [{ text: ago(write.at), dim: true }, ` · ${flat(write.op)} · ${flat(write.path)}`], inner)),
+          ]
+        : [line('none', ['No brain state yet'], inner)],
     )
+    const empty = agents !== null && list.length === 0 && tree.length === 0 && newest.length === 0
+    // The header's word: a pipeline run, agents at work outside one, or nothing.
+    const word = active ? 'running' : working ? 'working' : 'idle'
 
     return (
-      <Box flexDirection="column">
-        <Box flexDirection="row" gap={1}>
+      <Box flexDirection="column" gap={1}>
+        <Box key="header" flexDirection="row" gap={1}>
           {picture}
-          <Text dimColor={!active}>{active ? 'running' : 'idle'}</Text>
+          {line('word', [{ text: word, bold: word !== 'idle', ...(active ? { color: 'success' as const } : {}) }], columns - 5)}
         </Box>
-        {list.length === 0 && (
-          <Text dimColor>No pipeline has run in this session. /kitsune:feature or /kitsune:pipeline starts one, /kitsune:queue lines them up.</Text>
+        {empty && (
+          <Box key="hint" flexDirection="column">
+            {line('hint/1', ['No pipeline has run in this session.'], columns, true)}
+            {line('hint/2', ['/kitsune:feature or /kitsune:pipeline starts one, /kitsune:queue lines them up.'], columns, true)}
+          </Box>
         )}
-        {latest && runLine(latest)}
-        {latest && stepRows(latest)}
-        {agentRows}
-        {box}
-        {earlier.map(runLine)}
-        {waiting.length > 0 && <Text dimColor>Queue: {waiting.join(', ')}</Text>}
-        {brainRows}
+        {latest && runCard(latest)}
+        {workingBox}
+        {finishedBox}
+        {denials}
+        {earlierBox}
+        {brainBox}
       </Box>
     )
   })
