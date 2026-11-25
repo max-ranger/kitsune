@@ -28,7 +28,8 @@ Words used below. A call is a tool name with its input, and two calls are the sa
 - R38 Any other field counts, also one whose name contains the word duration or spells one of the two in another case. Two results that differ only in such a field are different results.
 - R11 A call that failed enters the history with its error text as the result, so three same failures in a row are a cycle.
 - R35 A call that failed with error text that is empty or only whitespace (or none) enters the history with a fixed marker as its result. It ends a cycle of other calls, and three same such failures in a row are a cycle.
-- R36 A result the guard cannot read, because a step that reads it fails, enters the history as a result that belongs to that call alone. It ends a cycle and never equals another result.
+- R36 A result the guard cannot read, because a step that reads it fails or because the report of a call that succeeded holds no `tool_response` field, enters the history as a result that belongs to that call alone. It ends a cycle and never equals another result. A result that is `null` is a result like any other.
+- R39 A completed call whose call the guard cannot read enters the history as a call that belongs to it alone. It ends a cycle and is never the next call of one.
 
 ### How a cycle ends
 
@@ -125,7 +126,7 @@ None.
 
 ## Acceptance
 
-The seam is the guard's script, fed the hook input Claude Code sends, in a throwaway git repository. That is the seam every other gate is proven at. One test file covers R1 to R24, R28 to R33 and R35 to R38, each with the requirement's number in the test's name: a deny path and an allow path for R1 to R4, a set of equal results that makes a cycle for R8, sets that must not count as the same for R7, R9, R10 and R38, and both for R28. R34 is removed and its number is not used again.
+The seam is the guard's script, fed the hook input Claude Code sends, in a throwaway git repository. That is the seam every other gate is proven at. One test file covers R1 to R24, R28 to R33 and R35 to R39, each with the requirement's number in the test's name: a deny path and an allow path for R1 to R4, a set of equal results that makes a cycle for R8, sets that must not count as the same for R7, R9, R10 and R38, and both for R28. R34 is removed and its number is not used again.
 
 R25 to R27 are proven by reading the hook wiring in the same test file, and by `claude plugin validate` for the plugin and for the marketplace.
 

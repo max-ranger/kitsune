@@ -13,10 +13,10 @@ One new hook script with two modes, wired for every tool on three events, and on
 - The first thing either mode does after reading stdin is leave when the input holds no agent id. Do it with a shell pattern match on the raw input, before sourcing a helper or starting jq. An empty agent id counts as none.
 - Markers come from `scripts/_markers.sh`: `mk_init "$INPUT"` sets `MK_DIR` to `<absolute git dir>/ranger`, and it is empty outside a repo. Do not use `mk_write` for the history: it adds fields and replaces the file instead of appending.
 - Hashes come from `git hash-object --stdin`. No `shasum` or `sha256sum`, which differ between macOS and Git Bash on Windows.
-- The call hash is over the tool name, a newline, and `tool_input` printed by `jq -S -c`. The check computes it and, when it allows, writes it to `$MK_DIR/loop-call-<tool_use_id>` (the id reduced to `[A-Za-z0-9_-]`). `track-tests.sh start` and its `test-start-<id>` note are the precedent. The record reads and removes that note, and computes the hash from its own `tool_input` only when the note is missing.
+- The call hash is over the tool name, a newline, and `tool_input` printed by `jq -S -c`. The check computes it and, when it allows, writes it to `$MK_DIR/loop-call-<tool_use_id>` (the id reduced to `[A-Za-z0-9_-]`). `track-tests.sh start` and its `test-start-<id>` note are the precedent. The record reads and removes that note, and computes the hash from its own `tool_input` only when the note is missing. When that fails too, the call gets a hash of its own from the tool call id, so the completed call still enters the history (R39).
 - The result hash is over `tool_response` printed by `jq -S -c` on PostToolUse, after the keys `durationMs` and `totalDurationMs` are deleted at every depth (`walk`, R28). No other key is deleted (R38). On PostToolUseFailure the hash is over the `error` as a JSON string (`jq -c`, so every character is kept and escaped), with an error that is empty or only whitespace replaced by a fixed marker. The text is hashed as it is: nothing in it is replaced or removed (R8).
 - The record leaves without writing when `error` starts with the guard's own reason. Give the reason a fixed opening, `Loop guard:`, and match on that.
-- No pass over the result text. An earlier build replaced durations, clock times and dates with a fixed word, and four reviews each found a value it read as a time by mistake. The call hash drops the input's `description` for `Bash` only. `blob_hash` prints nothing for empty input. The record checks each jq step by its exit status apart from its output: empty error text is recorded as the hash of a fixed marker (R35), and a result the guard could not read is recorded as a hash of the tool call id, so it is unique to its call (R36). `TaskOutput` is recorded but never denied (R37).
+- No pass over the result text. An earlier build replaced durations, clock times and dates with a fixed word, and four reviews each found a value it read as a time by mistake. The call hash drops the input's `description` for `Bash` only. `blob_hash` prints nothing for empty input. The record checks each jq step by its exit status apart from its output: empty error text is recorded as the hash of a fixed marker (R35), and a result the guard could not read is recorded as a hash of the tool call id, so it is unique to its call (R36). A report of a call that succeeded with no `tool_response` field counts as such a result, and a `tool_response` of `null` is a result like any other. `TaskOutput` is recorded but never denied (R37).
 - The history file is `$MK_DIR/loop-<agent id>.hist`, the agent id reduced to `[A-Za-z0-9_-]`. Append-only, one line per completed call, newest last: the call hash and the result hash separated by one space, written with one `printf ... >>`. The record never reads the file, so two records at once lose nothing. The file is not cut. R20 removes it a day after the agent's last call.
 - Cycle detection is one awk program over the last nine lines (`tail -n 9`): for a length of one, then two, then three, the last three blocks of that length are equal as text. The call to deny is the one whose hash equals the call hash of the line that many places from the end. If any of those nine lines is not two hex hashes of 40 or of 64 digits each (a repo with SHA-256 object ids prints 64), the check empties the file and allows (R23).
 - A deny is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}` on stdout, then `exit 0`. Never `exit 2`: it discards the JSON.
@@ -94,6 +94,8 @@ One new hook script with two modes, wired for every tool on three events, and on
 - [ ] R10, sizes: results `120M`, `300M`, `120M` do not make a cycle
 - [ ] R33 and the fix rounds: a quoted `Loop guard:` mid-text, differing descriptions, a jq wrapper that fails only for the result step, an empty error text, and four `TaskOutput` calls
 - [ ] R23: a history of 64-digit hashes is read like one of 40-digit hashes
+- [ ] R39: with a jq that fails for the call, three records give three lines with three different call hashes, and such a record after a cycle of A lets A through again
+- [ ] R36, no result field: three result reports without `tool_response` do not make a cycle, three with `null` do
 - [ ] R38: responses that differ only in `duration`, in `durationSeconds` one level down, or in `DurationMs` do not make a cycle
 - [ ] R28: responses `{"durationMs":12,"result":"x"}`, `{"durationMs":40,"result":"x"}` and `{"durationMs":7,"result":"x"}` make a cycle, also with the field one level down. Responses that differ in `result` do not
 - [ ] R10: results `3 of 10 done`, `4 of 10 done`, `5 of 10 done` do not make a cycle, and neither do `1 failed` and `2 failed`
@@ -163,7 +165,7 @@ One new hook script with two modes, wired for every tool on three events, and on
 
 ### Checkpoint: Complete
 - [ ] `bash test.sh` green
-- [ ] Every requirement R1 to R37 has a test line that names it
+- [ ] Every requirement R1 to R39 has a test line that names it (R34 is removed)
 
 ## Review Focus
 

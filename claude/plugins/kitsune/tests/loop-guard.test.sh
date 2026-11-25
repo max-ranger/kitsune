@@ -347,11 +347,24 @@ unreadable3() { # unreadable3 <label> <pattern> <ok|fail>
 }
 unreadable3 "R36 the result step fails, three identical results" tool_response ok
 unreadable3 "R36 the error step fails, three identical errors" .error fail
-# the call cannot be read: nothing is recorded, nothing is denied
+# the call cannot be read: each record is a call of its own, nothing is denied
 reset; mkjq tool_name
 for _ in 1 2 3; do newid; input a1 PostToolUse Bash "$A" | jq -c --argjson r "$RES" '. + {tool_response:$r}' | with_stub record >/dev/null; done
 newid; OUT=$(input a1 PreToolUse Bash "$A" | with_stub check)
-ok "R36 the call step fails, three records, the check allows" allow "$(verdict "$OUT")"
+ok "R24 a check that cannot read its call allows" allow "$(verdict "$OUT")"
+ok "R39 the call step fails: the history has the three calls, each its own" "3 3" "$(wc -l < "$M/loop-a1.hist" 2>/dev/null | tr -d ' ') $(cut -d' ' -f1 "$M/loop-a1.hist" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
+# a completed call whose call cannot be read still ends the cycle before it
+reset; for _ in 1 2 3; do ran a1 Bash "$A" "$RES"; done
+mkjq tool_name; newid
+input a1 PostToolUse Bash "$B" | jq -c --argjson r "$OKR" '. + {tool_response:$r}' | with_stub record >/dev/null
+ok "R39 an unreadable call ends the cycle before it" allow "$(check a1 Bash "$A")"
+# a result report with no result field: three of them are never a cycle
+reset; for _ in 1 2 3; do check a1 Bash "$A" >/dev/null; input a1 PostToolUse Bash "$A" | guard record >/dev/null; done
+ok "R36 three reports without a result field, the check allows" allow "$(check a1 Bash "$A")"
+ok "R36 reports without a result field: the history has the three calls" 3 "$(wc -l < "$M/loop-a1.hist" 2>/dev/null | tr -d ' ')"
+# a result that is null is a result like any other
+reset; for _ in 1 2 3; do ran a1 Bash "$A" null; done
+ok "R36 a null result is readable, so three of them make a cycle" deny "$(check a1 Bash "$A")"
 # an unreadable result ends a cycle
 reset; for _ in 1 2 3; do ran a1 Bash "$A" "$RES"; done
 mkjq tool_response; newid

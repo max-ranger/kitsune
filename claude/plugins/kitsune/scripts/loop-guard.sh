@@ -89,7 +89,8 @@ if [ "$EVENT" = PostToolUseFailure ]; then
     [ -n "$ERR" ] || exit 0
     R=$(printf '%s' "$ERR" | blob_hash)
   fi
-elif J=$(printf '%s' "$INPUT" | jq -S -c '.tool_response
+# a report with no result field at all is unreadable too: it must not hash like a null result
+elif J=$(printf '%s' "$INPUT" | jq -S -c 'if has("tool_response") then .tool_response else error("no result") end
     | walk(if type == "object" then del(.durationMs, .totalDurationMs) else . end)' 2>/dev/null); then
   R=$(printf '%s' "$J" | blob_hash)
 fi
@@ -100,6 +101,9 @@ if [ -n "$ID" ] && [ -f "$MK_DIR/loop-call-$ID" ]; then
   C=$(tr -cd '0-9a-f' < "$MK_DIR/loop-call-$ID"); rm -f "$MK_DIR/loop-call-$ID"
 fi
 [ -n "$C" ] || C=$(call_hash)
+# a call the guard could not read is unique too: the completed call still enters the
+# history and ends a cycle, and it is never the next call of one
+[ -n "$C" ] || C=$(printf 'unreadable call %s' "${ID:-$$-$RANDOM}" | blob_hash)
 [ -n "$C" ] || exit 0
 # one short line in one append: no read, so a call recorded at the same moment keeps
 # its line too
