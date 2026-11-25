@@ -7,6 +7,7 @@ rc=0
 run() { echo "== $*"; "$@" || { rc=1; echo "FAILED: $*"; }; }
 run bash $P/tests/git-gates.test.sh
 run bash $P/tests/verify-gate.test.sh
+run bash $P/tests/loop-guard.test.sh
 run bash $P/tests/config-protection.test.sh
 run bash $P/tests/cleanup-containers.test.sh
 run bash $P/tests/catalogue.test.sh

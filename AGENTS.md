@@ -15,6 +15,7 @@ bash test.sh                                                   # every suite bel
 claude plugin test claude/plugins/kitsune                      # the mod tests, hooks/kitsune.test.tsx
 bash claude/plugins/kitsune/tests/git-gates.test.sh      # commit, push and review gates against throwaway repos
 bash claude/plugins/kitsune/tests/verify-gate.test.sh
+bash claude/plugins/kitsune/tests/loop-guard.test.sh     # a subagent's repeated call with the same result
 bash claude/plugins/kitsune/tests/config-protection.test.sh
 bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
