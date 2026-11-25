@@ -22,6 +22,7 @@ bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
 bash claude/plugins/kitsune/tests/catalogue.test.sh
 bash claude/plugins/kitsune/scripts/catalogue.sh --check # the committed catalogue matches the skills and agents
+bash claude/plugins/kitsune/scripts/router-eval.sh       # by hand, not in test.sh: the router's picks for its fixture prompts, one Haiku call each
 bash bootstrap/install.sh --dry-run                      # what the machine setup would change, changes nothing
 claude plugin validate claude/plugins/kitsune
 claude plugin validate .

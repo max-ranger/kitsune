@@ -42,31 +42,14 @@ esac
 # Haiku against the catalogue. One model-invocable skill named with confidence 0.7 or more
 # gives one <kitsune_router> line. Anything else, an error or the six-second bound: nothing.
 ROUTER=""
-CATALOGUE="$BRAIN_SCRIPTS/../references/catalogue.md"
 case $PROMPT in
   /*) ;;
   *)
-    if [ "${KITSUNE_ROUTER:-}" != off ] && [ "$WORDS" -ge 12 ] && [ -f "$CATALOGUE" ] \
-      && RIN=$(mktemp "${TMPDIR:-/tmp}/kitsune-router.XXXXXX"); then
-      { printf '## Catalogue\n\n'; cat "$CATALOGUE"; printf '\n## Prompt\n\n%s\n' "${PROMPT:0:4000}"; } > "$RIN"
-      ANSWER=$(brain_model haiku "$BRAIN_PROMPTS/router.md" "$RIN" 6 | brain_json)
-      rm -f "$RIN"
-      # The skills the model may invoke, by their catalogue name.
-      SKILLS=$(awk -F' [|] ' '$2 == "skill" && $3 == "yes" { n = $1; gsub(/^[|] `|`$/, "", n); print n }' "$CATALOGUE")
-      IFS=$'\t' read -r PICK WHY < <(printf '%s' "$ANSWER" | jq -r '
-        select(type == "object" and ((.confidence | tonumber? // 0) >= 0.7) and (.skill | type == "string"))
-        | [(.skill | ltrimstr("/")), ((.why // "") | tostring | gsub("[\\s<>]+"; " ") | .[:200])] | @tsv' 2>/dev/null)
-      if [ -n "${PICK:-}" ] && [ "$PICK" != none ]; then
-        if ! printf '%s\n' "$SKILLS" | grep -qxF -- "$PICK"; then
-          # A bare name counts when exactly one catalogue name ends in :<name>.
-          MATCH=$(printf '%s\n' "$SKILLS" | grep -F -- ":$PICK" | awk -v p=":$PICK" 'substr($0, length($0) - length(p) + 1) == p')
-          if [ "$(printf '%s' "$MATCH" | grep -c .)" -eq 1 ]; then PICK=$MATCH; else PICK=""; fi
-        fi
-        if [ -n "$PICK" ]; then
-          WHY=$(printf '%s' "${WHY:-}" | sed 's/^ *//; s/ *$//')
-          ROUTER="<kitsune_router>Kitsune's router read this prompt against the skill catalogue and suggests invoking $PICK first${WHY:+ ($WHY)}. The user's own words win over this suggestion.</kitsune_router>"
-          brain_log "router: $PICK"
-        fi
+    if [ "${KITSUNE_ROUTER:-}" != off ] && [ "$WORDS" -ge 12 ]; then
+      IFS=$'\t' read -r PICK WHY < <(brain_route "$PROMPT")
+      if [ -n "${PICK:-}" ]; then
+        ROUTER="<kitsune_router>Kitsune's router read this prompt against the skill catalogue and suggests invoking $PICK first${WHY:+ ($WHY)}. The user's own words win over this suggestion.</kitsune_router>"
+        brain_log "router: $PICK"
       fi
     fi
     ;;
