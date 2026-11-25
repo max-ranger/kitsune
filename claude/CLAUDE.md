@@ -14,7 +14,9 @@ layout, per-stack conventions) and load on their own.
 - **Gates are hooks, not promises.** The `kitsune` plugin enforces: security gate,
   secret scan, commit hygiene, review gate (`/code-review` before any code commit), verify
   gate (tests after the last code edit before stopping), design check (first UI edit per
-  session), pre-commit lint/tests, format on save. A hook `ask` is a stop sign; a `deny`
+  session), pre-commit lint/tests, format on save, loop guard (a subagent's call is denied when
+  the same call, or the same round of two or three calls, came back with the same result
+  three times in a row). A hook `ask` is a stop sign; a `deny`
   means fix the cause.
 - **Feature-sized work starts with `/kitsune:feature`** (rule: `rules/docs.md`): one conversation, one
   approval, then intent, spec, plan and rulings are written together. Build, verify, PR.
