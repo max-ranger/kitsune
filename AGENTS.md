@@ -73,6 +73,7 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 - A brain hook that can block a session: every `brain-*.sh` but the guard exits 0 on every path and prints nothing or one well-formed injection.
 - A hook or script that writes a note file in `brain/` by hand instead of through `bm tool write` or `bm tool edit`.
 - A nested model call without `KITSUNE_INNER=1` and `--setting-sources ""`.
+- A script that uses a nested model's answer without checking the type of each field, or writes its text into a note without turning line breaks into spaces. A `null` becomes the line `- [proposed] null`, and a line break lets the model write a line or a heading of its own.
 
 ## Conventions & Gotchas
 
