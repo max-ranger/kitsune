@@ -2,6 +2,8 @@
 291 passed, 0 failed
 == bash claude/plugins/kitsune/tests/verify-gate.test.sh
 46 passed, 0 failed
+== bash claude/plugins/kitsune/tests/loop-guard.test.sh
+106 passed, 0 failed
 == bash claude/plugins/kitsune/tests/config-protection.test.sh
 68 passed, 0 failed
 == bash claude/plugins/kitsune/tests/cleanup-containers.test.sh
@@ -10,16 +12,48 @@
 catalogue tests: 30 passed, 0 failed
 == bash claude/plugins/kitsune/scripts/catalogue.sh --check
 == bash claude/plugins/kitsune/tests/brain.test.sh
-brain tests: 307 passed, 0 failed
+brain tests: 390 passed, 0 failed
 == bash claude/plugins/kitsune/tests/format-on-save.test.sh
 2 passed, 0 failed
-== shellcheck -S warning claude/plugins/kitsune/scripts/_brain.sh claude/plugins/kitsune/scripts/_git-cmd.sh claude/plugins/kitsune/scripts/_markers.sh claude/plugins/kitsune/scripts/_parse-input.sh c
+== shellcheck -S warning claude/plugins/kitsune/scripts/_brain.sh claude/plugins/kitsune/scripts/_git-cmd.sh claude/plugins/kitsune/scripts/_markers.sh claude/plugins/kitsune/scripts/_parse-input.sh claude/plugins/kitsune/scripts/bm.sh claude/plugins/kitsune/scripts/brain-brief.sh claude/plugins/kitsune/scripts/brain-failure.sh claude/plugins/kitsune/scripts/brain-guard.sh claude/plugins/kitsune/scripts/brain-import.sh claude/plugins/kitsune/scripts/brain-prompt.sh claude/plugins/kitsune/scripts/brain-retain.sh claude/plugins/kitsune/scripts/brain-subagent.sh claude/plugins/kitsune/scripts/catalogue.sh claude/plugins/kitsune/scripts/cleanup-containers.sh claude/plugins/kitsune/scripts/commit-hygiene.sh claude/plugins/kitsune/scripts/config-protection.sh claude/plugins/kitsune/scripts/design-pretrigger.sh claude/plugins/kitsune/scripts/format-on-save.sh claude/plugins/kitsune/scripts/loop-guard.sh claude/plugins/kitsune/scripts/pre-commit-checks.sh claude/plugins/kitsune/scripts/project-context.sh claude/plugins/kitsune/scripts/review-gate.sh claude/plugins/kitsune/scripts/router-eval.sh claude/plugins/kitsune/scripts/secure-commits.sh claude/plugins/kitsune/scripts/security-gate.sh claude/plugins/kitsune/scripts/track-edits.sh claude/plugins/kitsune/scripts/track-skills.sh claude/plugins/kitsune/scripts/track-tests.sh claude/plugins/kitsune/scripts/verify-gate.sh bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
 == claude plugin validate claude/plugins/kitsune
+Validating plugin manifest: ~/Code/kitsune/claude/plugins/kitsune/.claude-plugin/plugin.json
+
+  ❯ types ./types/index.d.ts declares on $: nothing (no EngineInterface member)
+  ❯ types ./types/index.d.ts declares state: kitsune.runs, kitsune.queue, kitsune.opened, kitsune.expanded, kitsune.finished, kitsune.shapings, kitsune.mod
+
+Validating hooks: ~/Code/kitsune/claude/plugins/kitsune/hooks/hooks.json
+
+  ❯ ./register.tsx hooks: session.start, command.run{command=kitsune}, command.run{command=kitsune:queue}, prompt.submit, turn.start, turn.complete, tool.call, agent.spawn, classic.PermissionRequest, ui.render{component=Pane, requestId=kitsune}
+  ❯ ./register.tsx answers its own command: command.run{command=kitsune}
+  ❯ ./register.tsx gating hook without .catch: command.run{command=kitsune:queue}
+  ❯ ./register.tsx gating hook without .catch: prompt.submit
+  ❯ ./register.tsx gating hook with .catch: tool.call
+  ❯ ./register.tsx gating hook with .catch: agent.spawn
+  ❯ ./register.tsx gating hook with .catch: classic.PermissionRequest
+  ❯ ./register.tsx calls: $.agent.list (via liveAgents), $.clock.after, $.clock.every, $.clock.now, $.command.register, $.fs.exists (via appendLog, findBrain, housekeeping, readRecord, readState, syncBrain), $.fs.read (via agentFileModel, appendLog, findBrain, readIcon, readRecord, readState, syncBrain), $.fs.write (via appendLog, persistNow), $.process.run (via findBrain, findGitDir, housekeeping, sendBackBlocked, watchOne), $.prompt.submit (via entered), $.session.cwd (via followCwd), $.state.get, $.state.set, $.ui.invalidate, $.ui.open, $.ui.panes (via paneDrawn), $.ui.resolve, $.ui.status (via refreshStatus), $.ui.toast, $.ui.view
+  ❯ ./register.tsx state writes: kitsune.expanded, kitsune.finished, kitsune.mod, kitsune.opened, kitsune.queue, kitsune.runs, kitsune.shapings
+  ❯ ./register.tsx state reads: kitsune.expanded, kitsune.finished, kitsune.mod, kitsune.opened, kitsune.queue, kitsune.runs, kitsune.shapings
+
+Plugin directory checks for ~/Code/kitsune/claude/plugins/kitsune. The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
+
+About these checks:
+
+  ❯ hooks/hooks.json names a hooks module (a code file listed under `modules`). The plugin directory has rules of its own for such code, and these checks apply none of them, so passing here does not mean the directory accepts the plugin. The developer portal's own validation applies those rules.
+
+These checks found nothing to report in what they looked at. The notes above say what they did not look at or apply.
+
+The directory also runs a safety scan and a policy review that this command does not.
+
 ✔ Validation passed
 == claude plugin validate .
+Validating marketplace manifest: ~/Code/kitsune/.claude-plugin/marketplace.json
+
 ✔ Validation passed
 == claude plugin test claude/plugins/kitsune
- 335 pass
+(mod test lines trimmed to the count)
+
+ 341 pass
  0 fail
-Ran 335 tests across 1 file. [11.54s]
+Ran 341 tests across 1 file. [11.65s]
 exit 0

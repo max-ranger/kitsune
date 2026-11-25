@@ -4683,8 +4683,9 @@ test('a write that never returns holds no hook: not the one that caused it, nor 
   await start($)
   await $.turn.start({ turnId: 'm1' } as never)
   world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
-  await spawn($, 'builder')
+  // Armed before the call that claims the run, so a claim that waited on the write would never return.
   hang = true
+  await spawn($, 'builder')
   const ids = ['m1', 'm2', 'm3', 'm4']
   const returned: string[] = []
   for (const [n, id] of ids.entries()) {
@@ -4774,6 +4775,89 @@ test('a write that finds the record half written leaves it alone, and the same r
   await $.turn.start({ turnId: 'm2' } as never)
   await $.turn.complete({ ...TURN_END, turnId: 'm2', usage: usage(2, 0, 0, 0) } as never)
   expect((await recordOf(world)).usage.input).toBe(3)
+})
+
+test('the last change meets a half written record and no change follows: polls alone land it once the file reads again', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await writerDone()
+  const whole = world.disk![RECORD]!
+  world.disk![RECORD] = whole.slice(0, 40)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(1, 0, 0, 0) } as never)
+  await writerDone()
+  expect(world.disk![RECORD]).toBe(whole.slice(0, 40))
+  world.disk![RECORD] = whole
+  await clock.advance(5000)
+  await writerDone()
+  expect((await recordOf(world)).usage.input).toBe(1)
+})
+
+test('the last change meets a record that stays half written and no change follows: polls alone replace it after the cap', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await writerDone()
+  world.disk![RECORD] = world.disk![RECORD]!.slice(0, 40)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(1, 0, 0, 0) } as never)
+  await writerDone()
+  for (let i = 0; i < 5; i++) await clock.advance(5000)
+  await writerDone()
+  expect((await recordOf(world)).usage.input).toBe(1)
+})
+
+test('the last change meets a write that fails and no change follows: one poll lands it', async ($, on) => {
+  let fail = false
+  const world: World = {
+    beforeWrite: async path => {
+      if (fail && path === RECORD) throw new Error('EIO: write failed')
+    },
+  }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await writerDone()
+  fail = true
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(1, 0, 0, 0) } as never)
+  await writerDone()
+  expect((await recordOf(world)).usage.input).toBe(0)
+  fail = false
+  await clock.advance(5000)
+  await writerDone()
+  expect((await recordOf(world)).usage.input).toBe(1)
+})
+
+test('a run the state file no longer names is not asked for again on every poll while its record stays half written', async ($, on) => {
+  const reads: string[] = []
+  const world: World = { beforeRead: async path => void reads.push(path) }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await writerDone()
+  // Alpha's last change meets its record half written, so its text stays unwritten, and then the state file moves to beta.
+  const half = world.disk![RECORD]!.slice(0, 40)
+  world.disk![RECORD] = half
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(1, 0, 0, 0) } as never)
+  await writerDone()
+  world.file = { feature: 'beta', stage: 'build', started: at('13:30'), stages: [entry('build', '13:30')] }
+  await spawn($, 'builder')
+  await clock.advance(5000)
+  await writerDone()
+  const before = reads.filter(path => path === RECORD).length
+  for (let i = 0; i < 4; i++) await clock.advance(5000)
+  await writerDone()
+  expect(reads.filter(path => path === RECORD).length).toBe(before)
+  expect(world.disk![RECORD]).toBe(half)
 })
 
 test('a session that ran the first pass shows what is on disk once another worktree ran a send-back, and writes nothing over it', async ($, on) => {
@@ -5494,24 +5578,59 @@ test('a record that stays unreadable counts as none after a few reads, and a cla
   await spawn($, 'builder')
   await writerDone()
   expect(world.disk![RECORD]).toBe(half)
-  // Each poll counts one read that found it broken.
-  await clock.advance(10000)
+  // Only a poll counts a read that found it broken: three of them leave it unreadable, the fourth makes it count as none.
+  for (let i = 0; i < 3; i++) await clock.advance(5000)
   await writerDone()
   expect(world.disk![RECORD]).toBe(half)
+  await clock.advance(5000)
   world.file = { ...world.file, stage: 'review', stages: [entry('build', '12:00', '12:10'), entry('review', '12:10')] }
   await spawn($, 'reviewer')
   expect((await recordOf(world))).toMatchObject({ passes: [{ started: at('12:00') }] })
 })
 
-test('one claim counts one unreadable read of a record, so it cannot alone decide the record counts as none', async ($, on) => {
+test('a session start adds nothing to the count of unreadable reads of a record, so only polls decide it counts as none', async ($, on) => {
   const half = '{"feature":"alpha","pas'
   const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }, disk: { [RECORD]: half } }
   const { clock } = setup(on, world)
   await start($)
-  // The start and a poll found it broken. The claim reads it twice more, as another session writes it at that moment.
-  await clock.advance(5000)
+  await spawn($, 'builder')
+  // Three polls leave it unreadable. With the session start counted, they would be the fourth read.
+  for (let i = 0; i < 3; i++) await clock.advance(5000)
   await spawn($, 'builder')
   await writerDone()
+  expect(world.disk![RECORD]).toBe(half)
+})
+
+test('syncs that are no poll (turn ends, claims) add nothing to the count of unreadable reads of a record', async ($, on) => {
+  const half = '{"feature":"alpha","pas'
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }, disk: { [RECORD]: half } }
+  setup(on, world)
+  await start($)
+  // More rounds than the cap allows reads: a claim or a turn end that counted would decide it.
+  for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) {
+    await $.turn.start({ turnId: id } as never)
+    await spawn($, 'builder')
+    await $.turn.complete({ ...TURN_END, turnId: id, usage: usage(1, 0, 0, 0) } as never)
+  }
+  await writerDone()
+  expect(world.disk![RECORD]).toBe(half)
+})
+
+test('the writer\'s own read of a record cut in half counts nothing toward the cap, so turn ends alone never write over it', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] } }
+  setup(on, world)
+  await start($)
+  await spawn($, 'builder')
+  await writerDone()
+  const whole = world.disk![RECORD]!
+  const half = whole.slice(0, Math.floor(whole.length / 2))
+  world.disk![RECORD] = half
+  // More turn ends than the cap allows reads, with no poll: each change makes the writer read the half file.
+  for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) {
+    await $.turn.start({ turnId: id } as never)
+    await $.turn.complete({ ...TURN_END, turnId: id, usage: usage(1, 0, 0, 0) } as never)
+    await writerDone()
+  }
   expect(world.disk![RECORD]).toBe(half)
 })
 
