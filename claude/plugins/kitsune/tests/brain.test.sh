@@ -412,6 +412,46 @@ ok "R20 a model past the bound injects nothing" "[ $RC -eq 0 ] && [ \$(router_sa
 ok "R20 the hook returns soon after the six-second bound ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt $(lim 7500 12000) ]"
 ok "R20 the cut is logged" "grep -q 'model haiku: cut at the 6s bound' '$B/.kitsune/brain.log'"
 
+# The router eval (scripts/router-eval.sh): every fixture goes through the same router. The
+# stand-in model names kitsune:grill for every prompt, so of the four fixtures the first is
+# right, the second a false pick, the third right through its second name, the fourth wrong.
+answer kitsune:grill "always the same" 0.9
+printf '# a comment\nkitsune:grill\t%s\nnone\t%s\n\nkitsune:pr|kitsune:grill\t%s\nkitsune:pr\t%s\n' "$LONG" "$LONG" "$LONG" "$LONG" > "$T/router-fix.tsv"
+C0=$(calls); EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null); ERC=$?
+ok "router eval calls the model once per fixture and exits 0" "[ $ERC -eq 0 ] && [ \$(calls) -eq $((C0 + 4)) ]"
+ok "router eval counts right, false pick and wrong" "printf '%s' \"\$EVAL\" | grep -qF '2 of 4 right. False picks (a skill where none was expected): 1. Misses (none where a skill was expected): 0. Wrong skill: 1. Slower than the six seconds of the hook: 0.'"
+ok "router eval prints one line per fixture with its verdict" "[ \$(printf '%s\n' \"\$EVAL\" | grep -cE '^(right|false pick|wrong|miss) ') -eq 4 ] && printf '%s\n' \"\$EVAL\" | grep -qE '^false pick +want none +got kitsune:grill '"
+answer none "nothing fits" 0.9
+EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null)
+ok "router eval counts a miss when the router names no skill" "printf '%s' \"\$EVAL\" | grep -qF '1 of 4 right. False picks (a skill where none was expected): 0. Misses (none where a skill was expected): 3. Wrong skill: 0.'"
+bash "$SCRIPTS/router-eval.sh" "$T/no-such-file.tsv" >/dev/null 2>&1
+ok "router eval without its fixture file exits 1" "[ $? -eq 1 ]"
+# A model that gives no answer the router can read is an error line, not an answer of none:
+# the two fixtures that expect none must not count as right.
+echo 'not json at all' > "$FAKE/router.json"
+EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null); ERC=$?
+ok "router eval counts a call without an answer as an error and keeps it out of the score" "[ \$(printf '%s\n' \"\$EVAL\" | grep -cE '^error +want .* got no answer ') -eq 4 ] && printf '%s' \"\$EVAL\" | grep -qF '0 of 0 right.' && printf '%s' \"\$EVAL\" | grep -qF 'No answer from the model: 4.'"
+ok "router eval exits 1 when no call was answered" "[ $ERC -eq 1 ]"
+# The eval has its own bound, above the hook's six seconds: an answer after seven seconds
+# still counts, and is counted as slower than the hook.
+answer kitsune:grill "slow but right" 0.9
+printf 'kitsune:grill\t%s\n' "$LONG" > "$T/router-one.tsv"
+EVAL=$(FAKE_SLEEP=7 KITSUNE_ROUTER_EVAL_BOUND=10 bash "$SCRIPTS/router-eval.sh" "$T/router-one.tsv" 2>/dev/null); ERC=$?
+ok "router eval waits past the hook's bound and counts the slow call" "[ $ERC -eq 0 ] && printf '%s' \"\$EVAL\" | grep -qF '1 of 1 right.' && printf '%s' \"\$EVAL\" | grep -qF 'Slower than the six seconds of the hook: 1. No answer from the model: 0.'"
+# A broken setup or a broken fixture file must not look like a result.
+EVAL=$(TMPDIR="$T/no-such-dir" bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null); ERC=$?
+ok "router eval without a temp folder for the router's input gives only error lines and exits 1" "[ $ERC -eq 1 ] && [ \$(printf '%s\n' \"\$EVAL\" | grep -cE '^error ') -eq 4 ]"
+printf 'kitsune:grill    spaces instead of a tab between the expected name and the prompt of twelve words\n' > "$T/router-bad.tsv"
+C0=$(calls); bash "$SCRIPTS/router-eval.sh" "$T/router-bad.tsv" >/dev/null 2>&1
+ok "router eval with no fixture line exits 1 and calls no model" "[ $? -eq 1 ] && [ \$(calls) -eq $C0 ]"
+printf 'kitsune:grill\t%s\nkitsune:grill\t%s' "$LONG" "$LONG" > "$T/router-nonl.tsv"
+C0=$(calls); EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-nonl.tsv" 2>/dev/null)
+ok "router eval runs a last line that has no newline" "[ \$(calls) -eq $((C0 + 2)) ] && printf '%s' \"\$EVAL\" | grep -qF '2 of 2 right.'"
+answer none "nothing fits" 0.9   # the tests below get no router line, as before this block
+ok "router eval fixtures: every line is one expected name and one prompt of twelve words or more" "[ -z \"\$(awk -F'\t' '!/^#/ && NF && (NF != 2 || split(\$2, a, \" \") < 12)' '$HERE/fixtures/router-eval.tsv')\" ]"
+SKILLS_OK=$(awk -F' [|] ' '$2 == "skill" && $3 == "yes" { n = $1; gsub(/^[|] `|`$/, "", n); print n }' "$HERE/../references/catalogue.md")
+ok "router eval fixtures: every expected name is none or a skill of the catalogue" "[ -z \"\$(grep -v -e '^#' -e '^\$' '$HERE/fixtures/router-eval.tsv' | cut -f1 | tr '|' '\n' | grep -vx none | grep -vxF \"\$SKILLS_OK\")\" ]"
+
 # ── R9: recall on failure ──
 hook brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"f1",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_input:{command:"ls *.xyz"},error:"zsh: no matches found: *.xyz"}')"
 ok "R9 failure exits 0" "[ $RC -eq 0 ]"

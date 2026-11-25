@@ -1,0 +1,40 @@
+# Fixtures of the router eval (scripts/router-eval.sh): <expected><tab><prompt>.
+# Expected is a catalogue name, none, or several names joined with | when more than one is right.
+# Every prompt has twelve words or more, as the hook only routes those.
+kitsune:feature	I want to build a new export view for the bookshop orders with filters and a CSV download, where do we start
+kitsune:feature	let's add a whole onboarding flow for new members with three screens and an invite step at the end
+kitsune:diagnosing-bugs	the login test fails on CI since yesterday and the fix I tried did not hold, why does this keep failing
+kitsune:diagnosing-bugs	the nightly import got three times slower after the last deploy and nobody knows why, find out what happened
+kitsune:pr	open a pull request for this branch with a proper description of what changed and how to test it
+kitsune:adr	we decided to move the nightly jobs from cron to a job queue, record this decision so a future reader understands why
+kitsune:pipeline	the spec and plan for the seating chart are approved, run the pipeline and take it to a PR without me
+kitsune:brain	what does the brain know about how the print server gets backed up, search it and tell me
+kitsune:grill	before I commit to this migration plan poke holes in it and tell me what I am missing
+kitsune:task	answer the two open customer mails about the invoice the usual way and file the invoices for this week
+kitsune:emil-design-eng	add a spring animation to the drawer so it feels right when it opens, closes and follows the drag
+impeccable:impeccable|frontend-design:frontend-design	redesign the settings page, the hierarchy is off and the spacing feels cramped, make it look polished
+dart-flutter:flutter-add-widget-test	write a Flutter widget test for the booking form that checks the validation message shows up after a tap
+dart-flutter:flutter-setup-declarative-routing	set up go_router with URL based routes and a redirect for the signed out state in the Flutter app
+vue-pinia-best-practices:vue-pinia-best-practices	the cart store loses its state after a reload, how should I structure this Pinia store and keep it reactive
+vue-debug-guides:vue-debug-guides|kitsune:diagnosing-bugs	the Vue component throws a hydration mismatch warning on every load and the async data never shows up, why
+claude-md-management:claude-md-improver	audit the CLAUDE.md and AGENTS.md of this repository and improve what is unclear or out of date
+claude-code-setup:claude-automation-recommender	which hooks, subagents and MCP servers would make sense for this codebase, recommend a Claude Code setup
+none	yes do it that way, and also rename the variable to something shorter while you are in that file
+none	what is the difference between a rebase and a merge and when would I pick one over the other
+none	fix the typo in the README heading and commit it to the branch we are on right now
+none	thanks, that looks right, now run the tests again and tell me whether everything is green
+none	use the kitsune feature skill to shape the export view for the bookshop orders with me right now please
+none	can you explain how the review gate decides whether a commit was reviewed since the last code change
+# Harder: the ask is indirect, with none of the skill's own phrases.
+kitsune:feature	members keep asking for a way to pause their subscription for a month, can we give them that somehow
+kitsune:diagnosing-bugs	it worked on my machine last week and now the app only shows a white screen after the login
+kitsune:grill	we could swap our REST endpoints for tRPC before the launch in March and I am not sure it holds up
+kitsune:adr	from now on every service writes its logs as JSON lines instead of plain text, write that down with the reason
+kitsune:task	the unpaid invoices need their round again this week, look which ones are still open and write to those customers
+kitsune:brain	the brain still says the plugin is at an old version and that is wrong, clean that up please
+kitsune:emil-design-eng	the toast should slide in from the bottom and ease out, right now it just pops and feels cheap
+# Harder: the prompt touches a skill's topic, and the right answer is still none.
+none	the test fails because the fixture holds a stale date, update the expected date in it and run the suite again
+none	we talked about an export view for someday, for now just bump the version number and tag the release
+none	the animation on the button is fine, only change its label from Save to Save changes on that form
+none	summarise what changed in the last five commits on this branch in a few plain sentences for me
