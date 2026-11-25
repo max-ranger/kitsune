@@ -1,0 +1,25 @@
+== bash claude/plugins/kitsune/tests/git-gates.test.sh
+291 passed, 0 failed
+== bash claude/plugins/kitsune/tests/verify-gate.test.sh
+46 passed, 0 failed
+== bash claude/plugins/kitsune/tests/config-protection.test.sh
+68 passed, 0 failed
+== bash claude/plugins/kitsune/tests/cleanup-containers.test.sh
+16 passed, 0 failed
+== bash claude/plugins/kitsune/tests/catalogue.test.sh
+catalogue tests: 30 passed, 0 failed
+== bash claude/plugins/kitsune/scripts/catalogue.sh --check
+== bash claude/plugins/kitsune/tests/brain.test.sh
+brain tests: 307 passed, 0 failed
+== bash claude/plugins/kitsune/tests/format-on-save.test.sh
+2 passed, 0 failed
+== shellcheck -S warning claude/plugins/kitsune/scripts/_brain.sh claude/plugins/kitsune/scripts/_git-cmd.sh claude/plugins/kitsune/scripts/_markers.sh claude/plugins/kitsune/scripts/_parse-input.sh c
+== claude plugin validate claude/plugins/kitsune
+✔ Validation passed
+== claude plugin validate .
+✔ Validation passed
+== claude plugin test claude/plugins/kitsune
+ 335 pass
+ 0 fail
+Ran 335 tests across 1 file. [11.54s]
+exit 0
