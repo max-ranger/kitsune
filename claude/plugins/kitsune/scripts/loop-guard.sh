@@ -7,8 +7,8 @@
 #   PostToolUse and PostToolUseFailure, `loop-guard.sh record`: appends one line, the
 #     call's hash and a hash of its result (or error text), to the agent's history.
 #     One short append per call, so two calls recorded at once never lose a line.
-# Results are compared exactly: only response fields named for a duration are dropped,
-# and the text itself is hashed as it is.
+# Results are compared exactly: only the engine's two timing fields of a response,
+# durationMs and totalDurationMs, are dropped, and the text itself is hashed as it is.
 # A call without an agent id is a main session's: left alone, no state. Only hashes
 # are written. Every path exits 0; a deny is one JSON object on stdout.
 INPUT=$(cat)
@@ -90,7 +90,7 @@ if [ "$EVENT" = PostToolUseFailure ]; then
     R=$(printf '%s' "$ERR" | blob_hash)
   fi
 elif J=$(printf '%s' "$INPUT" | jq -S -c '.tool_response
-    | walk(if type == "object" then with_entries(select(.key | ascii_downcase | contains("duration") | not)) else . end)' 2>/dev/null); then
+    | walk(if type == "object" then del(.durationMs, .totalDurationMs) else . end)' 2>/dev/null); then
   R=$(printf '%s' "$J" | blob_hash)
 fi
 [ -n "$R" ] || unreadable

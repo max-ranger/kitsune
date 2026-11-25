@@ -225,7 +225,11 @@ ok "R8 failure: a trailing newline is part of the text" allow "$(check a1 Bash "
 resp() { reset; local r; for r in "$3" "$4" "$5"; do ran a1 WebFetch "$C" "$r"; done; ok "$1" "$2" "$(check a1 WebFetch "$C")"; }
 resp "R28 a duration field"               deny '{"durationMs":12,"result":"x"}' '{"durationMs":40,"result":"x"}' '{"durationMs":7,"result":"x"}'
 resp "R28 a duration field one level down" deny '{"r":{"totalDurationMs":12},"result":"x"}' '{"r":{"totalDurationMs":40},"result":"x"}' '{"r":{"totalDurationMs":7},"result":"x"}'
+resp "R28 a duration field in a list of objects" deny '{"items":[{"durationMs":12,"v":1},{"totalDurationMs":3}],"result":"x"}' '{"items":[{"durationMs":40,"v":1},{"totalDurationMs":9}],"result":"x"}' '{"items":[{"durationMs":7,"v":1},{"totalDurationMs":1}],"result":"x"}'
 resp "R28 a changed result beside it"     allow '{"durationMs":12,"result":"x"}' '{"durationMs":12,"result":"y"}' '{"durationMs":12,"result":"x"}'
+resp "R38 a content field named duration counts" allow '{"duration":12,"result":"x"}' '{"duration":40,"result":"x"}' '{"duration":7,"result":"x"}'
+resp "R38 a field whose name only contains the word counts" allow '{"job":{"durationSeconds":12},"result":"x"}' '{"job":{"durationSeconds":40},"result":"x"}' '{"job":{"durationSeconds":7},"result":"x"}'
+resp "R38 the same field in another case counts" allow '{"DurationMs":12,"result":"x"}' '{"DurationMs":40,"result":"x"}' '{"DurationMs":7,"result":"x"}'
 
 # ── R16, R17, R18: the deny reason ──
 reset; for _ in 1 2 3; do ran a1 Bash "$A" "$RES"; done; check a1 Bash "$A" >/dev/null

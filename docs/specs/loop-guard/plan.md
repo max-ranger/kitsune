@@ -14,7 +14,7 @@ One new hook script with two modes, wired for every tool on three events, and on
 - Markers come from `scripts/_markers.sh`: `mk_init "$INPUT"` sets `MK_DIR` to `<absolute git dir>/ranger`, and it is empty outside a repo. Do not use `mk_write` for the history: it adds fields and replaces the file instead of appending.
 - Hashes come from `git hash-object --stdin`. No `shasum` or `sha256sum`, which differ between macOS and Git Bash on Windows.
 - The call hash is over the tool name, a newline, and `tool_input` printed by `jq -S -c`. The check computes it and, when it allows, writes it to `$MK_DIR/loop-call-<tool_use_id>` (the id reduced to `[A-Za-z0-9_-]`). `track-tests.sh start` and its `test-start-<id>` note are the precedent. The record reads and removes that note, and computes the hash from its own `tool_input` only when the note is missing.
-- The result hash is over `tool_response` printed by `jq -S -c` on PostToolUse, after every key whose name contains `duration` in any case is deleted at every depth (`walk`), and, on PostToolUseFailure, over the `error` as a JSON string (`jq -c`, so every character is kept and escaped), with an error that is empty or only whitespace replaced by a fixed marker. The text is hashed as it is: nothing in it is replaced or removed (R8).
+- The result hash is over `tool_response` printed by `jq -S -c` on PostToolUse, after the keys `durationMs` and `totalDurationMs` are deleted at every depth (`walk`, R28). No other key is deleted (R38). On PostToolUseFailure the hash is over the `error` as a JSON string (`jq -c`, so every character is kept and escaped), with an error that is empty or only whitespace replaced by a fixed marker. The text is hashed as it is: nothing in it is replaced or removed (R8).
 - The record leaves without writing when `error` starts with the guard's own reason. Give the reason a fixed opening, `Loop guard:`, and match on that.
 - No pass over the result text. An earlier build replaced durations, clock times and dates with a fixed word, and four reviews each found a value it read as a time by mistake. The call hash drops the input's `description` for `Bash` only. `blob_hash` prints nothing for empty input. The record checks each jq step by its exit status apart from its output: empty error text is recorded as the hash of a fixed marker (R35), and a result the guard could not read is recorded as a hash of the tool call id, so it is unique to its call (R36). `TaskOutput` is recorded but never denied (R37).
 - The history file is `$MK_DIR/loop-<agent id>.hist`, the agent id reduced to `[A-Za-z0-9_-]`. Append-only, one line per completed call, newest last: the call hash and the result hash separated by one space, written with one `printf ... >>`. The record never reads the file, so two records at once lose nothing. The file is not cut. R20 removes it a day after the agent's last call.
@@ -94,6 +94,7 @@ One new hook script with two modes, wired for every tool on three events, and on
 - [ ] R10, sizes: results `120M`, `300M`, `120M` do not make a cycle
 - [ ] R33 and the fix rounds: a quoted `Loop guard:` mid-text, differing descriptions, a jq wrapper that fails only for the result step, an empty error text, and four `TaskOutput` calls
 - [ ] R23: a history of 64-digit hashes is read like one of 40-digit hashes
+- [ ] R38: responses that differ only in `duration`, in `durationSeconds` one level down, or in `DurationMs` do not make a cycle
 - [ ] R28: responses `{"durationMs":12,"result":"x"}`, `{"durationMs":40,"result":"x"}` and `{"durationMs":7,"result":"x"}` make a cycle, also with the field one level down. Responses that differ in `result` do not
 - [ ] R10: results `3 of 10 done`, `4 of 10 done`, `5 of 10 done` do not make a cycle, and neither do `1 failed` and `2 failed`
 
@@ -179,7 +180,7 @@ One new hook script with two modes, wired for every tool on three events, and on
 | The guard denies a legitimate repeat in an unattended run | High | A cycle needs exact repetition with the same results, and any other call ends it. The reason tells the agent how to go on |
 | `agent_id` is missing on the inputs after a call | Medium | The guard then never denies. The spec's Acceptance names how the first real run shows it |
 | The branch in flight for the pane also changes `plugin.json` and `README.md` | Low | A merge conflict on the version line and one table. Whichever PR merges second rebases |
-| A tool's result holds a value that changes on every call | Low | The guard never fires for that tool. Duration fields are dropped. A time in the text is a miss, named in the spec |
+| A tool's result holds a value that changes on every call | Low | The guard never fires for that tool. The engine's two timing fields are dropped. A time in the text is a miss, named in the spec |
 | Two record runs race on one file | Low | The record only appends one short line, so no update is lost. Two results that arrive together are in the order they were written |
 | The history file grows with the run | Low | One line of 82 bytes per call. R20 removes it a day after the agent's last call |
 

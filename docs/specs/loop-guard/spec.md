@@ -21,10 +21,11 @@ Words used below. A call is a tool name with its input, and two calls are the sa
 
 - R33 Two `Bash` calls that differ only in the description the agent gives for them are the same call. For any other tool the description is part of the call, since for a tool of an MCP server it can be the content.
 - R7 Three same calls in a row whose results differ are not a cycle, and the fourth is allowed.
-- R8 Two results are the same only when their text is equal, character for character. The exceptions are R28, for a field that reports how long the call took, and R35, for error text that is empty or only whitespace. The guard does not read the text for times.
+- R8 Two results are the same only when their text is equal, character for character. The exceptions are R28, for the two fields it names, and R35, for error text that is empty or only whitespace. The guard does not read the text for times.
 - R9 Two results that differ only in a duration, a clock time or a date in their text are different results, on a success and on a failure alike.
 - R10 Two results that differ in any number in their text are different results. A size such as `120M` against `300M` is one of them.
-- R28 Two results that differ only in a field that reports how long the call took are the same result.
+- R28 Two results that differ only in `durationMs` or `totalDurationMs`, the two fields in which the engine reports how long a call took, are the same result, at any depth of the response.
+- R38 Any other field counts, also one whose name contains the word duration or spells one of the two in another case. Two results that differ only in such a field are different results.
 - R11 A call that failed enters the history with its error text as the result, so three same failures in a row are a cycle.
 - R35 A call that failed with error text that is empty or only whitespace (or none) enters the history with a fixed marker as its result. It ends a cycle of other calls, and three same such failures in a row are a cycle.
 - R36 A result the guard cannot read, because a step that reads it fails, enters the history as a result that belongs to that call alone. It ends a cycle and never equals another result.
@@ -70,7 +71,7 @@ One script with two modes, the way the test tracker has a start mode. The check 
 
 Both modes leave at once when the hook input carries no agent id, before any other program is started. That is the whole cost in a main session.
 
-A call is hashed once, in the check, from the tool name and the input with its keys sorted, without the description of a `Bash` call. The check leaves that hash in a note named after the tool call's id, the way the test tracker notes a start, and the record picks it up and removes it. A check that denies leaves no note. A result is hashed from the tool's response, or from the error text, after every field whose name contains `duration` is dropped. The text itself is hashed as it is. An earlier design replaced times in the text by a fixed word, and it read a size, an id and a line and column as times, each of them a deny for real work. The hash comes from git, which every gate already needs, so no new program is required and the result is the same on macOS and Windows.
+A call is hashed once, in the check, from the tool name and the input with its keys sorted, without the description of a `Bash` call. The check leaves that hash in a note named after the tool call's id, the way the test tracker notes a start, and the record picks it up and removes it. A check that denies leaves no note. A result is hashed from the tool's response, or from the error text, after the fields `durationMs` and `totalDurationMs` are dropped. Every other field and the text itself are hashed as they are. An earlier design replaced times in the text by a fixed word, and it read a size, an id and a line and column as times, each of them a deny for real work. The hash comes from git, which every gate already needs, so no new program is required and the result is the same on macOS and Windows.
 
 The history of an agent is one file in the markers folder of the repo the session works in, named after the agent id reduced to letters, digits, dashes and underscores. It is append-only: the record adds one line per completed call with one short `printf ... >>`, and never reads the file. An append of one short line is one write, so two records at the same moment both keep their line. The file is not cut. Its size is bounded by the agent's run, and R20 removes it a day after the agent's last call. The markers folder is per worktree and is never committed.
 
@@ -115,7 +116,7 @@ No log of its own. During a pipeline run the mod already appends every denial to
 - The hash length comes from the folder the hook process runs in, not from the repo the session works in. A session that works across a SHA-1 and a SHA-256 repo can write a line with one hash of each length, and R23 then empties the history. A miss, never a deny.
 - The check and the record each take their repo from their own input's working folder. A call whose folder changes between the two leaves its note in one repo and its history line in the other. The note goes after a day. A miss, never a deny.
 - A large tool result is hashed whole, so the record's cost grows with the size of the output.
-- Result shapes were read from session transcripts, not from hook input: a web fetch carries `durationMs`, an agent call carries `totalDurationMs` and ids that differ on every call, a command carries no timing field. Search tools were not in the sample. A tool whose result holds some other value that changes on every call is never seen as repeating. That is a miss, not a deny.
+- Result shapes were read from session transcripts, not from hook input: a web fetch carries `durationMs`, an agent call carries `totalDurationMs` and ids that differ on every call, a command carries no timing field. Search tools were not in the sample. A tool whose result holds some other value that changes on every call, a timing field under another name included, is never seen as repeating. That is a miss, not a deny.
 - The agent id is documented as a field of every hook input, and it was measured on a call before it runs. It was not measured on the inputs after a call. If it is missing there, the guard records nothing and never denies. See Acceptance.
 
 ## Open questions
@@ -124,7 +125,7 @@ None.
 
 ## Acceptance
 
-The seam is the guard's script, fed the hook input Claude Code sends, in a throwaway git repository. That is the seam every other gate is proven at. One test file covers R1 to R24, R28 to R33 and R35 to R37, each with the requirement's number in the test's name: a deny path and an allow path for R1 to R4, a set of equal results that makes a cycle for R8, sets that must not count as the same for R7, R9 and R10, and both for R28. R34 is removed and its number is not used again.
+The seam is the guard's script, fed the hook input Claude Code sends, in a throwaway git repository. That is the seam every other gate is proven at. One test file covers R1 to R24, R28 to R33 and R35 to R38, each with the requirement's number in the test's name: a deny path and an allow path for R1 to R4, a set of equal results that makes a cycle for R8, sets that must not count as the same for R7, R9, R10 and R38, and both for R28. R34 is removed and its number is not used again.
 
 R25 to R27 are proven by reading the hook wiring in the same test file, and by `claude plugin validate` for the plugin and for the marketplace.
 
