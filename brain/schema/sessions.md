@@ -8,6 +8,7 @@ version: 1
 schema:
   worked-on?(array): string, what the session worked on
   decided?(array): string, what was decided
+  proposed?(array): string, what the assistant proposed and Max has not confirmed
   open?(array): string, what was left open
   learned?(array): string, what was learned
 settings:
@@ -29,7 +30,8 @@ One note per day and repo: what was worked on, decided, left open and learned. T
 ## Observations
 
 - `worked-on`: what the session worked on.
-- `decided`: what was decided, with the reason in a few words.
+- `decided`: what was decided, with the reason in a few words. Only what Max decided or confirmed.
+- `proposed`: what the assistant suggested, recommended or concluded and Max has not confirmed. It reaches its own note only once he confirms it.
 - `open`: what was left open.
 - `learned`: what was learned, when it is not worth a `learnings/` note of its own.
 
@@ -57,5 +59,6 @@ Sessions in kitsune on 2026-11-09.
 
 - [worked-on] Phase 1 of the second brain (session 1a2b, 2026-11-09)
 - [decided] The brief reads files and calls no model (session 1a2b, 2026-11-09)
+- [proposed] The router could run on Haiku (session 1a2b, 2026-11-09)
 - [open] The router, phase 2 (session 1a2b, 2026-11-09)
 ```
