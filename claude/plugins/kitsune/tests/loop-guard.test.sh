@@ -1,7 +1,7 @@
 #!/bin/bash
 # Loop guard: tool calls as Claude Code reports them to the hooks (PreToolUse runs
 # `check`, PostToolUse and PostToolUseFailure run `record`), in a throwaway repo.
-# Each line names the requirement of docs/specs/loop-guard/spec.md it proves.
+# Each line names the requirement it proves, by the number it had in the feature's spec.
 # Needs bash + jq + git.
 #   bash claude/plugins/kitsune/tests/loop-guard.test.sh
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
