@@ -17,16 +17,38 @@ Words used below. A run is active as the mod already defines it. A live agent is
 
 The run card shows the latest run: the active one, else the one updated last.
 
+Words used below. A feature's passes are its first run and every send-back of it. The record is what the mod keeps about a feature next to its run log: when shaping started, the stage entries of every pass, the tokens and the agents. The session that runs the pipeline writes it, and every session in the repo reads it.
+
 - R4 The title row of an active run shows the feature name with emphasis, a state badge, the run's time, its tokens, its fix rounds as `fix N/3`, its blockers and its PR as `PR <number>`.
-- R98 The title row of a run that is not active shows the feature name with emphasis, a state badge, its blockers and its PR. Its time, tokens and fix rounds are in the tiles of R22, not in the title row.
+- R98 The title row of a run that is not active shows the feature name with emphasis, a state badge, its blockers, its PR and when it ran. Its time, tokens and fix rounds are in the tiles of R22, not in the title row.
+- R102 When it ran is the day and the clock time of the start and the clock time of the end, as in `Nov 24 · 13:11 to 16:51`. The start is the start of shaping, else the start of the first pass the mod knows. The end is the latest end of a stage entry.
+- R103 When the end is on another day than the start, both carry their day, as in `Nov 24 13:11 to Nov 25 10:40`.
+- R104 Clock times are in the machine's local time.
+- R105 A run without a stage entry that ended shows no such times.
 - R5 In a title row tokens are left out at zero, fix rounds at zero, blockers at zero, and the PR when the run has none.
 - R6 The badge of an active run is `running` in the success colour.
 - R7 The badge of a run whose stage is done and that is not merged is `done`.
 - R8 The badge of a merged run is `merged` in the merged colour.
 - R9 The badge of every other run that is not active is `stopped` in the warning colour.
-- R10 A run's time is the sum of the times of its runbook's steps. A step's time is the sum of the stage entries the runbook places in it, and a running entry counts up to now while the run is active.
+- R10 A run's time is its shaping time plus the time of the stage entries of every pass of the feature. A running entry counts up to now while the run is active.
+- R106 The shaping time is the time from the start of shaping to the start of the first pass. Shaping starts when the feature skill starts in the session that then runs the pipeline.
+- R107 A run whose shaping start is not known has a shaping time of zero. This holds for a pipeline started without the feature skill in the same session, for a run whose feature no shaping of the session is for, and for a run without a record.
+- R122 A send-back takes no shaping.
+- R123 A pipeline the mod itself submitted, from the queue or the watcher, follows the same rule as one Max started: it takes the shaping that is for its feature, and no other.
+- R124 A shaping that no run took stays until a first run of a feature it is for starts in that session.
+- R125 A run takes a shaping only at the moment its first pass starts, only a shaping that started before that pass, and only one that is for its feature. A shaping that starts while a run is on is not that run's.
+- R128 A shaping is for the first feature whose `intent.md`, `spec.md` or `plan.md` the main conversation writes while that shaping is the newest open one. These are the files the feature skill writes. The mod does not guess a shaping's feature from the order of events or from who started a run.
+- R132 A later write into another feature's spec folder does not change which feature a shaping is for.
+- R133 A write of any other file in a spec folder binds nothing. This holds for `rulings.md`, which the pipeline's own first step writes.
+- R134 A write whose path holds `..` binds nothing.
+- R129 A feature skill that starts while the open shaping is already for a feature opens a new shaping. The earlier one stays for its feature.
+- R130 A feature skill that starts while the open shaping is for no feature yet keeps that shaping and its start.
+- R131 A turn that counts for a shaping counts for the newest open one.
+- R126 A turn's tokens count for one feature only.
+- R127 The main turn in which a pass starts counts for that pass's feature, also while a shaping of another feature is open in the session.
+- R108 A pass the record does not hold adds nothing. A send-back of a run from before the record existed counts the send-back alone.
 - R11 In a run that is not active an entry without an end adds nothing, so the run's time no longer changes.
-- R101 A stage entry that the runbook places in no step adds nothing to the run's time, so the time tile and the time split always agree.
+- R101 A stage entry whose name is none of build, review, fix, verify and ship adds nothing to the run's time, so the time tile and the time split always agree.
 - R12 A time under one minute is shown in seconds.
 - R13 A time of zero is not shown.
 
@@ -34,6 +56,7 @@ The run card shows the latest run: the active one, else the one updated last.
 
 - R14 An active run shows a stage bar with one segment per step of its runbook, in the runbook's order.
 - R15 A done segment is filled in the success colour and shows the step's name, a check and its time.
+- R109 The shape segment's time is the shaping time. With a shaping time of zero it shows no time.
 - R16 The running segment of an active run is filled in the highlight colour. Its name has emphasis, its time counts, and it carries a moving mark.
 - R17 A segment still to come is empty, its name is dim, and it shows no time.
 - R18 The review segment shows `fix N/3` when the run has fix rounds.
@@ -43,10 +66,22 @@ The run card shows the latest run: the active one, else the one updated last.
 
 ### Totals and time split
 
-- R22 A run that is not active shows tiles under its title row: agent time, tokens, fix rounds as `N of 3` and the number of its agents.
-- R23 The tokens tile is left out at zero and the agents tile at zero. The fix rounds tile always shows.
-- R24 A run that is done or merged shows where the time went: one bar divided by step, each part as wide as the step's share of the run's time, and a legend with each step's name and time.
-- R25 A step without time has no part in that bar and no entry in the legend.
+- R22 A run that is not active shows four tiles under its title row: the time, the tokens, the agents and the fix rounds. A tile has a label, a value and, where a requirement below gives one, a second line.
+- R110 The time tile shows the run's time. Its label is `Start to PR` for a run with a PR whose first known pass is a first run.
+- R111 Its label is `Start to stop` for a run without a PR whose first known pass is a first run.
+- R112 Its label is `Send-back` when the first pass the mod knows is a send-back, with or without a PR.
+- R113 The time tile's second line is `pipeline <time>`, the run's time without the shaping time, when the shaping time is above zero. With a shaping time of zero it has no second line.
+- R114 The tokens tile shows every token the feature used: input, output, cache read and cache write of every turn of the main conversation and of its agents, from the start of shaping to the end of the turn in which the run ended, in the session that ran it, added over all passes.
+- R115 The tokens tile's second line is `<count> new, rest cached`, the count being input plus output, when cached tokens were counted. Without cached tokens it has no second line.
+- R116 A token count is written short: as it is under 1,000, in thousands as `640K` under one million, with one decimal as `1.2M` under ten million, and in whole millions as `98M` from there. This holds for the tiles, the title row of an active run and the rows of earlier runs.
+- R117 The agents tile shows how many agents worked for the feature from the start of shaping to the end of the run, over all passes. An agent counts once.
+- R118 The agents tile's second line is `N shaping, M pipeline` when both counts are above zero. Otherwise it has no second line.
+- R119 The fix rounds tile shows the number of fix rounds, and its second line is `the limit is 3`. It always shows.
+- R23 A run without a record shows `not recorded` as the value of the tokens tile and of the agents tile, and neither has a second line. A run with a record shows its counts, a zero included.
+- R120 Every session on the same checkout shows the same time, tokens and agents for a run as the session that ran it, also after that session ended.
+- R24 A run that is done or merged shows where the time went: one bar divided into parts, each part as wide as its share of the run's time, and a legend with each part's name and time. The parts are shape, build, review, fix, verify and ship, in this order. Shape is the shaping time. Every other part is the time of the stage entries of that name over all passes.
+- R121 A legend entry of a part with more than one stage entry adds how many: `in N rounds` for fix and `in N passes` for every other part, as in `review 41m in 4 passes`. With one entry it adds nothing.
+- R25 A part without time has no place in that bar and no entry in the legend.
 - R26 A stopped run shows no time split.
 - R27 An active run shows neither tiles nor a time split.
 
@@ -106,7 +141,7 @@ The run card shows the latest run: the active one, else the one updated last.
 
 ### Earlier runs, queue and the empty pane
 
-- R68 Up to five earlier runs are listed under the title `Earlier runs`, one row each: the feature, the state word of R6 to R9, the time by R10 and R11, the tokens when above zero, and the PR as `PR <number>`.
+- R68 Up to five earlier runs are listed under the title `Earlier runs`, one row each: the feature, the state word of R6 to R9, the time by R10 and R11, the tokens by R114 when above zero, and the PR as `PR <number>`. A row of a run without a record shows no tokens.
 - R69 Without an earlier run the section is absent.
 - R70 The queue is one row titled `Queue` with the queued features in order.
 - R71 With an empty queue the row is absent.
@@ -166,7 +201,7 @@ Layout, top to bottom. The sketch shows order and grouping, not exact characters
 ```
 [icon] running
 
-+- ledger  [running]            1h12m · 610k tokens · fix 0/3 -+
++- ledger  [running]            1h12m · 610K tokens · fix 0/3 -+
 |  shape ✔     build 1h04m     review     verify     ship      |
 |  [filled]    [moving fill]   [empty]    [empty]    [empty]    |
 +---------------------------------------------------------------+
@@ -194,23 +229,31 @@ Denials, Earlier runs with the queue, Brain: one box each.
 After a run that is done or merged, the run card changes to:
 
 ```
-+- ledger  [merged]                                    PR 125 -+
-|  [Agent time 8h44m] [Tokens 2,035k] [Fix rounds 3 of 3] [Agents 7]
++- account-data  [done]  PR 144          Nov 24 · 13:11 to 16:51 -+
+|  [Start to PR   ] [Tokens              ] [Agents            ] [Fix rounds    ]
+|  [3h 39m        ] [98M                 ] [17                ] [3             ]
+|  [pipeline 1h44m] [640K new, rest cached] [2 shaping, 15 pipeline] [the limit is 3]
 |  Where the time went
-|  [build 62% | review 35% | ship 3%]
-|  build 5h26m   review 3h05m   ship 13m
-+---------------------------------------------------------------+
+|  [shape 53% | build 11% | review 19% | fix 14% | verify 3% | ship 1%]
+|  shape 1h 56m   build 24m   review 41m in 4 passes   fix 30m in 3 rounds   verify 7m   ship 2m
++------------------------------------------------------------------+
 ```
+
+The numbers are those of a real run, read from its session's transcript. Max approved this card as a drawn proposal on 2026-11-25, after the first build showed 1h 44m and no tokens for it.
 
 Data:
 
-- The run's time and each step's time come from the stage entries the run already holds.
+- The record is one JSON file per feature next to the run log, under the repo's git common dir. It holds the start of shaping, the stage entries of every pass, the token counts by kind, and the agents with the part they worked in. The session that claimed the pass under way writes it from the mod's hooks, whole, whenever one of these changes. It stops writing when the state file moves to a pass it did not claim. It never writes over a record on disk that holds a pass it does not have, and a claim that finds the record unreadable, with no copy of its own, does not take the writing, so the next claim reads it again. A record unreadable for more than three reads in a row counts as none, so a claim then writes over it. Every session reads it when it reads the run's state file. A new owner, as in a send-back run from another session, reads the record first and adds to it.
+- The run's time and each part's time come from the record's passes, and from the state file's stage entries for the pass under way. Without a record they come from the state file alone.
+- The start of shaping is the moment the feature skill starts in a session: a typed `/kitsune:feature` that entered, or the model's Skill call for it. The mod keeps the open shapings in session state, each with its start, its tokens, its agents and the one feature it is for, or none. A shaping learns its feature from the main conversation's own write of `intent.md`, `spec.md` or `plan.md` in `docs/specs/<feature>/`, the files the feature skill writes (R128, R132 to R134). A run takes the shapings that are for its feature and they leave the state. Two shapings are for one feature when the feature skill ran twice for it. With more than one, the record has the earliest start and the sum of their tokens and agents.
+- Tokens are counted at the end of every turn, of the main conversation and of each agent, with the four kinds the engine reports. A turn counts for what was on at its start: the run this session runs, else the newest open shaping (R131). The main turn under way when the feature skill starts counts for the shaping, since the skill asks its rounds inside it (R114). The main turn in which a pass starts counts for that pass's run (R127). A main turn the mod submitted, and every turn that starts while it is under way, counts for no shaping.
+- The mod keeps no record of which features it started. Its own main turn, owed or under way, is kept in session state, so that a turn the mod submitted counts for no shaping, also after a reload.
 - A card's action line needs the latest tool call per agent: its tool and its target. The mod already sees every tool call with the agent's id before the call runs. It derives the target there and keeps the latest one per live agent in module memory. Today it derives a target only for a call that was refused or failed, for the run log.
 - The finished list is new session state: the 30 newest ended agents with type, model, step, start, end, result and the tokens last seen. A run's own record of its agents stays as it is.
 - Whether an agent waits for Max comes from the engine's permission request to a person, which names the agent but not the call. The mod ties it to the agent's call under way with that tool and target. It ends at once when a hook beneath answers the request with a decision, and otherwise when the mod's own tool call hook sees that call return. A call Max approved keeps the mark until the tool ends. The event that fires when an approved call starts, `tool.run`, is in the desktop app's engine 2.1.330 and not in the terminal CLI 2.1.312, and a mod that names it does not load there (see rulings.md). The mod only observes: it passes on what the hooks beneath it answer, unchanged, on every path.
 - Step rows are no longer pressable, so the stored fold state keeps only agent keys. Stored step keys from an older version are ignored.
 
-Boundaries that stay: the pane makes no model call and writes no file, and the mod decides no permission.
+Boundaries that stay: the pane makes no model call, drawing it writes no file, and the mod decides no permission. The record is written by the mod's hooks, as the run log is.
 
 ## Constraint mapping
 
@@ -224,7 +267,8 @@ Boundaries that stay: the pane makes no model call and writes no file, and the m
 | One drawing, app first, no vector graphics | R90 to R93. The design uses only elements every surface has |
 | Max checks the look before the merge | Acceptance: the look check is listed as open in the PR with its steps |
 | Late attach: hint and README | R94 to R97 |
-| No model call, no file, no permission decision | Design: data comes from state, module memory and the engine's own events. The permission observer passes the verdict on unchanged |
+| No model call, no file, no permission decision | Design: data comes from state, module memory, the engine's own events and the record. Drawing writes nothing. The record is written by the hooks that already write the run log. The permission observer passes the verdict on unchanged |
+| What the pane says about a run is true (Max, 2026-11-25) | R10, R102 to R134 and R23: the time includes shaping and every pass, tokens include the cache, both come from a record every session reads, and a run without one says `not recorded` |
 
 ## Out of scope
 
@@ -237,6 +281,11 @@ Boundaries that stay: the pane makes no model call and writes no file, and the m
 - Cost in money.
 - A design of its own for the terminal.
 - Opening the transcript of an ended agent.
+- A record for runs from before the record existed. They show `not recorded`.
+- Time across features, such as a day's work. The pane counts a feature, not a day.
+- Listing earlier runs from the records of other sessions. The list stays this session's.
+- Shaping in one session and the pipeline in another. Such a run has no shaping time.
+- A shaping whose files are not written by the main conversation with the file tools, such as one written through a shell command or by an agent. Such a shaping is for no feature and no run takes it.
 - Clearing `waits for you` at the moment an approved call starts. It needs the `tool.run` event, which the terminal CLI 2.1.312 does not know. Until every engine in use knows it, an approved call keeps its mark until the tool ends.
 
 ## Areas of concern
@@ -248,6 +297,10 @@ Boundaries that stay: the pane makes no model call and writes no file, and the m
 - The tokens of an ended agent are the last reading before it ended, so they can be slightly low.
 - A large share of the existing mod tests assert today's text rows. They change with the drawing. A test that only loses its old wording is rewritten for the new form, not deleted.
 - How long the engine keeps an ended agent in its list is not measured. The finished list therefore relies on the mod's own record.
+- The record has one writer at a time, the session that owns the run. Two sessions that run the same feature in one repo at once would overwrite each other. The load is one session per repo, so nothing guards it.
+- The shaping time is wall time. It includes the time Max takes to answer, which is what `Start to PR` says.
+- A record that cannot be read counts as no record, so the tiles say `not recorded` and nothing fails.
+- Two engines are in use, the terminal CLI and the desktop app's own. The first build was verified on the CLI only, and one test timed out on the app's engine. The mod tests and the validation run on both.
 
 ## Open questions
 
@@ -258,6 +311,8 @@ None.
 One seam proves the drawing: `claude plugin test claude/plugins/kitsune`. The tests start a session on the terminal and on the desktop surface, draw the pane through the engine, and assert the tree: element types, props and text.
 
 - R1 to R27, R98, R101, R65 to R76: draw runs in each state (active, done, merged, stopped) and assert the header word, the badge, the title row, the times, the stage bar, the tiles, the time split and the other boxes.
+- R102 to R134 and R23: run a shaping and a pipeline through the mod's hooks in one session, with turns that report all four kinds of tokens, and assert the card. Then start a second session on the same repo folder and assert the same card there. Draw a run with a state file and no record and assert `not recorded`. Run a send-back and assert that the first pass still counts.
+- The mod tests pass and the validation shows no type warning on both engines in use: the terminal CLI and the desktop app's engine.
 - R28 to R51, R54 to R64, R99, R100: stub the engine's agent list with agents in each status and assert cards, rows, counts and caps. The clock stub proves the two seconds of R42 and R43.
 - R52, R53: assert the status line text.
 - R77 to R85: walk the whole tree and assert the boxes and titles, where emphasis and dim sit, that every colour is a named theme colour, that each bar is a box with a background inside a box, and that no text is longer than its box. Hostile text in a tool's input and in a summary is drawn filtered.

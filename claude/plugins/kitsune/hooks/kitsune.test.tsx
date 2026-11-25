@@ -188,9 +188,19 @@ type World = {
   openFails?: number
   // Set, the session's Agent calls run in the foreground: this runs inside the call, which then answers completed.
   foreground?: (toolUseId: string) => Promise<void>
+  // Set, a foreground Agent call answers with its agent's result as an error.
+  agentError?: boolean
   spawnStatus?: string
   // Set, an agent's own tool call runs this before it answers, so the test can hold it.
   hold?: (input: Record<string, unknown>) => Promise<void>
+  // The run-log folder's JSON files by path: what the mod wrote there, and what a test put there first.
+  disk?: Record<string, string>
+  // Set, the session's state is kept here instead of by the engine, one store per session (sessionStores).
+  // Set, this runs before each state write: a test makes a write throw, or ends a turn in the middle of one.
+  // The ids of the turns that reached the engine.
+  turnStarts?: string[]
+  beforeSet?: (e: { key?: string; value: { value: unknown } }) => Promise<void>
+  stores?: { at: number; maps: Array<Map<string, { value: unknown; version: number }>> }
 }
 
 // Basic Memory's config names the brain, so the mod reads its state file there.
@@ -226,11 +236,17 @@ function setup(on: On, world: World) {
   const clock = mock.clock(on, { now: NOW })
   lastRuns = []
   stateWrites = 0
-  on('state.set', ($, e, next) => {
+  on('state.set', async ($, e, next) => {
     stateWrites += 1
+    await world.beforeSet?.(e as never)
     // A shaped value is written as its shape and the value.
     if ((e as { key?: string }).key === 'runs') lastRuns = (e as { value: { value: unknown[] } }).value.value
-    return next(e)
+    const stores = world.stores
+    if (!stores) return next(e)
+    const map = stores.maps[stores.at]!
+    const version = (map.get(stateName(e))?.version ?? 0) + 1
+    map.set(stateName(e), { value: (e as { value: unknown }).value, version })
+    return { value: { isSet: true, version } } as never
   })
   on('session.cwd', () => ({ value: world.cwd ?? '/repo' }))
   on('ui.status', (_, e) => {
@@ -251,12 +267,17 @@ function setup(on: On, world: World) {
     return { value: world.unplaced ? { isPlaced: false, reason: world.unplaced } : { isPlaced: true } }
   })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
+  // Read at each call, so a test can put another folder in place.
+  const disk = (): Record<string, string> => (world.disk ??= {})
   on('fs.exists', (_, e) => ({
-    value: e.path.endsWith('pipeline.json')
-      ? !!world.file && (!world.filePath || e.path === world.filePath)
-      : (e.path === WORKTREE && !world.vanished) || e.path === '/repo' || e.path === BM_CONFIG || (e.path === BRAIN_FILE && world.brain !== undefined),
+    value:
+      e.path in disk() ||
+      (e.path.endsWith('pipeline.json')
+        ? !!world.file && (!world.filePath || e.path === world.filePath)
+        : (e.path === WORKTREE && !world.vanished) || e.path === '/repo' || e.path === BM_CONFIG || (e.path === BRAIN_FILE && world.brain !== undefined)),
   }))
   on('fs.read', (_, e) => {
+    if (e.path in disk()) return { value: disk()[e.path]! }
     if (e.path === BM_CONFIG) return { value: JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` }, brain: { path: '/home/max/notes/brain/' } } }) }
     if (e.path === BRAIN_FILE) return { value: world.brain ?? '' }
     if (e.path.endsWith('/.claude-plugin/icon-64.png')) {
@@ -269,6 +290,7 @@ function setup(on: On, world: World) {
   })
   on('fs.write', (_, e) => {
     seen.writes.push(e.path)
+    if (e.path.endsWith('.json')) disk()[e.path] = e.text
     return { value: undefined }
   })
   if (world.panes) on('ui.panes', () => ({ value: world.panes ?? [] }))
@@ -279,7 +301,10 @@ function setup(on: On, world: World) {
     return { value: world.agents ?? [] }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.start', (_, e) => {
+    world.turnStarts?.push(e.turnId)
+    return { turnId: e.turnId }
+  })
   on('turn.complete', () => ({ text: '' }))
   // The engine launches every subagent in the background: the Agent call answers at once.
   on('tool.call', async (_, e) => {
@@ -289,7 +314,7 @@ function setup(on: On, world: World) {
     const agentId = world.agentIds?.shift() ?? 'a1'
     if (!world.foreground) return { result: { status: world.spawnStatus ?? 'async_launched', agentId }, text: 'Async agent launched successfully' }
     await world.foreground(e.tool_use_id)
-    return { result: { status: 'completed', agentId }, text: 'done' }
+    return world.agentError ? { result: { status: 'completed', agentId }, text: 'it broke', isError: true } : { result: { status: 'completed', agentId }, text: 'done' }
   })
   on('prompt.submit', (_, e) => {
     seen.submitted.push(e.text)
@@ -1317,6 +1342,59 @@ const barsOf = (node: unknown): Array<{ width: unknown; tone: unknown; track: un
 
 const tiles = async (ui: Drawn): Promise<string[]> => ((await ui.find({ key: 'tiles' }))?.children ?? []).map(tile => rowsOf(tile).join(' | '))
 
+// The time split's legend, its entries joined as the pane spaces them.
+const legendOf = async (ui: Drawn): Promise<string> => rowsOf(await ui.find({ key: 'split/legend' })).join('   ')
+
+// When a run ran as the title row says it, in the test machine's local time: each instant moved by that machine's
+// own offset for it, then read as UTC. So the test holds in any time zone.
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const localOf = (iso: string): { day: string; time: string } => {
+  const ms = Date.parse(iso)
+  const moved = new Date(ms - new Date(ms).getTimezoneOffset() * 60000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return { day: `${MONTH[moved.getUTCMonth()]} ${moved.getUTCDate()}`, time: `${pad(moved.getUTCHours())}:${pad(moved.getUTCMinutes())}` }
+}
+const ran = (from: string, to: string): string => {
+  const [start, end] = [localOf(from), localOf(to)]
+  return start.day === end.day ? `${start.day} · ${start.time} to ${end.time}` : `${start.day} ${start.time} to ${end.day} ${end.time}`
+}
+
+const stateName = (e: unknown): string => {
+  const { plugin, key, id } = e as { plugin: string; key: string; id?: string }
+  return `${plugin}/${key}/${id ?? ''}`
+}
+
+// The record of the feature alpha, where the session in /repo keeps it.
+const RECORD = '/repo/.git/ranger/run-logs/alpha.json'
+
+// The session's own state, kept here so a test can start a second session on the same folder: the second store
+// starts empty, as a new session's state does, while the files on disk stay.
+// setup's state writes go to world.stores once this set it.
+const sessionStores = (on: On, world: World): { first: () => void; second: () => void } => {
+  const stores = (world.stores = { at: 0, maps: [new Map(), new Map()] })
+  on('state.get', (_, e) => {
+    const kept = stores.maps[stores.at]!.get(stateName(e))
+    return { value: { value: kept?.value, version: kept?.version ?? 0 } } as never
+  })
+  return { first: () => (stores.at = 0), second: () => (stores.at = 1) }
+}
+
+// A turn's usage with all four kinds the engine reports.
+const usage = (input: number, output: number, cacheRead: number, cacheWrite: number) =>
+  ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite, model: 'claude-opus-4-1' }) as const
+
+// One whole turn, start and end, of the main conversation or of an agent.
+const turn = async ($: Engine, turnId: string, used: ReturnType<typeof usage>, agentId?: string): Promise<void> => {
+  await $.turn.start({ turnId, ...(agentId ? { agentId } : {}) } as never)
+  await $.turn.complete({ ...TURN_END, turnId, ...(agentId ? { agentId } : {}), usage: used } as never)
+}
+
+const FEATURE = { text: '/kitsune:feature alpha', command: { name: 'kitsune:feature', args: 'alpha' } } as never
+
+// R128: the main conversation writes a file into the feature's spec folder, so the open shaping is for that feature.
+const writeSpec = ($: Engine, feature = 'alpha', path = `/repo/docs/specs/${feature}/spec.md`) =>
+  $.tool.call({ tool: 'Write', file_path: path, content: 'spec' } as never)
+
 // The run history's agents as the mod last wrote them to its state: type, model, the entry it started under,
 // its minutes once ended, its last tool and its status. The pane no longer draws the history, so the test reads the write.
 const history = (): string[] =>
@@ -1532,7 +1610,8 @@ test('up to five earlier runs show as one dim row each in their own box under th
   }
   // With nothing active, the latest is the run updated last.
   const finished = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await runTitle(finished)).toBe('r6  done   PR 7')
+  // From the start of the first pass to the end of its last entry.
+  expect(await runTitle(finished)).toBe(`r6  done   PR 7  ${ran(DONE.started, BUILD_DONE.ended)}`)
   expect(await rows(finished, 'earlier')).toEqual(['Earlier runs', 'r5 · done · 12m · PR 7', 'r4 · done · 12m · PR 7', 'r3 · done · 12m · PR 7', 'r2 · done · 12m · PR 7', 'r1 · done · 12m · PR 7'])
   for (const row of ((await finished.find({ key: 'earlier' }))?.children ?? []).slice(1) as Node[]) expect(row.props?.dimColor).toBe(true)
   await finished.unmount()
@@ -1638,8 +1717,13 @@ test('a finished run shows its totals and where the time went instead of the sta
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ key: 'stages' })).toBeUndefined()
-    expect(await tiles(ui)).toEqual(['Agent time | 55m', 'Fix rounds | 0 of 3'])
-    expect(await rows(ui, 'run')).toEqual(['alpha  done   PR 7', 'Agent time', '55m', 'Fix rounds', '0 of 3', 'Where the time went', 'build 30m   review 10m   verify 10m   ship 5m'])
+    expect(await tiles(ui)).toEqual(['Start to PR | 55m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 3'])
+    expect(await rows(ui, 'run')).toEqual([
+      `alpha  done   PR 7  ${ran(at('11:00'), at('11:55'))}`,
+      'Start to PR', '55m', 'Tokens', 'not recorded', 'Agents', 'not recorded', 'Fix rounds', '0', 'the limit is 3',
+      'Where the time went',
+      'build 30m', 'review 10m', 'verify 10m', 'ship 5m',
+    ])
     // 30, 10, 10 and 5 of 55 minutes, in whole percent.
     expect(barsOf((await ui.find({ key: 'run' }))!).length).toBe(0)
     const split = await ui.find({ key: 'split' })
@@ -1658,7 +1742,7 @@ test('a finished run shows its totals and where the time went instead of the sta
   for (const surface of SURFACES) {
     const stopped = await $.ui.mount({ ...PANE, surface })
     expect(await segments(stopped)).toEqual(['shape ✔', 'build ✔ 30m', '■ review', 'verify', 'ship'])
-    expect(await tiles(stopped)).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+    expect(await tiles(stopped)).toEqual(['Start to PR | 30m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 3'])
     expect(await stopped.find({ key: 'split' })).toBeUndefined()
     expect(await stopped.find({ key: 'denials' })).toBeUndefined()
     await stopped.unmount()
@@ -2440,7 +2524,7 @@ test('an older agent list read that is slow to record ends does not stop the hea
   hold = new Promise<void>(resolve => (release = resolve))
   // Read A sees no agent and pauses where it records the ends.
   const older = $.turn.complete({ ...TURN_END, agentId: 'zz', usage: { input_tokens: 1, output_tokens: 1 } } as never)
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await clock.settle()
   expect(held).toBe(true)
   // Read B sees the agent start and runs the heartbeat.
   world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })]
@@ -3218,10 +3302,12 @@ test('an active run\'s title row has the feature with emphasis, a running badge 
   const file = { feature: 'alpha', stage: 'review', started: at('11:00'), fixRounds: 2, blockers: 1, prNumber: 12, stages: [entry('build', '11:00', '11:30'), entry('review', '11:30')] }
   setup(on, { file })
   await start($)
+  // The session owns the run, so its turn counts for it.
+  await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer' })
   await $.turn.complete({ ...TURN_END, usage: { input_tokens: 600000, output_tokens: 10000 } } as never)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await runTitle(ui)).toBe('alpha  running   1h00m · 610k tokens · fix 2/3 · 1 blocker · PR 12')
+    expect(await runTitle(ui)).toBe('alpha  running   1h00m · 610K tokens · fix 2/3 · 1 blocker · PR 12')
     expect(((await firstText(ui, 'run'))!.children![0] as Node)).toMatchObject({ props: { weight: 'bold' }, children: ['alpha'] })
     expect(await badge(ui)).toMatchObject({ props: { backgroundColor: 'success', color: 'inverseText' }, children: [' running '] })
     expect(await ui.find({ key: 'tiles' })).toBeUndefined()
@@ -3255,27 +3341,27 @@ for (const [stage, tone] of [['done', 'success'], ['merged', 'merged'], ['stoppe
     await start($)
     for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...PANE, surface })
-      expect(await runTitle(ui)).toBe(`alpha  ${stage}   3 blockers · PR 7`)
+      expect(await runTitle(ui)).toBe(`alpha  ${stage}   3 blockers · PR 7  ${ran(at('11:00'), at('11:30'))}`)
       expect(await badge(ui)).toMatchObject({ props: { backgroundColor: tone }, children: [` ${stage} `] })
-      expect(await tiles(ui)).toEqual(['Agent time | 30m', 'Fix rounds | 2 of 3'])
+      expect(await tiles(ui)).toEqual(['Start to PR | 30m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 2 | the limit is 3'])
       await ui.unmount()
     }
   })
 }
 
-test('a merged run shows the same time a day later, since an entry without an end adds nothing once the run ended', async ($, on) => {
-  const { clock } = setup(on, { file: { ...DONE, stage: 'merged', stages: [entry('build', '11:00', '11:30'), entry('review', '11:30')] } })
+test('a merged run whose entry started a day ago and never ended shows the time of its ended entries, and the same an hour later', async ($, on) => {
+  // The review entry has run without an end since the day before: counted to now, it would add a day.
+  const { clock } = setup(on, { file: { ...DONE, stage: 'merged', stages: [entry('build', '11:00', '11:30'), { name: 'review', status: 'running', started: '2026-10-29T11:30:00.000Z' }] } })
   await start($)
-  const read = async (): Promise<string[]> => {
+  const read = async (): Promise<string> => {
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    const shown = await tiles(ui)
+    const [time] = await tiles(ui)
     await ui.unmount()
-    return shown
+    return time ?? ''
   }
-  expect(await read()).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
-  // A day, an hour at a time: the clock runs at most 10,000 timers in one advance.
-  for (let hour = 0; hour < 24; hour++) await clock.advance(60 * 60 * 1000)
-  expect(await read()).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+  expect(await read()).toBe('Start to PR | 30m')
+  await clock.advance(60 * 60 * 1000)
+  expect(await read()).toBe('Start to PR | 30m')
 })
 
 test('stage entries that cannot be read add no time, never a negative one or NaN, and the split counts only the readable time', async ($, on) => {
@@ -3290,7 +3376,7 @@ test('stage entries that cannot be read add no time, never a negative one or NaN
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     // Only the one readable entry counts: an end before its start or a date that does not parse adds nothing.
-    expect(await tiles(ui)).toEqual(['Agent time | 30m', 'Fix rounds | 0 of 3'])
+    expect((await tiles(ui))[0]).toBe('Start to PR | 30m')
     expect(((await ui.find({ key: 'split' }))?.children as Node[]).map(part => [part.props?.key, part.props?.width])).toEqual([['build', '100%']])
     const all = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map(element => element.text)
     expect(all.filter(text => /NaN|-\d|undefined/.test(text))).toEqual([])
@@ -3330,8 +3416,8 @@ test('a run with an entry the runbook drops shows the time of its steps, so the 
   setup(on, { file: { ...DONE, stages: [entry('build', '11:00', '11:30'), entry('deploy', '11:30', '11:40'), entry('ship', '11:40', '11:45')] } })
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await tiles(ui))[0]).toBe('Agent time | 35m')
-  expect((await rows(ui, 'run'))?.at(-1)).toBe('build 30m   ship 5m')
+  expect((await tiles(ui))[0]).toBe('Start to PR | 35m')
+  expect(await legendOf(ui)).toBe('build 30m   ship 5m')
   await ui.unmount()
 })
 
@@ -3352,20 +3438,21 @@ test('a stopped run\'s step that never ended shows a stopped mark in the warning
   expect(await read()).toEqual(first)
 })
 
-test('a finished run\'s tiles show agent time, tokens, fix rounds and its agents, wrap when they do not fit, and its split leaves out a step without time', async ($, on) => {
+test('a finished run\'s tiles show its time, tokens, agents and fix rounds, wrap when they do not fit, and its split leaves out a step without time', async ($, on) => {
   const world: World = { file: BUILD_RUN }
   const { clock } = setup(on, world)
   await start($)
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
-  await $.turn.complete({ ...TURN_END, usage: { input_tokens: 12000, output_tokens: 3000 } } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'a1', usage: { input_tokens: 12000, output_tokens: 3000 } } as never)
   world.file = { ...BUILD_RUN, stage: 'done', stages: [entry('build', '11:40', '11:50')] }
   await clock.advance(5000)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await tiles(ui)).toEqual(['Agent time | 10m', 'Tokens | 15k', 'Fix rounds | 0 of 3', 'Agents | 1'])
+    // No cached tokens and no shaping: neither the tokens tile nor the agents tile has a second line.
+    expect(await tiles(ui)).toEqual(['Start to stop | 10m', 'Tokens | 15K', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
     expect((await ui.find({ key: 'tiles' }))?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' })
     expect(((await ui.find({ key: 'split' }))?.children as Node[]).map(part => [part.props?.key, part.props?.width])).toEqual([['build', '100%']])
-    expect((await rows(ui, 'run'))?.at(-1)).toBe('build 10m')
+    expect(await legendOf(ui)).toBe('build 10m')
     await ui.unmount()
   }
 })
@@ -3538,7 +3625,9 @@ test('a finished row holds a result mark in its colour, the type, the model, the
   const { clock } = setup(on, world)
   await start($)
   const builder = agentInfo({ id: 'a1', type: 'kitsune:builder', model: 'claude-opus-4-1', status: 'running', startTime: NOW - 90000, tokenCount: 21000 })
-  world.agents = [builder]
+  const explore = agentInfo({ id: 'x2', type: 'Explore', model: 'claude-haiku-4-5', status: 'running', startTime: NOW - 20000, tokenCount: 3000 })
+  const plan = agentInfo({ id: 'x3', type: 'Plan', status: 'running', startTime: NOW - 5000 })
+  world.agents = [builder, explore, plan]
   await $.tool.call({ tool: 'Agent', description: 'build it', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.agents = [
     { ...builder, status: 'completed', taskStatus: 'completed' },
@@ -3971,4 +4060,1240 @@ test('two draws a second apart with nothing changed differ only in elapsed times
     expect(marks(second)).toHaveLength(3)
     await ui.unmount()
   }
+})
+
+// --- pane-dashboard send-back: the run's numbers are true
+
+// A shaping, then a first run with a builder and a reviewer, in one session. The main turn that starts the pipeline
+// began during the shaping and ends after the run is done.
+const shapeAndRun = async ($: Engine, world: World, clock: { advance: (ms: number) => Promise<void> }) => {
+  await $.prompt.submit(FEATURE)
+  await $.turn.start({ turnId: 'm1' } as never)
+  await turn($, 's', usage(100, 200, 500000, 0), 's1')
+  await writeSpec($)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(1000, 2000, 3000000, 400000) } as never)
+  // The pipeline: its file says the first pass started 30 minutes after the shaping did.
+  await $.turn.start({ turnId: 'm2' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  world.agentIds = ['b1', 'r1']
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await turn($, 'b', usage(10000, 20000, 40000000, 1000000), 'b1')
+  // The shaping's agent works again during the run: it still counts once, as shaping.
+  await turn($, 's2', usage(0, 0, 0, 0), 's1')
+  world.file = { feature: 'alpha', stage: 'review', started: at('12:30'), stages: [entry('build', '12:30', '12:50'), entry('review', '12:50')] }
+  await clock.advance(5000)
+  await $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer' })
+  await turn($, 'r', usage(1000, 2000, 5000000, 0), 'r1')
+  world.file = {
+    feature: 'alpha',
+    stage: 'done',
+    started: at('12:30'),
+    prNumber: 7,
+    stages: [entry('build', '12:30', '12:50'), entry('review', '12:50', '13:00'), entry('ship', '13:00', '13:05')],
+  }
+  await clock.advance(5000)
+  // The turn that ends the run, after the file says done.
+  await $.turn.complete({ ...TURN_END, turnId: 'm2', usage: usage(5000, 6000, 10000000, 600000) } as never)
+}
+
+// 30 minutes of shaping and 35 of stages. Input and output 47,300, cache 60.5M.
+const SHAPED_TILES = ['Start to PR | 1h05m | pipeline 35m', 'Tokens | 60M | 47K new, rest cached', 'Agents | 3 | 1 shaping, 2 pipeline', 'Fix rounds | 0 | the limit is 3']
+
+test('a shaping and a run in one session show the time from the start of shaping, every token kind and every agent, and a second session shows the same', async ($, on) => {
+  const world: World = {}
+  const stores = sessionStores(on, world)
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await shapeAndRun($, world, clock)
+  const card = async (): Promise<string[]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = [(await runTitle(ui)) ?? '', ...(await tiles(ui))]
+    await ui.unmount()
+    return shown
+  }
+  const first = await card()
+  expect(first).toEqual([`alpha  done   PR 7  ${ran(new Date(NOW).toISOString(), at('13:05'))}`, ...SHAPED_TILES])
+
+  // Another session on the same folder, after the first one ended: it reads the record the first one wrote.
+  stores.second()
+  const written = seen.writes.length
+  await start($)
+  expect(await card()).toEqual(first)
+  // It only reads: the run is not its own.
+  await clock.advance(5000)
+  expect(seen.writes.slice(written)).toEqual([])
+})
+
+test('the feature skill started again while the shaping is for no feature yet keeps the shaping\'s first start', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await clock.advance(10 * 60 * 1000)
+  await $.tool.call({ tool: 'Skill', skill: 'kitsune:feature' } as never)
+  await writeSpec($)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await segments(ui))[0]).toBe('shape ✔ 30m')
+  await ui.unmount()
+})
+
+test('an entry of an earlier pass that never ended adds nothing while a later pass runs', async ($, on) => {
+  const first = { started: at('10:00'), stages: [entry('build', '10:00', '10:30'), entry('review', '10:30')] }
+  const world: World = {
+    file: { feature: 'alpha', stage: 'fix', started: at('11:50'), stages: [entry('fix', '11:50')] },
+    disk: { [RECORD]: JSON.stringify({ feature: 'alpha', passes: [first], usage: {}, agents: [] }) },
+  }
+  setup(on, world)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // 30 minutes of the first pass's build and 10 of the running fix: the first pass's review stopped with it.
+  expect(await runTitle(ui)).toBe('alpha  running   40m')
+  await ui.unmount()
+})
+
+test('the shape segment of an active run takes the shaping time, and a run without shaping has a shape segment without time', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Skill', skill: 'kitsune:feature' } as never)
+  await writeSpec($)
+  await clock.advance(5000)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:20'), stages: [entry('build', '12:20')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  const segment = async (): Promise<string | undefined> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const [shape] = await segments(ui)
+    await ui.unmount()
+    return shape
+  }
+  // The skill started at 12:00, the first pass at 12:20.
+  expect(await segment()).toBe('shape ✔ 20m')
+  expect(JSON.parse(world.disk![RECORD]!).shapingStarted).toBe(new Date(NOW).toISOString())
+
+  world.file = { feature: 'beta', stage: 'build', started: at('12:20'), stages: [entry('build', '12:20')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  expect(await segment()).toBe('shape ✔')
+})
+
+test('a pipeline without the feature skill has no shaping time, and its main turn begun before the run counts once the run is the session\'s', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.turn.start({ turnId: 'm' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await turn($, 'b', usage(1000, 0, 0, 0), 'a1')
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:00'), prNumber: 7, stages: [entry('build', '12:00', '12:10')] }
+  await clock.advance(5000)
+  await $.turn.complete({ ...TURN_END, turnId: 'm', usage: usage(500, 500, 0, 0) } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // No second line on the time tile, the tokens tile or the agents tile.
+  expect(await tiles(ui)).toEqual(['Start to PR | 10m', 'Tokens | 2K', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+  expect(await runTitle(ui)).toBe(`alpha  done   PR 7  ${ran(at('12:00'), at('12:10'))}`)
+  await ui.unmount()
+})
+
+test('a send-back adds its pass to the first one: the time, the split and the passes count both', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await shapeAndRun($, world, clock)
+  world.file = { feature: 'alpha', stage: 'fix', started: at('14:00'), prNumber: 7, fixRounds: 1, stages: [entry('fix', '14:00')] }
+  world.agentIds = ['f1']
+  await clock.advance(5000)
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await turn($, 'f', usage(300, 0, 0, 0), 'f1')
+  world.file = {
+    feature: 'alpha',
+    stage: 'done',
+    started: at('14:00'),
+    prNumber: 7,
+    fixRounds: 1,
+    stages: [entry('fix', '14:00', '14:10'), entry('review', '14:10', '14:20'), entry('ship', '14:20', '14:25')],
+  }
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // 30 of shaping, 35 of the first pass and 25 of the send-back.
+  expect((await tiles(ui))[0]).toBe('Start to PR | 1h30m | pipeline 1h00m')
+  expect((await tiles(ui))[2]).toBe('Agents | 4 | 1 shaping, 3 pipeline')
+  expect(await legendOf(ui)).toBe('shape 30m   build 20m   review 20m in 2 passes   fix 10m   ship 10m in 2 passes')
+  expect(await runTitle(ui)).toBe(`alpha  done   PR 7  ${ran(new Date(NOW).toISOString(), at('14:25'))}`)
+  await ui.unmount()
+})
+
+test('a send-back of a run from before the record counts the send-back alone and is labelled so', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'fix', started: at('11:00'), fixRounds: 1, stages: [entry('fix', '11:00')] } }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { ...world.file, stage: 'done', stages: [entry('fix', '11:00', '11:10'), entry('review', '11:10', '11:15')] }
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await tiles(ui)).toEqual(['Send-back | 15m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 1 | the limit is 3'])
+  expect(JSON.parse(world.disk![RECORD]!).passes.map((pass: { started: string }) => pass.started)).toEqual([at('11:00')])
+  await ui.unmount()
+})
+
+for (const pr of [7, undefined]) {
+  test(`the time tile of a run whose first known pass is a send-back says Send-back ${pr ? 'with' : 'without'} a PR`, async ($, on) => {
+    setup(on, { file: { ...DONE, prNumber: pr, pr: undefined, stages: [entry('fix', '11:00', '11:10'), entry('review', '11:10', '11:20')] } })
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await tiles(ui))[0]).toBe('Send-back | 20m')
+    await ui.unmount()
+  })
+}
+
+test('the time tile of a first run without a PR says Start to stop', async ($, on) => {
+  setup(on, { file: { feature: 'alpha', stage: 'stopped', started: at('11:00'), stages: [entry('build', '11:00', '11:20'), entry('review', '11:20')] } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await tiles(ui))[0]).toBe('Start to stop | 20m')
+  await ui.unmount()
+})
+
+test('a run without a record says not recorded for tokens and agents, and so does a record that does not parse', async ($, on) => {
+  const world: World = { file: { ...DONE, stages: [entry('build', '11:00', '11:30')] }, disk: {} }
+  const { clock } = setup(on, world)
+  await start($)
+  const read = async (): Promise<string[]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = (await tiles(ui)).slice(1, 3)
+    await ui.unmount()
+    return shown
+  }
+  expect(await read()).toEqual(['Tokens | not recorded', 'Agents | not recorded'])
+  world.disk![RECORD] = '{"feature":"alpha","passes":[{"start'
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Tokens | not recorded', 'Agents | not recorded'])
+  // Another feature's record under this name, or one without passes, counts as none too.
+  world.disk![RECORD] = JSON.stringify({ feature: 'beta', passes: [], usage: { input: 5 }, agents: [] })
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Tokens | not recorded', 'Agents | not recorded'])
+  // A record with nothing counted shows its zeros, and a count that is no finite number is zero.
+  world.disk![RECORD] = JSON.stringify({ feature: 'alpha', passes: [], usage: { input: 'many', output: null, cacheRead: -4 }, agents: [{ id: 7 }] })
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Tokens | 0', 'Agents | 0'])
+})
+
+for (const [count, text] of [[999, '999'], [640000, '640K'], [1250000, '1.2M'], [98700000, '98M']] as const) {
+  test(`${count} tokens read ${text} in the tile, in the earlier runs row and in an active run's title row`, async ($, on) => {
+    const record = (feature: string) => JSON.stringify({ feature, passes: [], usage: { input: count, output: 0, cacheRead: 0, cacheWrite: 0 }, agents: [] })
+    const world: World = { file: { ...DONE, stages: [entry('build', '11:00', '11:30')] }, disk: { [RECORD]: record('alpha'), '/repo/.git/ranger/run-logs/beta.json': record('beta') } }
+    const { clock } = setup(on, world)
+    await start($)
+    const done = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    // Input alone, no cache: no second line.
+    expect((await tiles(done))[1]).toBe(`Tokens | ${text}`)
+    await done.unmount()
+    world.file = { feature: 'beta', stage: 'build', started: at('11:59'), stages: [{ name: 'build', status: 'todo' }] }
+    await clock.advance(5000)
+    const active = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect(await runTitle(active)).toBe(`beta  running   ${text} tokens`)
+    expect(await rows(active, 'earlier')).toEqual(['Earlier runs', `alpha · done · 30m · ${text} tokens · PR 7`])
+    await active.unmount()
+  })
+}
+
+test('a feature name with a slash or a dot pair reads and writes no record', async ($, on) => {
+  const world: World = {}
+  const { seen, clock } = setup(on, world)
+  await start($)
+  for (const feature of ['../alpha', 'a/b', 'x..y']) {
+    // A record at the path the name would build: another session never reads it.
+    world.disk = { [`/repo/.git/ranger/run-logs/${feature}.json`]: JSON.stringify({ feature, passes: [], usage: { input: 9 }, agents: [] }) }
+    world.file = { feature, stage: 'done', started: at('11:00'), stages: [entry('build', '11:00', '11:10')] }
+    await clock.advance(5000)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await tiles(ui)).slice(1, 3)).toEqual(['Tokens | not recorded', 'Agents | not recorded'])
+    await ui.unmount()
+    // And the session that owns such a run writes none.
+    world.file = { feature, stage: 'build', started: at('11:59'), stages: [entry('build', '11:59')] }
+    await clock.advance(5000)
+    await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+    await turn($, `m${feature}`, usage(5, 5, 5, 5))
+  }
+  expect(seen.writes.filter(path => path.endsWith('.json'))).toEqual([])
+})
+
+test('a session that does not own the run writes no record, though its turns end during the run', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('11:59'), stages: [entry('build', '11:59')] } }
+  const { seen } = setup(on, world)
+  await start($)
+  await turn($, 'm', usage(5, 5, 5, 5))
+  await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+  await turn($, 'x', usage(5, 5, 5, 5), 'a1')
+  expect(seen.writes.filter(path => path.endsWith('.json'))).toEqual([])
+})
+
+test('a turn counts once: an agent\'s turn and the main turn around it add their own tokens', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('11:00'), stages: [entry('build', '11:00')] } }
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await $.turn.start({ turnId: 'm' } as never)
+  await turn($, 'b', usage(100, 0, 0, 0), 'a1')
+  await $.turn.complete({ ...TURN_END, turnId: 'm', usage: usage(10, 0, 0, 0) } as never)
+  expect(JSON.parse(world.disk![RECORD]!).usage).toEqual({ input: 110, output: 0, cacheRead: 0, cacheWrite: 0 })
+})
+
+test('the time split lists each part once with how many passes or rounds gave it time, and leaves out a part without time', async ($, on) => {
+  const stages = [
+    entry('build', '10:00', '10:20'),
+    entry('review', '10:20', '10:30'),
+    entry('fix', '10:30', '10:40'),
+    entry('review', '10:40', '10:50'),
+    entry('fix', '10:50', '11:00'),
+    entry('review', '11:00', '11:10'),
+    entry('fix', '11:10', '11:20'),
+    entry('review', '11:20', '11:31'),
+    entry('ship', '11:31', '11:33'),
+  ]
+  setup(on, { file: { ...DONE, fixRounds: 3, stages } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await legendOf(ui)).toBe('build 20m   review 41m in 4 passes   fix 30m in 3 rounds   ship 2m')
+  expect(((await ui.find({ key: 'split' }))?.children as Node[]).map(part => part.props?.key)).toEqual(['build', 'review', 'fix', 'ship'])
+  await ui.unmount()
+})
+
+test('a run whose end is on another day names both days, and a run without an ended entry names no times', async ($, on) => {
+  const world: World = { file: { ...DONE, stages: [entry('build', '11:00', '11:30'), { name: 'ship', status: 'done', started: at('11:30'), ended: '2026-10-31T11:40:00.000Z' }] } }
+  const { clock } = setup(on, world)
+  await start($)
+  const title = async (): Promise<string | undefined> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = await runTitle(ui)
+    await ui.unmount()
+    return shown
+  }
+  expect(await title()).toBe(`alpha  done   PR 7  ${ran(at('11:00'), '2026-10-31T11:40:00.000Z')}`)
+  expect(await title()).toMatch(/^alpha {2}done {3}PR 7 {2}\w{3} \d+ \d\d:\d\d to \w{3} \d+ \d\d:\d\d$/)
+  world.file = { ...DONE, stage: 'stopped', stages: [entry('build', '11:00')] }
+  await clock.advance(5000)
+  expect(await title()).toBe('alpha  stopped   PR 7')
+})
+
+// --- the open nits of the last review
+
+test('an agent first seen already ended has a finished row without a time', async ($, on) => {
+  const world: World = { agents: [agentInfo({ id: 'o1', type: 'Explore', status: 'completed', taskStatus: 'completed', startTime: NOW - 600000 })] }
+  const { clock } = setup(on, world)
+  await start($)
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'finished')).toEqual(['Finished · 1', '✔ Explore'])
+  await ui.unmount()
+})
+
+test('a context past its window reads 100 percent and fills its bar', async ($, on) => {
+  setup(on, { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running', tokenCount: 250000, contextWindowSize: 200000 })] })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'card:a1')).toContain('250k · 100% of context')
+  expect(barsOf((await ui.find({ key: 'card:a1' }))!)).toEqual([{ width: '100%', tone: 'warning', track: 'inactive' }])
+  await ui.unmount()
+})
+
+test('an Agent call that errors or throws ends its agent as failed', async ($, on) => {
+  const world: World = { agentIds: ['e1', 't1'], agentError: true }
+  let spawned = 'e1'
+  on('agent.spawn', () => ({ model: 'claude-sonnet-4-5', agentId: spawned }))
+  world.foreground = async toolUseId => {
+    await $.agent.spawn({ ...SPAWN, tool_use_id: toolUseId })
+  }
+  const { clock } = setup(on, world)
+  await start($)
+  world.agents = [agentInfo({ id: 'e1', type: 'Err', status: 'running' }), agentInfo({ id: 't1', type: 'Thrown', status: 'running', startTime: NOW + 1 })]
+  await clock.advance(5000)
+  await $.tool.call({ tool: 'Agent', description: 'err', prompt: 'p', subagent_type: 'Err' })
+  // The second call's agent is spawned, then the call throws: its result names no agent.
+  spawned = 't1'
+  world.foreground = async toolUseId => {
+    await $.agent.spawn({ ...SPAWN, tool_use_id: toolUseId })
+    throw new Error('interrupted')
+  }
+  await expect($.tool.call({ tool: 'Agent', description: 'thrown', prompt: 'p', subagent_type: 'Thrown' })).rejects.toThrow()
+  // Both leave the list without a turn end the mod heard: the call alone says how they ended.
+  world.agents = []
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(1).map(row => row.split(' · ')[0])).toEqual(['✘ Thrown', '✘ Err'])
+  await ui.unmount()
+})
+
+test('an agent\'s latest call is forgotten when its Agent call returns, also while the agent list cannot be read', async ($, on) => {
+  const world: World = { agentIds: ['f1'], agents: 'fail' }
+  setup(on, world)
+  await start($)
+  world.foreground = async () => {
+    await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'f1' } as never)
+  }
+  await $.tool.call({ tool: 'Agent', description: 'fore', prompt: 'p', subagent_type: 'Fore' })
+  // The same id works again later and has made no call yet.
+  world.agents = [agentInfo({ id: 'f1', type: 'Fore', status: 'running' })]
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await rows(ui, 'card:f1')).toEqual([expect.stringMatching(/^. Fore · /)])
+  await ui.unmount()
+})
+
+test('an agent-list read that records ends after a newer one did changes nothing', async ($, on) => {
+  // Read A is held once it has read the finished list, at its next state read.
+  let stage = 0
+  let release = (): void => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  on('state.get', async ($, e, next) => {
+    const key = (e as { key?: string }).key
+    if (stage === 1 && key === 'finished') stage = 2
+    else if (stage === 2 && key === 'runs') {
+      stage = 3
+      await hold
+    }
+    return next(e)
+  })
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  // Read A still lists a1 as running, and a2 as ended.
+  world.agents = [agentInfo({ id: 'a1', type: 'Explore', status: 'running' }), agentInfo({ id: 'a2', type: 'Plan', status: 'completed', taskStatus: 'completed' })]
+  stage = 1
+  const older = $.turn.complete({ ...TURN_END, agentId: 'zz' } as never)
+  await clock.settle()
+  expect(stage).toBe(3)
+  // Read B finds both gone and records a1's end.
+  world.agents = []
+  await $.turn.complete({ ...TURN_END, agentId: 'zz' } as never)
+  release()
+  await older
+  // A's older list would take a1 off as live again and add a2.
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(1).map(row => row.split(' · ')[0])).toEqual(['· Explore'])
+  await ui.unmount()
+})
+
+// --- the send-back of 2026-11-25, fix round 1
+
+const QUEUE = { command: 'kitsune:queue', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as const
+
+test('a session that once claimed a run lets go of its record when another session claims a send-back, and never overwrites it', async ($, on) => {
+  const world: World = {}
+  const stores = sessionStores(on, world)
+  const { clock } = setup(on, world)
+  await start($)
+  world.file = { feature: 'alpha', stage: 'build', started: at('11:00'), stages: [entry('build', '11:00')] }
+  world.agentIds = ['b1']
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await turn($, 'b', usage(100, 0, 0, 0), 'b1')
+  world.file = { ...DONE, started: at('11:00'), stages: [entry('build', '11:00', '11:30')] }
+  await clock.advance(5000)
+
+  // Another session runs the send-back while the first one stays open.
+  stores.second()
+  await start($)
+  world.file = { feature: 'alpha', stage: 'fix', started: at('12:00'), prNumber: 7, fixRounds: 1, stages: [entry('fix', '12:00')] }
+  world.agentIds = ['f1']
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder' })
+  await turn($, 'f', usage(7, 0, 0, 0), 'f1')
+  const mine = () => {
+    const record = JSON.parse(world.disk![RECORD]!)
+    return { input: record.usage.input, agents: record.agents.map((agent: { id: string }) => agent.id), passes: record.passes.length }
+  }
+  expect(mine()).toEqual({ input: 107, agents: ['b1', 'f1'], passes: 2 })
+
+  // The first session polls through two stage changes of the other session's pass.
+  stores.first()
+  world.file = { feature: 'alpha', stage: 'review', started: at('12:00'), prNumber: 7, fixRounds: 1, stages: [entry('fix', '12:00', '12:10'), entry('review', '12:10')] }
+  await clock.advance(5000)
+  world.file = { ...DONE, started: at('12:00'), fixRounds: 1, stages: [entry('fix', '12:00', '12:10'), entry('review', '12:10', '12:20')] }
+  await clock.advance(5000)
+  expect(mine()).toEqual({ input: 107, agents: ['b1', 'f1'], passes: 2 })
+})
+
+test('a send-back of a run without a record takes none of a shaping, and the shaping stays for its own feature', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 's', usage(100, 0, 0, 0), 's1')
+  // The shaping is for beta, and it started before alpha's send-back.
+  await writeSpec($, 'beta')
+  world.file = { feature: 'alpha', stage: 'fix', started: at('12:10'), fixRounds: 1, stages: [entry('fix', '12:10')] }
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { ...world.file, stage: 'done', stages: [entry('fix', '12:10', '12:20'), entry('review', '12:20', '12:25')] }
+  await clock.advance(5000)
+  const read = async (): Promise<string[]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = await tiles(ui)
+    await ui.unmount()
+    return shown
+  }
+  expect(await read()).toEqual(['Send-back | 15m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 1 | the limit is 3'])
+  // The shaping is still there for beta's first run. It began at 12:00 and the pass at 12:30.
+  world.file = { feature: 'beta', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { feature: 'beta', stage: 'done', started: at('12:30'), prNumber: 8, stages: [entry('build', '12:30', '12:40')] }
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Start to PR | 40m | pipeline 10m', 'Tokens | 100', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+})
+
+test('a feature the queue starts takes no shaping of another feature, and the queue\'s run of the feature the shaping is for takes it', async ($, on) => {
+  const world: World = {}
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 's', usage(100, 0, 0, 0), 's1')
+  await writeSpec($)
+  await $.command.run({ ...QUEUE, args: 'beta' })
+  await clock.advance(10)
+  expect(seen.submitted.at(-1)).toBe('Run the kitsune pipeline skill for the feature beta.')
+  world.file = { feature: 'beta', stage: 'build', started: at('12:20'), stages: [entry('build', '12:20')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { feature: 'beta', stage: 'done', started: at('12:20'), prNumber: 8, stages: [entry('build', '12:20', '12:30')] }
+  await clock.advance(5000)
+  const read = async (): Promise<string[]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = await tiles(ui)
+    await ui.unmount()
+    return shown
+  }
+  expect(await read()).toEqual(['Start to PR | 10m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 0 | the limit is 3'])
+  // The queue starts alpha too: its first run takes the shaping that is for it.
+  await $.command.run({ ...QUEUE, args: 'alpha' })
+  await clock.advance(10)
+  expect(seen.submitted.at(-1)).toBe('Run the kitsune pipeline skill for the feature alpha.')
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:40'), stages: [entry('build', '12:40')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:40'), prNumber: 7, stages: [entry('build', '12:40', '12:50')] }
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Start to PR | 50m | pipeline 10m', 'Tokens | 100', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+})
+
+test('a turn that ends while the run takes the shaping keeps its tokens in the run', async ($, on) => {
+  let injected = false
+  const world: World = {
+    // Just before the claim drops the shaping, a shaping turn ends.
+    beforeSet: async set => {
+      if (set.key === 'shapings' && Array.isArray(set.value.value) && !set.value.value.length && !injected) {
+        injected = true
+        await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(7, 0, 0, 0) } as never)
+      }
+    },
+  }
+  setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  expect(injected).toBe(true)
+  expect(JSON.parse(world.disk![RECORD]!).usage).toEqual({ input: 7, output: 0, cacheRead: 0, cacheWrite: 0 })
+})
+
+test('a record caught half written leaves the counts a session that does not own the run already had', async ($, on) => {
+  const record = JSON.stringify({ feature: 'alpha', passes: [], usage: { input: 5, output: 0, cacheRead: 0, cacheWrite: 0 }, agents: [{ id: 'a', part: 'build' }] })
+  const world: World = { file: { ...DONE, stages: [entry('build', '11:00', '11:30')] }, disk: { [RECORD]: record } }
+  const { clock } = setup(on, world)
+  await start($)
+  const read = async (): Promise<string[]> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const shown = (await tiles(ui)).slice(1, 3)
+    await ui.unmount()
+    return shown
+  }
+  expect(await read()).toEqual(['Tokens | 5', 'Agents | 1'])
+  world.disk![RECORD] = record.slice(0, 40)
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Tokens | 5', 'Agents | 1'])
+  // A file that is gone is no record.
+  delete world.disk![RECORD]
+  await clock.advance(5000)
+  expect(await read()).toEqual(['Tokens | not recorded', 'Agents | not recorded'])
+})
+
+test('a denial during a run named with a slash or a dot pair writes no log file', async ($, on) => {
+  const world: World = { file: { feature: '../x', stage: 'build', started: at('11:59'), stages: [entry('build', '11:59')] }, deny: 'Review gate: nothing reviewed' }
+  const { seen } = setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The pane still has the line.
+  expect((await ui.find({ type: 'Text', text: /Review gate/ }))?.text).toContain('git commit -m x')
+  await ui.unmount()
+  expect(seen.writes).toEqual([])
+})
+
+test('an agent turn reaches the engine before the mod counts it', async ($, on) => {
+  let hold: Promise<void> | null = null
+  const world: World = {
+    turnStarts: [],
+    beforeSet: async set => {
+      if (set.key === 'shapings' && hold) await hold
+    },
+  }
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  // The count waits on the state: the engine already has the turn.
+  let release = (): void => {}
+  hold = new Promise<void>(resolve => (release = resolve))
+  const starting = $.turn.start({ turnId: 's', agentId: 's1' } as never)
+  await clock.settle()
+  expect(world.turnStarts).toEqual(['s'])
+  release()
+  await starting
+  hold = null
+  await $.turn.complete({ ...TURN_END, turnId: 's', agentId: 's1', usage: usage(1, 2, 3, 4) } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
+  expect(JSON.parse(world.disk![RECORD]!).usage).toEqual({ input: 1, output: 2, cacheRead: 3, cacheWrite: 4 })
+})
+
+test('an agent that left the list in an older read that a newer one superseded is still recorded as ended', async ($, on) => {
+  let stage = 0
+  let release = (): void => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  on('state.get', async ($, e, next) => {
+    const key = (e as { key?: string }).key
+    if (stage === 1 && key === 'finished') stage = 2
+    else if (stage === 2 && key === 'runs') {
+      stage = 3
+      await hold
+    }
+    return next(e)
+  })
+  const world: World = { agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock } = setup(on, world)
+  await start($)
+  // Read A already finds a1 gone and is held. Read B finds it gone too and runs through.
+  world.agents = []
+  stage = 1
+  const older = $.turn.complete({ ...TURN_END, agentId: 'zz' } as never)
+  await clock.settle()
+  expect(stage).toBe(3)
+  await $.turn.complete({ ...TURN_END, agentId: 'zz' } as never)
+  release()
+  await older
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(1).map(row => row.split(' · ')[0])).toEqual(['· Explore'])
+  await ui.unmount()
+})
+
+// --- the send-back of 2026-11-25, fix round 2: R125 to R127
+
+const SHAPE_BETA = { text: '/kitsune:feature beta', command: { name: 'kitsune:feature', args: 'beta' } } as never
+const BETA_RECORD = '/repo/.git/ranger/run-logs/beta.json'
+const recordOf = (world: World, path = RECORD) => JSON.parse(world.disk![path]!)
+const spawn = ($: Engine, type: string) => $.tool.call({ tool: 'Agent', description: type, prompt: 'p', subagent_type: `kitsune:${type}` })
+
+// Beta's first run, which Max starts: it takes the shaping that stayed open, and its record shows what that held.
+const runBeta = async ($: Engine, world: World, from: string): Promise<void> => {
+  world.file = { feature: 'beta', stage: 'build', started: at(from), stages: [entry('build', from)] }
+  await spawn($, 'builder')
+}
+
+test('a send-back Max starts while another feature is shaped counts its main turn for its own run, not for the shaping', async ($, on) => {
+  const world: World = { file: DONE, pr: { state: 'OPEN' } }
+  const { clock, own } = setup(on, world)
+  await own($)
+  await $.prompt.submit(SHAPE_BETA)
+  await turn($, 'm0', usage(100, 0, 0, 0))
+  await writeSpec($, 'beta')
+  // The send-back's main turn begins while beta's shaping is open, so it begins as the shaping's.
+  await $.turn.start({ turnId: 'm1' } as never)
+  world.file = { feature: 'alpha', stage: 'fix', started: at('12:05'), prNumber: 7, fixRounds: 1, stages: [entry('fix', '12:05')] }
+  world.agentIds = ['f1']
+  await spawn($, 'builder')
+  await turn($, 'f', usage(10, 0, 0, 0), 'f1')
+  world.file = { ...world.file, stage: 'done', stages: [entry('fix', '12:05', '12:10')] }
+  await clock.advance(5000)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(5000, 0, 0, 0) } as never)
+  expect(recordOf(world).usage.input).toBe(5010)
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD).usage.input).toBe(100)
+})
+
+test('a retro the mod submits while another feature is shaped counts for no shaping, and neither does its agent', async ($, on) => {
+  const world: World = { file: DONE, pr: MERGED }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await $.prompt.submit(SHAPE_BETA)
+  await turn($, 'm0', usage(100, 0, 0, 0))
+  await writeSpec($, 'beta')
+  await clock.advance(TWO_MINUTES)
+  expect(seen.submitted.at(-1)).toBe(RETRO)
+  await $.turn.start({ turnId: 'rt' } as never)
+  world.agentIds = ['r1']
+  await $.tool.call({ tool: 'Agent', description: 'retro', prompt: 'the feature alpha', subagent_type: 'kitsune:retro' })
+  await turn($, 'r', usage(7, 0, 0, 0), 'r1')
+  await $.turn.complete({ ...TURN_END, turnId: 'rt', usage: usage(5000, 0, 0, 0) } as never)
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ usage: { input: 100 }, agents: [] })
+})
+
+test('a shaping that starts while a run without one is on is not that run\'s, and its own feature\'s first run takes it', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] } }
+  const { clock } = setup(on, world)
+  await start($)
+  await spawn($, 'builder')
+  await clock.advance(5 * 60 * 1000)
+  await $.prompt.submit(SHAPE_BETA)
+  await writeSpec($, 'beta')
+  world.file = { feature: 'alpha', stage: 'review', started: at('12:00'), stages: [entry('build', '12:00', '12:05'), entry('review', '12:05')] }
+  await spawn($, 'reviewer')
+  expect(recordOf(world).shapingStarted).toBeUndefined()
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:00'), prNumber: 7, stages: [entry('build', '12:00', '12:05'), entry('review', '12:05', '12:10')] }
+  await clock.advance(5000)
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD).shapingStarted).toBe(at('12:05'))
+})
+
+test('a run whose first claim comes after a shaping for its feature that started during its pass takes none of it', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] } }
+  const { clock } = setup(on, world)
+  await start($)
+  await clock.advance(5 * 60 * 1000)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  await spawn($, 'builder')
+  expect(recordOf(world).shapingStarted).toBeUndefined()
+})
+
+test('a run the queue starts takes the shaping that is for its feature, also when a reload comes between the submit and its first claim, and a later claim takes none', async ($, on) => {
+  const world: World = {}
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await $.prompt.submit(SHAPE_BETA)
+  await turn($, 'm0', usage(100, 0, 0, 0))
+  await writeSpec($, 'beta')
+  await $.command.run({ ...QUEUE, args: 'beta' })
+  await clock.advance(10)
+  expect(seen.submitted.at(-1)).toBe('Run the kitsune pipeline skill for the feature beta.')
+  // The reload forgets the module's memory, not the session's state.
+  await start($)
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+  // A second shaping for beta opens, before beta's pass started, and a later claim of that pass takes none of it.
+  await clock.advance(10 * 60 * 1000)
+  await $.prompt.submit(SHAPE_BETA)
+  await writeSpec($, 'beta')
+  await start($)
+  world.file = { feature: 'beta', stage: 'review', started: at('12:20'), stages: [entry('build', '12:20', '12:30'), entry('review', '12:30')] }
+  await spawn($, 'reviewer')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+})
+
+test('a send-back the watcher submits takes no shaping of another feature, also before its file names a stage entry', async ($, on) => {
+  const world: World = { file: DONE, pr: { state: 'OPEN', comments: [OWNER_COMMENT] } }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  // A run from before the record: no file to add the send-back to.
+  delete world.disk![RECORD]
+  await $.prompt.submit(SHAPE_BETA)
+  await writeSpec($, 'beta')
+  await clock.advance(TWO_MINUTES)
+  expect(seen.submitted.at(-1)).toBe(SEND_BACK)
+  world.file = { feature: 'alpha', stage: 'fix', started: at('12:05'), prNumber: 7, fixRounds: 1, stages: [] }
+  await spawn($, 'builder')
+  expect(recordOf(world)).toMatchObject({ passes: [{ started: at('12:05') }] })
+  expect(recordOf(world).shapingStarted).toBeUndefined()
+})
+
+test('a shaping agent\'s turn that ends while the run takes the shaping lands in the run, once', async ($, on) => {
+  const world: World = {}
+  let armed = false
+  // The run takes the shaping between the turn end's read of the shaping and its update.
+  on('state.get', async (_, e, next) => {
+    const value = await next(e)
+    if (armed && (e as { key?: string }).key === 'shapings') {
+      armed = false
+      world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+      await spawn($, 'builder')
+    }
+    return value
+  })
+  setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  await $.turn.start({ turnId: 's', agentId: 's1' } as never)
+  armed = true
+  await $.turn.complete({ ...TURN_END, turnId: 's', agentId: 's1', usage: usage(7, 0, 0, 0) } as never)
+  expect(armed).toBe(false)
+  expect(recordOf(world)).toMatchObject({ usage: { input: 7 }, agents: [{ id: 's1', part: 'shape' }] })
+})
+
+test('an agent turn that ends while a later agent claims the run keeps its tokens', async ($, on) => {
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }, agentIds: ['b1', 'r1'] }
+  let armed = false
+  // The claim reads the shaping after it read the run: the builder's turn ends right there.
+  on('state.get', async (_, e, next) => {
+    if (armed && (e as { key?: string }).key === 'shapings') {
+      armed = false
+      await $.turn.complete({ ...TURN_END, turnId: 'b', agentId: 'b1', usage: usage(9, 0, 0, 0) } as never)
+    }
+    return next(e)
+  })
+  setup(on, world)
+  await start($)
+  await spawn($, 'builder')
+  await $.turn.start({ turnId: 'b', agentId: 'b1' } as never)
+  world.file = { feature: 'alpha', stage: 'review', started: at('12:00'), stages: [entry('build', '12:00', '12:10'), entry('review', '12:10')] }
+  armed = true
+  await spawn($, 'reviewer')
+  expect(armed).toBe(false)
+  expect(recordOf(world).usage.input).toBe(9)
+})
+
+test('a stale state file of an older pass is ordered by its start, so the first pass and the shaping time stay right', async ($, on) => {
+  const record = {
+    feature: 'alpha',
+    shapingStarted: at('10:30'),
+    passes: [
+      { started: at('11:00'), stages: [entry('build', '11:00', '11:30')] },
+      { started: at('13:00'), stages: [entry('fix', '13:00', '13:10')] },
+    ],
+    usage: {},
+    agents: [],
+  }
+  setup(on, { file: { ...DONE, stages: [entry('build', '11:00', '11:30')] }, disk: { [RECORD]: JSON.stringify(record) } })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // 30 of shaping, 30 of the first pass and 10 of the send-back.
+  expect((await tiles(ui))[0]).toBe('Start to PR | 1h10m | pipeline 40m')
+  await ui.unmount()
+})
+
+test('an agent turn whose agent-list bookkeeping throws at its start still counts for what was on at that start', async ($, on) => {
+  const world: World = { turnStarts: [] }
+  setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  // The next read of the agent list answers an entry that is no agent, so the mod's own code throws on it.
+  let broken = true
+  world.agents = () => {
+    if (!broken) return []
+    broken = false
+    return [null as never]
+  }
+  await $.turn.start({ turnId: 's', agentId: 's1' } as never)
+  expect(broken).toBe(false)
+  expect(world.turnStarts).toEqual(['s'])
+  // The run starts and takes the shaping before the turn ends: the turn began as the shaping's, so its agent is a shaping one.
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await $.turn.complete({ ...TURN_END, turnId: 's', agentId: 's1', usage: usage(7, 0, 0, 0) } as never)
+  expect(recordOf(world)).toMatchObject({ usage: { input: 7 }, agents: [{ id: 's1', part: 'shape' }] })
+})
+
+// --- the send-back of 2026-11-25, fix round 3
+
+test('the main turn in which the model starts the feature skill counts for the shaping', async ($, on) => {
+  const world: World = {}
+  setup(on, world)
+  await start($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  await $.tool.call({ tool: 'Skill', skill: 'kitsune:feature' } as never)
+  await writeSpec($)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(100, 0, 0, 0) } as never)
+  await $.turn.start({ turnId: 'm2' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await $.turn.complete({ ...TURN_END, turnId: 'm2', usage: usage(1, 0, 0, 0) } as never)
+  expect(recordOf(world).usage.input).toBe(101)
+})
+
+test('the main turn of a typed feature skill counts for the shaping, though the engine starts it before the prompt hook returns', async ($, on) => {
+  const world: World = {}
+  setup(on, world)
+  await start($)
+  // The engine starts the prompt's turn inside the prompt hook's `next`, so the turn begins before the shaping does.
+  await $.turn.start({ turnId: 'm1' } as never)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(100, 0, 0, 0) } as never)
+  await $.turn.start({ turnId: 'm2' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  await $.turn.complete({ ...TURN_END, turnId: 'm2', usage: usage(1, 0, 0, 0) } as never)
+  expect(recordOf(world)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 101 } })
+})
+
+test('a typed feature skill that a hook beneath drops starts no shaping', async ($, on) => {
+  const world: World = { drops: 1 }
+  setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:20'), stages: [entry('build', '12:20')] }
+  await spawn($, 'builder')
+  expect(recordOf(world).shapingStarted).toBeUndefined()
+})
+
+test('a retro the mod submits counts for no shaping, also after a reload in the middle of its turn', async ($, on) => {
+  const world: World = { file: DONE, pr: MERGED }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await $.prompt.submit(SHAPE_BETA)
+  await turn($, 'm0', usage(100, 0, 0, 0))
+  await writeSpec($, 'beta')
+  await clock.advance(TWO_MINUTES)
+  expect(seen.submitted.at(-1)).toBe(RETRO)
+  await $.turn.start({ turnId: 'rt' } as never)
+  await start($)
+  world.agentIds = ['r1']
+  await $.tool.call({ tool: 'Agent', description: 'retro', prompt: 'the feature alpha', subagent_type: 'kitsune:retro' })
+  await turn($, 'r', usage(7, 0, 0, 0), 'r1')
+  await $.turn.complete({ ...TURN_END, turnId: 'rt', usage: usage(5000, 0, 0, 0) } as never)
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ usage: { input: 100 }, agents: [] })
+})
+
+test('a queued run that stops before any claim leaves its feature free to take a shaping when Max starts it later', async ($, on) => {
+  const world: World = {}
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await $.command.run({ ...QUEUE, args: 'alpha' })
+  await clock.advance(10)
+  expect(seen.submitted.at(-1)).toBe('Run the kitsune pipeline skill for the feature alpha.')
+  await $.turn.start({ turnId: 'q' } as never)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:01'), stages: [entry('build', '12:01')] }
+  await clock.advance(5000)
+  world.file = { feature: 'alpha', stage: 'stopped', started: at('12:01'), stages: [entry('build', '12:01', '12:02')] }
+  await clock.advance(5000)
+  await $.turn.complete({ ...TURN_END, turnId: 'q' } as never)
+  // Max shapes alpha and starts its first run himself.
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  world.file = { feature: 'alpha', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  await spawn($, 'builder')
+  expect(recordOf(world).shapingStarted).toBeDefined()
+})
+
+test('a session whose state file moved to another feature never writes its older record over a pass another session wrote', async ($, on) => {
+  const world: World = {}
+  const stores = sessionStores(on, world)
+  setup(on, world)
+  await start($)
+  world.file = { feature: 'alpha', stage: 'build', started: at('11:00'), stages: [entry('build', '11:00')] }
+  world.agentIds = ['b1']
+  await spawn($, 'builder')
+  await turn($, 'b', usage(100, 0, 0, 0), 'b1')
+  // Another session runs alpha's send-back.
+  stores.second()
+  await start($)
+  world.file = { feature: 'alpha', stage: 'fix', started: at('12:00'), prNumber: 7, fixRounds: 1, stages: [entry('fix', '12:00')] }
+  world.agentIds = ['f1']
+  await spawn($, 'builder')
+  const sent = world.disk![RECORD]
+  expect(recordOf(world).passes).toHaveLength(2)
+  // The first session restarts while the state file names another feature, so it never sees alpha's send-back,
+  // and claims that feature's run.
+  world.file = { feature: 'beta', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
+  stores.first()
+  await start($)
+  await spawn($, 'builder')
+  expect(world.disk![RECORD]).toBe(sent)
+})
+
+test('a claim that finds the record unreadable, with no copy of its own, writes nothing, and the next claim reads it again', async ($, on) => {
+  const record = JSON.stringify({
+    feature: 'alpha',
+    passes: [{ started: at('11:00'), stages: [entry('build', '11:00', '11:30')] }],
+    usage: { input: 5, output: 0, cacheRead: 0, cacheWrite: 0 },
+    agents: [{ id: 'a', part: 'build' }],
+  })
+  const half = record.slice(0, 40)
+  const world: World = { file: { feature: 'alpha', stage: 'fix', started: at('12:00'), fixRounds: 1, stages: [entry('fix', '12:00')] }, disk: { [RECORD]: half } }
+  setup(on, world)
+  await start($)
+  await spawn($, 'builder')
+  expect(world.disk![RECORD]).toBe(half)
+  // The other session's write is whole now.
+  world.disk![RECORD] = record
+  world.file = { ...world.file, stage: 'review', stages: [entry('fix', '12:00', '12:10'), entry('review', '12:10')] }
+  await spawn($, 'reviewer')
+  expect(recordOf(world)).toMatchObject({ usage: { input: 5 }, passes: [{ started: at('11:00') }, { started: at('12:00') }] })
+})
+
+test('an older agent-list read that a newer one superseded does not bring back an agent the 30-row cap dropped', async ($, on) => {
+  let stage = 0
+  let release = (): void => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  // Read A is held at its read of the finished list.
+  on('state.get', async ($, e, next) => {
+    if (stage === 1 && (e as { key?: string }).key === 'finished') {
+      stage = 2
+      await hold
+    }
+    return next(e)
+  })
+  const agent = (n: number, status: AgentInfo['status'] = 'completed') =>
+    agentInfo({ id: `e${String(n).padStart(2, '0')}`, type: `T${n}`, status, taskStatus: status === 'completed' ? 'completed' : 'running', startTime: NOW + n * 1000 })
+  const rest = Array.from({ length: 30 }, (_, n) => agent(n + 1))
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  // e40 is listed first, so the cap drops it, though it started after every row the cap keeps.
+  world.agents = [agent(40), ...rest]
+  await clock.advance(5000)
+  // Read A still lists e40 as running. Read B, asked after it, lists it ended, as it is.
+  world.agents = [agent(40, 'running'), ...rest]
+  stage = 1
+  const older = $.turn.complete({ ...TURN_END, agentId: 'zz' } as never)
+  await clock.settle()
+  expect(stage).toBe(2)
+  world.agents = [agent(40), ...rest]
+  await $.turn.complete({ ...TURN_END, agentId: 'zz' } as never)
+  release()
+  await older
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await rows(ui, 'finished'))?.slice(0, 2)).toEqual(['Finished · 30', '✔ T30'])
+  await ui.unmount()
+})
+
+// --- the send-back of 2026-11-25, round 4: a shaping is bound to its feature by name (R128 to R131)
+
+const TEN_MINUTES = 10 * 60 * 1000
+const startAlpha = async ($: Engine, world: World, from: string): Promise<void> => {
+  world.file = { feature: 'alpha', stage: 'build', started: at(from), stages: [entry('build', from)] }
+  await spawn($, 'builder')
+}
+
+for (const path of [
+  '/repo/docs/specs/alpha/spec.md',
+  'docs/specs/alpha/spec.md',
+  `${WORKTREE}/docs/specs/alpha/plan.md`,
+  '/repo/docs/specs/alpha/intent.md',
+]) {
+  test(`a shaping whose main conversation writes ${path} is for alpha`, async ($, on) => {
+    const world: World = {}
+    setup(on, world)
+    await start($)
+    await $.prompt.submit(FEATURE)
+    await writeSpec($, 'alpha', path)
+    await startAlpha($, world, '12:30')
+    expect(recordOf(world).shapingStarted).toBe(new Date(NOW).toISOString())
+  })
+}
+
+// Each write must leave the shaping for no feature: then the feature skill started again keeps it and its start (R130),
+// where a shaping that is for a feature would give way to a new one ten minutes later (R129).
+const unbound: Array<[string, Record<string, unknown>]> = [
+  ['a write by an agent', { tool: 'Write', file_path: '/repo/docs/specs/beta/spec.md', content: 'x', agentId: 'a1' }],
+  ['an edit by an agent', { tool: 'Edit', file_path: 'docs/specs/beta/spec.md', old_string: 'a', new_string: 'b', agentId: 'a1' }],
+  ['a shell command', { tool: 'Bash', command: 'echo x > docs/specs/beta/spec.md' }],
+  ['a read', { tool: 'Read', file_path: '/repo/docs/specs/beta/spec.md' }],
+  ['a write outside docs/specs', { tool: 'Write', file_path: '/repo/docs/beta/spec.md', content: 'x' }],
+  ['a write into the specs folder itself', { tool: 'Write', file_path: '/repo/docs/specs/beta', content: 'x' }],
+  ['a write into _template', { tool: 'Write', file_path: '/repo/docs/specs/_template/spec.md', content: 'x' }],
+  ['a write into a folder whose name fails the name check', { tool: 'Write', file_path: 'docs/specs/.beta/spec.md', content: 'x' }],
+  ['a write into a folder with a space in its name', { tool: 'Write', file_path: 'docs/specs/be ta/spec.md', content: 'x' }],
+  // R133
+  ['an edit of rulings.md', { tool: 'Edit', file_path: '/repo/docs/specs/beta/rulings.md', old_string: 'a', new_string: 'b\n\n## Blockers\n' }],
+  ['a write of another file name in the folder', { tool: 'Write', file_path: '/repo/docs/specs/beta/notes.md', content: 'x' }],
+  ['a write of a file that only ends like spec.md', { tool: 'Write', file_path: '/repo/docs/specs/beta/old-spec.md', content: 'x' }],
+  // R134
+  ['a write whose path holds a .. part', { tool: 'Write', file_path: '/repo/docs/specs/x/../beta/spec.md', content: 'x' }],
+  ['a write whose .. parts lead back into a spec file', { tool: 'Write', file_path: '/repo/docs/specs/x/../../docs/specs/beta/spec.md', content: 'x' }],
+]
+for (const [what, call] of unbound) {
+  test(`${what} binds the shaping to no feature`, async ($, on) => {
+    const world: World = {}
+    const { clock } = setup(on, world)
+    await start($)
+    await $.prompt.submit(FEATURE)
+    await $.tool.call(call as never)
+    await clock.advance(TEN_MINUTES)
+    await $.prompt.submit(FEATURE)
+    await writeSpec($)
+    await startAlpha($, world, '12:30')
+    expect(recordOf(world).shapingStarted).toBe(new Date(NOW).toISOString())
+  })
+}
+
+// R132: a later write into another feature's folder does not move the shaping.
+test('a shaping that wrote alpha\'s spec and then beta\'s is for alpha only', async ($, on) => {
+  const world: World = {}
+  setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 's', usage(100, 0, 0, 0))
+  await writeSpec($)
+  await writeSpec($, 'beta')
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ usage: { input: 0 }, agents: [] })
+  expect(recordOf(world, BETA_RECORD).shapingStarted).toBeUndefined()
+  world.file = { feature: 'beta', stage: 'done', started: at('12:20'), prNumber: 8, stages: [entry('build', '12:20', '12:30')] }
+  await startAlpha($, world, '12:40')
+  expect(recordOf(world)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+})
+
+// The pipeline's first step adds `## Blockers` to rulings.md of the feature it runs, while the newest open shaping is
+// another feature's. Each shaping stays with its own feature.
+test('the pipeline of alpha adding ## Blockers to alpha\'s rulings.md leaves beta\'s shaping to beta', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 'a1', usage(100, 0, 0, 0))
+  await writeSpec($)
+  await clock.advance(TEN_MINUTES)
+  await $.prompt.submit(SHAPE_BETA)
+  await turn($, 'b1', usage(20, 0, 0, 0))
+  await writeSpec($, 'beta')
+  await clock.advance(TEN_MINUTES)
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/docs/specs/alpha/rulings.md', old_string: 'x', new_string: 'x\n\n## Blockers\n' } as never)
+  await startAlpha($, world, '12:30')
+  expect(recordOf(world)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:30'), stages: [entry('build', '12:30', '12:40')] }
+  await clock.advance(5000)
+  await runBeta($, world, '12:50')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ shapingStarted: at('12:10'), usage: { input: 20 } })
+})
+
+test('a write the engine refuses binds the shaping to no feature', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  world.deny = 'refused'
+  await writeSpec($, 'beta')
+  world.deny = undefined
+  await clock.advance(TEN_MINUTES)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  await startAlpha($, world, '12:30')
+  expect(recordOf(world).shapingStarted).toBe(new Date(NOW).toISOString())
+})
+
+test('a first pass of another feature takes none of a shaping for alpha, and alpha\'s later first pass takes it', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 's', usage(100, 0, 0, 0))
+  await writeSpec($)
+  await runBeta($, world, '12:20')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ usage: { input: 0 }, agents: [] })
+  expect(recordOf(world, BETA_RECORD).shapingStarted).toBeUndefined()
+  world.file = { feature: 'beta', stage: 'done', started: at('12:20'), prNumber: 8, stages: [entry('build', '12:20', '12:30')] }
+  await clock.advance(5000)
+  await startAlpha($, world, '12:40')
+  expect(recordOf(world)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+})
+
+test('a queued run that stops before writing a state file leaves the shaping Max then writes alpha\'s spec in to alpha, and a later first run of beta takes none', async ($, on) => {
+  const world: World = {}
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await $.command.run({ ...QUEUE, args: 'alpha' })
+  await clock.advance(10)
+  expect(seen.submitted.at(-1)).toBe('Run the kitsune pipeline skill for the feature alpha.')
+  // The pipeline stops at "spec not approved": no state file.
+  await $.turn.start({ turnId: 'q' } as never)
+  await clock.advance(5000)
+  await $.turn.complete({ ...TURN_END, turnId: 'q' } as never)
+  await clock.advance(60000)
+  // Max shapes alpha as the skill told him, then starts it himself.
+  await $.prompt.submit(FEATURE)
+  await turn($, 's1', usage(500, 0, 0, 0))
+  await writeSpec($)
+  await clock.advance(60000)
+  await startAlpha($, world, '12:03')
+  // The skill started 10 ms, 5 s and a minute after noon.
+  expect(recordOf(world)).toMatchObject({ shapingStarted: '2026-10-30T12:01:05.010Z', usage: { input: 500 } })
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:03'), stages: [entry('build', '12:03', '12:04')] }
+  await clock.advance(65000)
+  await runBeta($, world, '12:06')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ usage: { input: 0 } })
+  expect(recordOf(world, BETA_RECORD).shapingStarted).toBeUndefined()
+})
+
+test('a feature skill started while the open shaping is for a feature opens a second shaping, turns from then count for it, and each feature takes its own', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 'm0', usage(100, 0, 0, 0))
+  await writeSpec($)
+  await clock.advance(TEN_MINUTES)
+  // The typed skill's turn begins before the prompt hook returns, while alpha's shaping is the open one.
+  await $.turn.start({ turnId: 'm1' } as never)
+  await $.prompt.submit(SHAPE_BETA)
+  await writeSpec($, 'beta')
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(20, 0, 0, 0) } as never)
+  await turn($, 'm2', usage(3, 0, 0, 0))
+  await startAlpha($, world, '12:30')
+  expect(recordOf(world)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:30'), stages: [entry('build', '12:30', '12:40')] }
+  await clock.advance(5000)
+  await runBeta($, world, '12:50')
+  expect(recordOf(world, BETA_RECORD)).toMatchObject({ shapingStarted: at('12:10'), usage: { input: 23 } })
+})
+
+test('a stored state of the older version loads: its single shaping and the features its mod value marked are ignored', async ($, on) => {
+  const world: World = {}
+  const stores = sessionStores(on, world)
+  stores.second()
+  const store = world.stores!.maps[1]!
+  store.set('kitsune/mod/', { value: { shape: 'mod-1', value: { started: [{ feature: 'alpha', at: NOW - 1000 }], owed: false, turn: null } }, version: 1 })
+  store.set('kitsune/shaping/', { value: { shape: 'shaping-1', value: { started: at('11:00'), usage: { input: 9, output: 0, cacheRead: 0, cacheWrite: 0 }, agents: [] } }, version: 1 })
+  setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await turn($, 'm0', usage(100, 0, 0, 0))
+  await writeSpec($)
+  await startAlpha($, world, '12:30')
+  expect(recordOf(world)).toMatchObject({ shapingStarted: new Date(NOW).toISOString(), usage: { input: 100 } })
+})
+
+test('a record that stays unreadable counts as none after a few reads, and a claim writes over it', async ($, on) => {
+  const half = '{"feature":"alpha","pas'
+  const world: World = { file: { feature: 'alpha', stage: 'build', started: at('12:00'), stages: [entry('build', '12:00')] }, disk: { [RECORD]: half } }
+  setup(on, world)
+  await start($)
+  await spawn($, 'builder')
+  expect(world.disk![RECORD]).toBe(half)
+  world.file = { ...world.file, stage: 'review', stages: [entry('build', '12:00', '12:10'), entry('review', '12:10')] }
+  await spawn($, 'reviewer')
+  expect(recordOf(world)).toMatchObject({ passes: [{ started: at('12:00') }] })
+})
+
+test('a run whose name gets no file keeps its first pass in the session\'s own record through a send-back', async ($, on) => {
+  const world: World = { file: { feature: '.alpha', stage: 'build', started: at('11:00'), stages: [entry('build', '11:00')] }, agentIds: ['b1', 'f1'] }
+  const { clock } = setup(on, world)
+  await start($)
+  await spawn($, 'builder')
+  await turn($, 'b', usage(100, 0, 0, 0), 'b1')
+  world.file = { feature: '.alpha', stage: 'done', started: at('11:00'), prNumber: 7, stages: [entry('build', '11:00', '11:30')] }
+  await clock.advance(5000)
+  world.file = { feature: '.alpha', stage: 'fix', started: at('12:00'), prNumber: 7, fixRounds: 1, stages: [entry('fix', '12:00')] }
+  await clock.advance(5000)
+  await spawn($, 'builder')
+  world.file = { ...world.file, stage: 'done', stages: [entry('fix', '12:00', '12:10')] }
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await tiles(ui)).slice(0, 2)).toEqual(['Start to PR | 40m', 'Tokens | 100'])
+  await ui.unmount()
+  expect(Object.keys(world.disk!)).toEqual([])
+})
+
+test('a reload in the middle of a shaping turn after the run took the shaping keeps the turn\'s tokens in the run', async ($, on) => {
+  const world: World = {}
+  const { clock } = setup(on, world)
+  await start($)
+  await $.prompt.submit(FEATURE)
+  await writeSpec($)
+  await $.turn.start({ turnId: 'm1' } as never)
+  await startAlpha($, world, '12:30')
+  world.file = { feature: 'alpha', stage: 'done', started: at('12:30'), prNumber: 7, stages: [entry('build', '12:30', '12:40')] }
+  await clock.advance(5000)
+  await start($)
+  await $.turn.complete({ ...TURN_END, turnId: 'm1', usage: usage(50, 0, 0, 0) } as never)
+  expect(recordOf(world).usage.input).toBe(50)
 })

@@ -1,0 +1,17 @@
+Validating marketplace manifest: ~/Code/kitsune/.claude-plugin/marketplace.json
+
+Validating hooks: ~/Code/kitsune/claude/plugins/kitsune/hooks/hooks.json
+
+  ❯ ./register.tsx hooks: session.start, command.run{command=kitsune}, command.run{command=kitsune:queue}, prompt.submit, turn.start, turn.complete, tool.call, agent.spawn, classic.PermissionRequest, ui.render{component=Pane, requestId=kitsune} (default matcher key: plugin)
+  ❯ ./register.tsx answers its own command: command.run{command=kitsune}
+  ❯ ./register.tsx gating hook without .catch: command.run{command=kitsune:queue}
+  ❯ ./register.tsx gating hook without .catch: prompt.submit
+  ❯ ./register.tsx gating hook with .catch: tool.call
+  ❯ ./register.tsx gating hook with .catch: agent.spawn
+  ❯ ./register.tsx gating hook with .catch: classic.PermissionRequest
+  ❯ ./register.tsx calls: $.agent.list (via liveAgents), $.clock.after, $.clock.every, $.clock.now, $.command.register, $.fs.exists (via appendLog, findBrain, housekeeping, readRecord, readState, syncBrain), $.fs.read (via agentFileModel, appendLog, findBrain, readIcon, readRecord, readState, syncBrain), $.fs.write (via appendLog, persist), $.process.run (via findBrain, findGitDir, housekeeping, sendBackBlocked, watchOne), $.prompt.submit (via entered), $.session.cwd (via followCwd), $.state.get, $.state.set, $.ui.invalidate, $.ui.open, $.ui.panes (via paneDrawn), $.ui.resolve, $.ui.status (via refreshStatus), $.ui.toast, $.ui.view
+  ❯ ./register.tsx state writes: kitsune.expanded, kitsune.finished, kitsune.mod, kitsune.opened, kitsune.queue, kitsune.runs, kitsune.shapings
+  ❯ ./register.tsx state reads: kitsune.expanded, kitsune.finished, kitsune.mod, kitsune.opened, kitsune.queue, kitsune.runs, kitsune.shapings
+
+✔ Validation passed
+exit 0
