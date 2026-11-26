@@ -128,7 +128,7 @@ test('/kitsune:queue starts the pipeline when nothing runs', async ($, on) => {
   expect(submitted).toEqual(['Run the kitsune pipeline skill for the feature alpha.'])
 })
 
-// --- the panel (R18) and the watcher (R15, R16)
+// --- the panel and the watcher
 
 const NOW = Date.parse('2026-10-30T12:00:00.000Z')
 const TWO_MINUTES = 120000
@@ -1275,7 +1275,7 @@ test('a by-hand retro in the owning session ends the watch, so the mod sends no 
   expect(seen.commands).toEqual([])
 })
 
-// --- the panel polish (R19 to R21)
+// --- the panel polish
 
 const ACTIVE_FIX = {
   feature: 'alpha',
@@ -1401,7 +1401,7 @@ const turn = async ($: Engine, turnId: string, used: ReturnType<typeof usage>, a
 
 const FEATURE = { text: '/kitsune:feature alpha', command: { name: 'kitsune:feature', args: 'alpha' } } as never
 
-// R128: the main conversation writes a file into the feature's spec folder, so the open shaping is for that feature.
+// The main conversation writes a file into the feature's spec folder, so the open shaping is for that feature.
 const writeSpec = ($: Engine, feature = 'alpha', path = `/repo/docs/specs/${feature}/spec.md`) =>
   $.tool.call({ tool: 'Write', file_path: path, content: 'spec' } as never)
 
@@ -1643,7 +1643,7 @@ const at = (time: string) => `2026-10-30T${time}:00.000Z`
 const entry = (name: string, from: string, to?: string) => ({ name, status: to ? 'done' : 'running', started: at(from), ...(to ? { ended: at(to) } : {}) })
 const GLYPH = '[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]'
 
-// The review loop of R18: two fix rounds, each a fix entry, and a fix running after verify.
+// The review loop: two fix rounds, each a fix entry, and a fix running after verify.
 const LOOP = {
   feature: 'alpha',
   stage: 'fix',
@@ -4294,7 +4294,8 @@ test('the time tile of a first run without a PR and without a known shaping star
   await ui.unmount()
 })
 
-// R135: a record with no shaping start says Pipeline, with a PR and without one. A shaping start keeps R110 and R111.
+// A record with no shaping start says Pipeline, with a PR and without one. A shaping start keeps Start to PR and
+// Start to stop.
 const labelOf = async ($: Engine, on: On, file: Record<string, unknown>, record: Record<string, unknown>): Promise<string> => {
   setup(on, { file, disk: { [RECORD]: JSON.stringify(record) } })
   await start($)
@@ -4979,7 +4980,7 @@ test('an agent that left the list in an older read that a newer one superseded i
   await ui.unmount()
 })
 
-// --- the send-back of 2026-11-25, fix round 2: R125 to R127
+// --- which run takes a shaping, and which feature a turn counts for
 
 const SHAPE_BETA = { text: '/kitsune:feature beta', command: { name: 'kitsune:feature', args: 'beta' } } as never
 const BETA_RECORD = '/repo/.git/ranger/run-logs/beta.json'
@@ -5360,7 +5361,7 @@ test('an older agent-list read that a newer one superseded does not bring back a
   await ui.unmount()
 })
 
-// --- the send-back of 2026-11-25, round 4: a shaping is bound to its feature by name (R128 to R131)
+// --- a shaping is bound to its feature by name
 
 const TEN_MINUTES = 10 * 60 * 1000
 const startAlpha = async ($: Engine, world: World, from: string): Promise<void> => {
@@ -5385,8 +5386,8 @@ for (const path of [
   })
 }
 
-// Each write must leave the shaping for no feature: then the feature skill started again keeps it and its start (R130),
-// where a shaping that is for a feature would give way to a new one ten minutes later (R129).
+// Each write must leave the shaping for no feature: then the feature skill started again keeps it and its start,
+// where a shaping that is for a feature would give way to a new one ten minutes later.
 const unbound: Array<[string, Record<string, unknown>]> = [
   ['a write by an agent', { tool: 'Write', file_path: '/repo/docs/specs/beta/spec.md', content: 'x', agentId: 'a1' }],
   ['an edit by an agent', { tool: 'Edit', file_path: 'docs/specs/beta/spec.md', old_string: 'a', new_string: 'b', agentId: 'a1' }],
@@ -5397,11 +5398,11 @@ const unbound: Array<[string, Record<string, unknown>]> = [
   ['a write into _template', { tool: 'Write', file_path: '/repo/docs/specs/_template/spec.md', content: 'x' }],
   ['a write into a folder whose name fails the name check', { tool: 'Write', file_path: 'docs/specs/.beta/spec.md', content: 'x' }],
   ['a write into a folder with a space in its name', { tool: 'Write', file_path: 'docs/specs/be ta/spec.md', content: 'x' }],
-  // R133
+  // only the three files of the feature skill bind
   ['an edit of rulings.md', { tool: 'Edit', file_path: '/repo/docs/specs/beta/rulings.md', old_string: 'a', new_string: 'b\n\n## Blockers\n' }],
   ['a write of another file name in the folder', { tool: 'Write', file_path: '/repo/docs/specs/beta/notes.md', content: 'x' }],
   ['a write of a file that only ends like spec.md', { tool: 'Write', file_path: '/repo/docs/specs/beta/old-spec.md', content: 'x' }],
-  // R134
+  // a path with a .. part binds nothing
   ['a write whose path holds a .. part', { tool: 'Write', file_path: '/repo/docs/specs/x/../beta/spec.md', content: 'x' }],
   ['a write whose .. parts lead back into a spec file', { tool: 'Write', file_path: '/repo/docs/specs/x/../../docs/specs/beta/spec.md', content: 'x' }],
 ]
@@ -5420,7 +5421,7 @@ for (const [what, call] of unbound) {
   })
 }
 
-// R132: a later write into another feature's folder does not move the shaping.
+// A later write into another feature's folder does not move the shaping.
 test('a shaping that wrote alpha\'s spec and then beta\'s is for alpha only', async ($, on) => {
   const world: World = {}
   setup(on, world)

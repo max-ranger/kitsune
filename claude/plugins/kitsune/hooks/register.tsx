@@ -387,7 +387,7 @@ const goodName = (feature: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.te
 const runFile = (feature: string, extension: 'json' | 'log'): string | null =>
   goodName(feature) ? `${commonDir || '.git'}/ranger/run-logs/${feature}.${extension}` : null
 
-// R128, R133, R134: the file tools that write a file, and the feature whose spec file a path is. Read takes a path too and
+// The file tools that write a file, and the feature whose spec file a path is. Read takes a path too and
 // writes nothing. The path may be absolute or relative, and in a worktree the repo root is another one, so the file is
 // found by its own parts, `docs/specs/<name>/<file>`. Only the three files the feature skill writes bind: `rulings.md`
 // does not, since the pipeline's own first step writes it. A name that fails the record's name check binds nothing,
@@ -723,10 +723,10 @@ async function paneDrawn($: EngineInterface): Promise<boolean> {
 // A session owns a run when its own Agent call spawns a kitsune: agent while the file names that run
 // as running. A finished run's file left in the checkout gives nobody its PR.
 // The owner keeps the feature's record: the one it already keeps, else the file another session wrote, else a new one.
-// R125: a run takes the open shapings that are for its feature (R128) only at the claim that gives its record its
+// A run takes the open shapings that are for its feature only at the claim that gives its record its
 // first pass, and only those that started before that pass. Every later claim takes none. A send-back (its first
-// stage entry is a fix) takes none (R122). Who started the run does not matter (R123).
-// R127: the main turn under way started this pass, so it counts for this run, whatever it counted for before.
+// stage entry is a fix) takes none. Who started the run does not matter.
+// The main turn under way started this pass, so it counts for this run, whatever it counted for before.
 async function claim($: EngineInterface): Promise<void> {
   await sync($)
   const file = await readPipelineFile($)
@@ -815,11 +815,11 @@ async function retargetMain($: EngineInterface, to: (main: MainTurn) => Target |
 
 const FEATURE_SKILL = 'kitsune:feature'
 
-// The feature skill started. R130: an open shaping that is for no feature yet keeps its start, since the skill started
-// again before any spec was written is the same shaping. R129: once the newest one is for a feature, a new one opens.
-// R114: the main turn under way began before the shaping, so it counted for nothing. It is the turn that started the
+// The feature skill started. An open shaping that is for no feature yet keeps its start, since the skill started
+// again before any spec was written is the same shaping. Once the newest one is for a feature, a new one opens.
+// The main turn under way began before the shaping, so it counted for nothing. It is the turn that started the
 // skill, and the skill asks its rounds inside it, so it counts for the shaping now, unless the mod submitted it.
-// A new shaping takes that turn from an older one too, since the newest open shaping is the one turns count for (R131).
+// A new shaping takes that turn from an older one too, since the newest open shaping is the one turns count for.
 // A failure leaves the prompt and the call alone.
 async function startShaping($: EngineInterface, at?: number): Promise<void> {
   try {
@@ -838,7 +838,7 @@ async function startShaping($: EngineInterface, at?: number): Promise<void> {
   }
 }
 
-// R128, R132: the main conversation wrote one of the feature skill's files for `feature`. The newest open shaping is for
+// The main conversation wrote one of the feature skill's files for `feature`. The newest open shaping is for
 // it, unless it is already for a feature. A failure leaves the call alone.
 async function bindShaping($: EngineInterface, feature: string): Promise<void> {
   try {
@@ -858,8 +858,8 @@ const turns = new Map<string, Target | null>()
 
 const turnKey = (e: { agentId?: string; turnId: string }): string => `${e.agentId ?? ''}/${e.turnId}`
 
-// R126: what a turn that starts now counts for, one feature: the active run this session writes, else the newest open
-// shaping (R131). Its end adds its tokens there once. While a main turn the mod submitted (a send-back, the queue's
+// What a turn that starts now counts for, one feature: the active run this session writes, else the newest open
+// shaping. Its end adds its tokens there once. While a main turn the mod submitted (a send-back, the queue's
 // pipeline, a retro) is under way, no shaping: it is not Max's shaping.
 async function targetNow($: EngineInterface): Promise<Target | null> {
   const active = activeRun(await read($, runs), await $.clock.now())
@@ -1727,7 +1727,7 @@ export const register: Register = on => {
       ran = await next(e)
       // The model starting the feature skill starts a shaping too, once the call was not refused, from the call's start.
       if (e.tool === 'Skill' && e.agentId === undefined && (e as { skill?: unknown }).skill === FEATURE_SKILL && !ran.deny && !ran.isError) await startShaping($, startedAt)
-      // R128: the main conversation wrote a file into a feature's spec folder. A write an agent made binds nothing.
+      // The main conversation wrote a file into a feature's spec folder. A write an agent made binds nothing.
       const spec = e.agentId === undefined && WRITE_TOOLS.has(e.tool) && !ran.deny && !ran.isError ? specFeature(target(e.tool, e)) : null
       if (spec) await bindShaping($, spec)
     } catch (error) {
