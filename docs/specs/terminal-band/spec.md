@@ -1,0 +1,151 @@
+# Spec: the run in a band above the terminal prompt
+
+Status: approved
+Intent: ./intent.md
+
+## Requirements
+
+Words used below. The band is the mod's row group in the engine's `AbovePrompt` site. A run is live while the mod counts it as active, by the same rule the pane and the status line use. The run card is the pane's card of that run.
+
+### Where the band draws
+
+- R1 On the terminal surface, while a run is live, the mod draws the band.
+- R2 On the desktop surface the mod draws nothing in the band and returns what the hooks beneath answer.
+- R3 On the VS Code surface the mod draws nothing in the band and returns what the hooks beneath answer.
+- R4 On the mobile surface the mod draws nothing in the band and returns what the hooks beneath answer.
+- R5 While a survey holds the band, the mod draws nothing in it.
+- R6 While the Kitsune pane is placed and shown, the mod draws nothing in the band.
+- R7 The band leaves at once when `/kitsune` opens the pane, and within five seconds when the pane becomes shown in any other way.
+- R8 The band is back at once when the Kitsune pane is closed by Max or by a plugin.
+- R52 The band is back within five seconds when the Kitsune pane goes behind another pane, and also when the engine dropped the pane (it closed it with origin `unload`, which raises no `ui.close` for the mod).
+- R9 On an engine that cannot say whether the pane is shown, the band draws.
+
+### When the band draws
+
+- R10 With no live run and no ended run to show, the mod draws nothing in the band.
+- R11 Agents that work outside a pipeline run draw no band.
+- R12 When a run that was live in this session ends, the band shows that run's totals.
+- R13 The totals leave when a prompt is entered that Max wrote (the engine's origin `composer`, `bridge` or `sdk`).
+- R51 A prompt of any other origin, such as a task notification, an idle notice, a scheduled trigger or a prompt the mod submits itself (origin `plugin`), leaves the totals where they are.
+- R14 A prompt the engine drops leaves the totals where they are.
+- R15 A new live run takes the band from the totals of an earlier run.
+- R16 A run that had already ended when the session started or the plugin reloaded shows no totals.
+
+### What the band shows for a live run
+
+- R17 The band is at most three rows, at every width and in every state.
+- R18 Row one holds the feature name, the badge `running` and the run's time.
+- R19 Row one holds the run's tokens once the record has a count above zero, and no token text before that.
+- R20 Row one holds `fix n/3` once a fix round ran, and nothing for zero fix rounds.
+- R21 Row one holds the blocker count when it is above zero, and nothing for zero.
+- R22 Row one says who works, in the status line's words: one working agent as its type and minutes, several as a count, none as nothing.
+- R23 Row one says how many agents wait for Max, in the status line's words and in the warning colour, and nothing when none waits.
+- R24 Rows two and three are the stage bar of the run card: one column per fixed step of the run (five for a feature, four for a send-back), a label over a bar. The run card's `fix n/3` row under the review step is left out, since row one says it.
+- R25 A done step has a check mark, its time and a full bar in the success colour.
+- R26 The running step is bold, has its time and a full bar in the claude colour.
+- R27 A step still to come is dim, has no time and an empty bar.
+- R28 The band has no spinner and no seconds. Every time in it is in whole minutes, and a time under one minute reads `0m`.
+- R29 Two draws within the same minute, with no change to the run, the agents or the width, give the same tree.
+- R30 The feature name passes the same filter as in the pane before it is drawn.
+- R31 Every row is cut at the band's width, never wrapped.
+
+### What the band shows for an ended run
+
+- R32 For a run that ended as `done`, row one holds the feature name, the badge `done`, the run's total time, its tokens, `fix n/3` when a fix round ran and the blocker count when above zero.
+- R33 For a `done` run with time above zero, row two is the where-the-time-went bar of the run card: one segment per part that took time, each as wide as its share, in the run card's colours.
+- R34 For a `done` run with time above zero, row three names each part with its time, in one row.
+- R35 A `done` run whose time is zero shows row one alone.
+- R36 A run that is `merged` while its totals show is drawn as a `done` run, with the badge `merged`.
+- R37 For a run that ended as `stopped`, row one has the badge `stopped` in the warning tone, and rows two and three are the stage bar with the interrupted step marked as in the run card.
+- R38 An ended run without a record says `tokens not recorded` in row one.
+
+### Agreement
+
+- R39 For the same state and the same time, the band's tokens, fix rounds, blockers, step names and step statuses are those of the run card.
+- R40 For the same state and the same time, every time in the band that is one minute or more equals the run card's.
+- R41 For the same state and the same time, the band's words for working and waiting agents are the status line's.
+- R42 The status line entry is unchanged, with the band drawn or not.
+
+### The waits for you mark
+
+- R43 When a call that waited for Max is allowed and starts to run, that call no longer marks its agent as waiting, in the pane, the status line and the band.
+- R44 A call that is refused, or ends, clears the mark as before.
+- R45 The mod's hook on the start of a call passes the call on unchanged and returns what the tool returned.
+- R46 When the hook's own bookkeeping fails, the tool still runs, exactly once.
+
+### Failure and engines
+
+- R47 When the mod cannot read the run state while drawing the band, it draws nothing in the band, and the prompt and the pane are unaffected.
+- R48 The mod loads, validates and passes its tests on the terminal CLI 2.1.333 and on the desktop app's engine.
+- R49 Every test of the pane that passed before passes unchanged.
+
+### Docs
+
+- R50 The README's paragraph on the mod and the plugin's description name the band. The plugin version is 4.6.0.
+
+## Design
+
+One more `ui.render` hook, on the `AbovePrompt` component. It answers with a column of at most three rows, or passes with `next(e)` when the band has nothing to show. It reads what the pane's hook reads: the runs in the session's state, the feature's record inside them, the module's last known working agents and the wait marks. It makes no call to the agent list of its own.
+
+The pane's drawing helpers (a row of styled parts cut at a width, a bar, the stage bar, the where-the-time-went bar and its legend) move out of the pane's hook so both hooks call the same code. The stage bar takes how a time is written and whether the running step spins: the pane keeps seconds and the spinner, the band asks for whole minutes and no spinner. Moving them changes nothing the pane draws.
+
+Which ended run the band shows is module memory: the id of the latest run seen live since the session started or the plugin reloaded. A prompt of one of the three origins R13 names, entered while no run is live clears it. Before it looks for a live run, the mod reads the run state as the poll does, so a run another session drives that ended within the last five seconds counts as ended. The origins are named one by one, so a kind the engine adds later clears nothing. Nothing is added to the session's stored state, so the type contract does not change.
+
+Whether the pane is shown is learned in three ways. The `/kitsune` command's open sets it to shown. The engine's `ui.close` event, which it raises when the pane is closed by Max or a plugin, sets it to not shown at once. For a pane that goes behind another pane, becomes shown without `/kitsune` or is dropped by the engine (origin `unload`, for which the opener's hooks do not run), no event was found, so the mod asks the engine where it already asks (for the status line's hint) and at every five-second poll, also while nothing is live, since the totals show then. Every read is numbered, and an answer asked before a newer one applied is dropped. The answer is kept in module memory, and a change redraws. A placed pane without the shown flag is an answer the engine cannot give: it counts as not shown for the band and still as shown for the status line's hint. A pane list that throws is no answer: the last known value stays, so the one `/kitsune` just set is not undone. Before any answer is known the band draws (R9).
+
+The heartbeat already asks for a redraw once a second while a run is live. The band's tree depends only on values that change with a stage, an agent or a minute, so those redraws return the same tree.
+
+A `tool.run` hook for every tool notes that the call started, drops the call from the calls that wait for Max, asks for a redraw and starts a status refresh when that changed a mark, and passes on. The refresh is not waited for, so a lost read of the agent list or the pane list never holds a call Max allowed. The mod's `tool.call` hook already matches every tool, so the engine behaviours a hook turns off for a tool are already off.
+
+## Constraint mapping
+
+| Constraint (from intent) | How the design satisfies it |
+|---|---|
+| It takes too much room | At most three rows (R17). Nothing without a run (R10, R11). The totals leave at the next prompt (R13). The engine's own collapse key still works. |
+| It flickers or redraws | No spinner, whole minutes (R28). Same tree within a minute (R29). |
+| It repeats the pane | Hidden while the pane is shown (R6 to R8). Terminal only (R2 to R4). |
+| Its numbers disagree | Same functions as the run card and the status line, proven per value (R39 to R41). |
+| Both engines | R48. |
+| The mod decides no permission | R45, R46. |
+| A drawing failure breaks nothing | R47, and the engine skips a hook that throws. |
+
+## Out of scope
+
+- A band in the desktop app, VS Code or mobile.
+- The PR number in the band. Max did not pick it.
+- A layout of its own for very narrow terminals. Rows are cut at the width, as in the pane.
+- Agent cards, the queue, earlier runs and the brain section. They stay in the pane.
+- Any change to the status line's text.
+- A press or a button in the band.
+- The cost of the mod's `tool.call` hook for Code Mode, see the concerns.
+
+## Areas of concern
+
+- The test kit may not mount `AbovePrompt` the way it mounts a pane. Handling: the first build step is one test that mounts it. If it cannot, the run stops with that as the blocker.
+- Whether the terminal repaints an unchanged band at each one-second redraw request cannot be told from the tests. Handling: R29 at the test seam, plus a look at the live band in a terminal before the merge.
+- A mod that names `tool.run` does not load on a CLI that does not know the event. Max's CLI is 2.1.333, which validates it. Handling: R48, and the ruling names the cost.
+- The engine's doc on `tool.call` and `tool.run` says a hook that may match a tool turns off, for that tool, the move to the background, a served call's live output and Code Mode's wait for a stopped result. The mod's `tool.call` hook matches every tool today, so this cost exists before this feature and `tool.run` adds none. Whether it hurts Max's use of Code Mode is not known. Handling: named in the PR, no change here.
+- `prompt.submit` may not fire for a mod command such as `/kitsune`. Handling: R7 covers that case by its own rule, so the totals need not leave there.
+
+## Open questions
+
+None.
+
+## Acceptance
+
+The seam for every requirement but R48 and R50 is `claude plugin test claude/plugins/kitsune`: the band is mounted through the test engine's `$.ui.mount` with `component: 'AbovePrompt'`, the pane with `component: 'Pane'`, and the status line is read from the `ui.status` calls.
+
+- R1 to R5, R10, R11: mount the band per surface and state, assert rows or none.
+- R6, R7, R9, R52: the test's `ui.panes` answer says shown, not shown, placed without the shown flag, or throws. Advance the mock clock by five seconds for R7 and R52, once during a live run and once while the totals show.
+- R8: close the pane through `ui.close` with no clock step, and the band is back. A close of another pane id changes nothing. A pane read asked before the close and answering "shown" after it leaves the band drawn. The test kit cannot raise a person's close, so another plugin's command opens the pane id and closes it, and the event carries origin `plugin`. The mod does not read the origin.
+- R12 to R16, R51: drive a run from live to ended through the state file the test serves, then `prompt.submit` with `drop`, with the origins `task-notification` and `plugin` and with the origin `composer`, then a second run, then a fresh session start on an ended file.
+- R17 to R31: mount at 40, 80 and 200 columns and assert the row count, the row texts and the bar boxes. R29 compares two mounts one second apart.
+- R32 to R38: one test per ending, with and without a record.
+- R39 to R41: one test mounts band and pane on the same state and time and compares the values, and compares the agent words with the last `ui.status` text.
+- R42: the existing status line tests pass unchanged.
+- R43 to R46: raise a permission request, then `tool.run` with the held call's id, and read the pane, the status text and the band. A state read refused inside the hook, an agent list that never answers, and a tool that throws when it runs, each prove R46: the tool ran once and the caller gets its answer or its failure as it is.
+- R47: a state read the engine refuses.
+- R48: `claude plugin test` and `claude plugin validate` on the terminal CLI and on the desktop app's engine, and `bash test.sh`.
+- R49: the pane tests are not edited, apart from a helper both kinds of test share. One exception: the helper `fullPane` got one line, `held.catch(() => undefined)`, so the call it holds does not end as a rejection nothing handled on the desktop engine (see the rulings).
+- R50: read the README paragraph and `plugin.json`.
+- Live look, outside the test seam: a terminal session in a throwaway repo whose run state file names a running run shows the band, and no band once `/kitsune` opened the pane.

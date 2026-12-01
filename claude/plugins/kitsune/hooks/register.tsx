@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentInfo, EngineInterface, Register, RenderChildren, ThemeKey, TurnUsage } from 'claude-code'
+import type { AgentInfo, Elements, EngineInterface, Register, RenderChildren, RenderSurface, ThemeKey, TurnUsage } from 'claude-code'
 
 import type { AgentRun, BrainState, EndedAgent, LogLine, MainTurn, ModWork, Pass, Run, RunRecord, Shaping, Stage, Target, Usage } from '../types'
 
@@ -112,6 +112,19 @@ const UNREADABLE_CAP = 3
 let brainFile = ''
 let brainText: string | null = null
 let brain: BrainState | null = null
+// Whether the pane is shown, as the engine last said: null when it cannot say. The band hides only on true.
+let paneUp: boolean | null = null
+// Pane reads are numbered like the status reads: an answer asked before the newest one applied is dropped.
+// The `/kitsune` command's own write takes the newest number.
+let paneAsked = 0
+let paneFrom = 0
+// The id of the latest run seen live since the session started or the mod reloaded: once it ended, the band shows its
+// totals until Max's next prompt clears this.
+let bandRun = ''
+// The prompts that clear the totals: Max's own, at the terminal, through Remote Control or an SDK host. A mod's prompt
+// (origin `plugin`) starts a run that takes the band anyway, or is the retro, which starts none. Named one by one, so an
+// origin the engine adds later clears nothing.
+const CLEARS = new Set(['composer', 'bridge', 'sdk'])
 
 const isActive = (run: Pick<Run, 'stage' | 'started'>, now: number): boolean => ACTIVE.has(run.stage) && now - Date.parse(run.started) < STALE_MS
 
@@ -326,6 +339,17 @@ const sendBackFirst = (run: Timed): boolean => passesOf(run)[0]!.stages[0]?.name
 const short = (n: number): string =>
   n < 1000 ? String(n) : n < 1e6 ? `${Math.floor(n / 1000)}K` : n < 1e7 ? `${(Math.floor(n / 1e5) / 10).toFixed(1)}M` : `${Math.floor(n / 1e6)}M`
 
+// Who works and who waits for Max, as the status line and the band say it: one working agent as its type and minutes,
+// several as a count, none as nothing.
+const agentWords = (working: AgentInfo[], now: number): { works: string; waits: string } => {
+  const [only] = working
+  const waits = working.filter(agent => waitsForMax(agent.id, now)).length
+  return {
+    works: only && working.length === 1 ? `${shortType(only.type)} ${agentMins(now - only.startTime)}` : working.length > 1 ? `${working.length} agents` : '',
+    waits: waits ? waitWords(waits) : '',
+  }
+}
+
 // The run and the working agents, minutes only, so the text changes once a minute, or when an agent starts or stops waiting for Max. Set only on a change.
 // `from` is the agent list the caller just read and that read's number, else the list is read here.
 async function refreshStatus($: EngineInterface, now: number, from?: { list: AgentInfo[] | null; asked: number }): Promise<void> {
@@ -335,19 +359,18 @@ async function refreshStatus($: EngineInterface, now: number, from?: { list: Age
   // An unreadable list keeps the working agents last known, so a run still shows on an engine without the list.
   // Their minutes keep counting: a read that fails once is far more likely than agents that ended unseen.
   const working = polled ? polled.filter(agent => BUSY.has(agent.status)) : lastWorking
-  const hint = (!!active || working.length > 0) && !(await paneDrawn($))
+  const asks = !!active || working.length > 0
+  const paneAsk = ++paneAsked
+  const shown = asks ? await paneShown($) : null
   // After the last await: an answer asked before the one the status already comes from changes nothing.
   if (asked < statusFrom) return
   statusFrom = asked
   lastWorking = working
-  const pieces = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune']
-  const [only] = working
-  if (only && working.length === 1) pieces.push(`${shortType(only.type)} ${agentMins(now - only.startTime)}`)
-  else if (working.length > 1) pieces.push(`${working.length} agents`)
-  const waits = working.filter(agent => waitsForMax(agent.id, now)).length
-  if (waits) pieces.push(waitWords(waits))
-  if (hint) pieces.push('/kitsune opens the pane')
-  const text = active || working.length ? pieces.join(' · ') : undefined
+  if (asks) notePane($, shown, paneAsk)
+  const hint = asks && !(shown ?? true)
+  const { works, waits } = agentWords(working, now)
+  const pieces = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune', works, waits, hint && '/kitsune opens the pane']
+  const text = active || working.length ? joined(pieces) : undefined
   if (text === lastStatus) return
   lastStatus = text
   $.ui.status(text)
@@ -660,6 +683,7 @@ async function sync($: EngineInterface, poll = false): Promise<void> {
   const activeId = active ? runId(active) : ''
   const flipped = activeId !== lastActive
   lastActive = activeId
+  if (activeId) bandRun = activeId
   if (active) await openUnasked($, active, now)
   await refreshStatus($, now)
   if ((changed && drawn(built) !== drawn(current)) || flipped) $.ui.invalidate('ui.render')
@@ -710,14 +734,26 @@ async function syncAgents($: EngineInterface, open = true): Promise<void> {
   await refreshStatus($, now, { list, asked })
 }
 
-// Whether the pane is in front of Max now: placed, and not a tab behind another pane.
-// An engine that cannot say, for the list or for `isShown` alone, counts as drawn, so no hint is shown.
-async function paneDrawn($: EngineInterface): Promise<boolean> {
+// Whether the pane is in front of Max now: placed, and not a tab behind another pane. Null when a placed pane has no
+// `isShown`, undefined when the list could not be read. The status line's hint counts both as shown, the band as not
+// shown. A null is an answer and replaces what was known, an undefined is none and keeps it.
+async function paneShown($: EngineInterface): Promise<boolean | null | undefined> {
   try {
-    return (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced && pane.isShown !== false)
+    const pane = (await $.ui.panes()).find(one => one.id === PANE && one.isPlaced)
+    return !pane ? false : typeof pane.isShown === 'boolean' ? pane.isShown : null
   } catch {
-    return true
+    return undefined
   }
+}
+
+// The pane's answer as last asked. A change redraws, so the band leaves or comes back. A read that threw keeps the
+// last known answer, so the engine's pane list failing once does not bring the band back beside an open pane.
+function notePane($: EngineInterface, shown: boolean | null | undefined, asked: number): void {
+  if (asked < paneFrom) return
+  paneFrom = asked
+  if (shown === undefined || shown === paneUp) return
+  paneUp = shown
+  $.ui.invalidate('ui.render')
 }
 
 // A session owns a run when its own Agent call spawns a kitsune: agent while the file names that run
@@ -1352,6 +1388,88 @@ const waitWords = (n: number): string => `${n} ${n === 1 ? 'waits' : 'wait'} for
 
 const STEP_TONE: Record<string, ThemeKey> = { shape: 'permission', fix: 'warning', build: 'claude', review: 'suggestion', verify: 'success', ship: 'merged' }
 
+// How the stage bar draws: the running step's spinner (none without one), how a time is written, and whether the
+// review step has its `fix n/3` row.
+type StageOpts = { spin: string | null; time: (ms: number) => string; fixRow: boolean }
+
+// The drawing helpers the pane and the band share, for one surface's elements and one moment.
+function drawing({ Box, Text }: Pick<Elements[RenderSurface], 'Box' | 'Text'>, now: number) {
+  // One part as drawn: plain text, or a Text of its own for a colour, emphasis or dim.
+  const styled = (part: Part, index: number) => {
+    if (!part.color && !part.bg && !part.bold && !part.dim) return part.text
+    const style: Record<string, unknown> = {}
+    if (part.color) style.color = part.color
+    if (part.bg) style.backgroundColor = part.bg
+    if (part.bold) style.weight = 'bold'
+    if (part.dim) style.dimColor = true
+    return h(Text, { key: String(index), ...style }, part.text)
+  }
+  // One row of text, cut at `width`. A dim row is dim as a whole, and no caller gives one emphasis.
+  const line = (key: string, row: Row, width: number, dim = false) =>
+    h(Text, { key, wrap: 'truncate-end', ...(dim ? { dimColor: true } : {}) }, ...fit(row, width).map(styled))
+  // Whole percent: the engine takes no fraction. A share that cannot be read is empty.
+  const pct = (share: number, to: (n: number) => number = Math.floor): string => `${to(Math.min(1, Math.max(0, share || 0)) * 100)}%`
+  // A bar: a box with a background inside a box, the inner one as wide as the share.
+  const bar = (key: string, share: number, tone: ThemeKey, to?: (n: number) => number) => (
+    <Box key={key} flexDirection="row" height={1} backgroundColor="inactive">
+      <Box height={1} width={pct(share, to)} backgroundColor={tone} />
+    </Box>
+  )
+  // The stage bar: one segment per step of the runbook, a bar under each name.
+  const stageBar = (run: Run, live: boolean, columns: number, { spin, time, fixRow }: StageOpts) => {
+    const book = runbook(run, now)
+    const width = Math.max(1, Math.floor((columns - (book.length - 1)) / book.length))
+    return (
+      <Box key="stages" flexDirection="row" gap={1}>
+        {book.map(step => {
+          const running = step.status === 'running'
+          const ms = step.ms ? ` ${time(step.ms)}` : ''
+          // A running step of a run that ended was interrupted: it stops, and only a live run moves.
+          const label: Row =
+            step.status === 'todo'
+              ? [step.name]
+              : running && live
+                ? [spin !== null && { text: spin, color: 'claude' }, spin !== null && ' ', { text: step.name, bold: true }, ms]
+                : running
+                  ? [{ text: '■', color: 'warning' }, ' ', step.name]
+                  : [step.name, ' ', { text: '✔', color: 'success' }, ms]
+          const tone: ThemeKey = step.status === 'done' ? 'success' : live ? 'claude' : 'warning'
+          return (
+            <Box key={step.name} flexDirection="column" width={width}>
+              {line('label', label, width, step.status === 'todo')}
+              {bar('bar', step.status === 'todo' ? 0 : 1, tone)}
+              {fixRow && step.name === 'review' && run.fixRounds > 0 && line('fix', [`fix ${run.fixRounds}/3`], width)}
+            </Box>
+          )
+        })}
+      </Box>
+    )
+  }
+  // The parts of a run that took time, and the run's time.
+  const timedOf = (run: Run) => {
+    const parts = partsOf(run, now)
+    return { timed: parts.filter(part => part.ms > 0), time: parts.reduce((sum, part) => sum + part.ms, 0) }
+  }
+  // Where the time went: one segment per part that took time, as wide as its share. Nothing for a run that did not
+  // finish or took no time.
+  const splitBar = (run: Run, kind: RunKind) => {
+    const { timed, time } = timedOf(run)
+    if ((kind !== 'done' && kind !== 'merged') || !(time > 0)) return null
+    return (
+      <Box key="split" flexDirection="row" height={1} backgroundColor="inactive">
+        {timed.map(part => <Box key={part.name} height={1} width={pct(part.ms / time)} backgroundColor={STEP_TONE[part.name] ?? 'subtle'} />)}
+      </Box>
+    )
+  }
+  // The split's legend: one entry per part that took time, its name in the part's colour, then its time.
+  const legend = (run: Run, time: (ms: number) => string): Array<{ name: string; row: Row }> =>
+    timedOf(run).timed.map(part => ({
+      name: part.name,
+      row: [{ text: part.name, color: STEP_TONE[part.name] }, ` ${time(part.ms)}${part.n > 1 ? ` in ${part.n} ${part.name === 'fix' ? 'rounds' : 'passes'}` : ''}`],
+    }))
+  return { styled, line, bar, stageBar, splitBar, legend }
+}
+
 // --- the Agents section: the engine's agent list, read at every draw and never stored.
 
 const LIVE = new Set(['pending', 'running', 'waiting', 'idle'])
@@ -1561,6 +1679,8 @@ export const register: Register = on => {
     brainText = null
     brain = null
     await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: live agents, pipelines, queue, run log' })
+    paneUp = null
+    bandRun = ''
     stopPolling?.()
     stopBeat?.()
     stopBeat = null
@@ -1574,6 +1694,15 @@ export const register: Register = on => {
     for (const memory of [lastCalls, inFlight, asking, turnEnds, callEnds, recorded, spawnedBy, turns, takenBy, unreadableRecords]) memory.clear()
     lastListed = new Map()
     const stopSync = $.clock.every(POLL_MS, async () => {
+      // First, and in a `try` of its own: a throw below must not stop the band from following the pane. Also while
+      // nothing is live, since a run's totals show then. The engine raises `ui.close` when a pane closes. None was found
+      // for a pane that goes behind another pane or becomes shown without `/kitsune`, so only those follow this poll.
+      try {
+        const asked = ++paneAsked
+        notePane($, await paneShown($), asked)
+      } catch {
+        // the band stays as it is until the next poll
+      }
       await sync($, true)
       await persistStale($)
       await syncAgents($)
@@ -1591,9 +1720,21 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'kitsune' }, async $ => {
-    await $.ui.open({ id: PANE, title: 'Kitsune' })
+    const placed = await $.ui.open({ id: PANE, title: 'Kitsune' })
+    // The band leaves at once, not at the next poll.
+    if (placed?.isPlaced) notePane($, true, ++paneAsked)
     return { text: 'Kitsune pane opened.' }
   })
+
+  // The pane closes, by Max or by a plugin: the band is back at once. The mod only notes it and never keeps the pane
+  // open: it returns what `next` answers. The close's result is void, so a `{ deny }` is the one refusal this reads. A
+  // hook beneath that keeps the pane open by answering without `next` is not seen, and the poll corrects the band within
+  // five seconds. A read of the pane asked before the close takes an older number and is dropped.
+  on('ui.close', async ($, e, next) => {
+    const answer = await next(e)
+    if (e.id === PANE && !(answer && typeof answer === 'object' && 'deny' in answer)) notePane($, false, ++paneAsked)
+    return answer
+  }).catch((_$, e, next) => (next.called ? undefined : next(e)))
 
   on('command.run', { command: 'kitsune:queue' }, async ($, e) => {
     const feature = e.args.trim().split(/\s+/)[0] ?? ''
@@ -1613,9 +1754,25 @@ export const register: Register = on => {
   // The feature skill typed as a slash command starts a shaping, once the prompt entered: one a hook beneath dropped
   // starts none. The mod only notes it and passes on what the hooks beneath answered, unchanged.
   // The prompt's turn starts inside `next`, before the shaping, so `startShaping` points it to the shaping.
+  // A prompt that entered clears the band's totals when Max wrote it (the origins in `CLEARS`) and no run is live. A
+  // mod's prompt leaves them. A prompt typed during a run's turn fires here too, so one queued while the run is live
+  // clears nothing. The state is brought up to date first, as the poll does: a run another session drives is otherwise
+  // known only as of the last poll, and a prompt within five seconds of its end would clear nothing.
   on('prompt.submit', async ($, e, next) => {
     const answer = await next(e)
-    if (!('drop' in answer) && (e.command?.name === FEATURE_SKILL || /^\/kitsune:feature(\s|$)/.test(e.text))) await startShaping($)
+    if ('drop' in answer) return answer
+    if (e.command?.name === FEATURE_SKILL || /^\/kitsune:feature(\s|$)/.test(e.text)) await startShaping($)
+    // Not awaited, as the `tool.run` hook's refresh: the sync waits on the agent list and the pane list with no limit, and
+    // a lost read must not hold the prompt. Not a poll, so the prompt adds nothing to the count of unreadable reads.
+    if (bandRun && CLEARS.has(e.origin?.kind)) {
+      void (async () => {
+        await sync($)
+        if (!activeRun(await read($, runs), await $.clock.now())) {
+          bandRun = ''
+          $.ui.invalidate('ui.render')
+        }
+      })().catch(() => undefined) // the totals stay until the next prompt
+    }
     return answer
   })
 
@@ -1804,6 +1961,27 @@ export const register: Register = on => {
     return spawned
   }).catch((_$, e, next) => (next.called ? undefined : next(e)))
 
+  // A call that was allowed starts to run: whatever it waited for is over, so its agent no longer waits for Max.
+  // The mod only notes it and passes the call on unchanged. The bookkeeping is in the `try`, so a failure there still
+  // reaches the one `next(e)`: a second one would start nothing and answer a deny.
+  on('tool.run', async ($, e, next) => {
+    try {
+      if (asking.delete(e.tool_use_id)) {
+        $.ui.invalidate('ui.render')
+        // Not awaited: it waits on the agent list and the pane list with no limit, and a lost read must not hold a
+        // call Max allowed. Its failure is nobody's unhandled rejection.
+        void $.clock.now().then(now => refreshStatus($, now)).catch(() => undefined)
+      }
+    } catch {
+      // the mark goes when the call ends, as before
+    }
+    return next(e)
+    // A second `next(e)` outside a `.catch` starts nothing and resolves to a deny. In a `.catch`, `next` is replay-safe
+    // (the types' `Caught`): called, `next(e)` resolves to what the first call settled to, and not called, it runs the
+    // tool once. So both forms are safe here. This one is the form of the `tool.call` hook: when `next` ran, the handler
+    // returns `undefined`, which leaves this hook absent and the engine takes the answer it already had.
+  }).catch((_$, e, next) => (next.called ? undefined : next(e)))
+
   // A permission request to a person names the agent whose call is held. The mod only notes it: it returns what
   // the hooks beneath answer, unchanged, and decides nothing. A request a hook beneath answered is no wait for Max.
   on('classic.PermissionRequest', async ($, e, next) => {
@@ -1820,6 +1998,52 @@ export const register: Register = on => {
     return answer
     // A failure of this hook answers what the hooks beneath answered: replayed when they ran, run once when not.
   }).catch((_$, e, next) => next(e))
+
+  // The band above the terminal prompt: the run while it is live, then its totals until Max's next prompt.
+  // At most three rows, whole minutes and no spinner, so the band changes once a minute at most. Desktop, VS Code and
+  // mobile have the pane, so they get no band.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.hasSurvey || paneUp === true) return next(e)
+    let now: number
+    let list: Run[]
+    try {
+      now = await $.clock.now()
+      list = await read($, runs)
+    } catch {
+      // No run state to draw from: no band, and nothing else changes.
+      return next(e)
+    }
+    const run = activeRun(list, now) ?? (bandRun ? list.find(one => runId(one) === bandRun) : undefined)
+    if (!run) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const { line, stageBar, splitBar, legend } = drawing({ Box, Text }, now)
+    const columns = Math.max(1, e.props.bodyColumns)
+    const kind = kindOf(run, now)
+    const live = kind === 'running'
+    const tokens = run.record ? total(run.record.usage) : 0
+    // A live run shows no token text until the record counts some. An ended run without a record says so.
+    const counted = !run.record ? !live && 'tokens not recorded' : (tokens > 0 || !live) && `${short(tokens)} tokens`
+    const meta = joined([agentMins(runTime(run, now)), counted, run.fixRounds > 0 && `fix ${run.fixRounds}/3`, run.blockers > 0 && plural(run.blockers, 'blocker')])
+    const { works, waits } = live ? agentWords(lastWorking, now) : { works: '', waits: '' }
+    const title: Row = [
+      { text: flat(run.feature), bold: true },
+      ' ',
+      { text: ` ${kind} `, bg: KIND_TONE[kind], color: 'inverseText' },
+      `  ${meta}`,
+      works && ` · ${works}`,
+      waits && { text: ` · ${waits}`, color: 'warning' },
+    ]
+    const split = splitBar(run, kind)
+    return (
+      <Box key="band" flexDirection="column">
+        {line('title', title, columns)}
+        {live || kind === 'stopped' ? stageBar(run, live, columns, { spin: null, time: agentMins, fixRow: false }) : null}
+        {split}
+        {/* The legend in one row, its entries spaced as the pane spaces them, cut at the band's width. */}
+        {split && line('legend', legend(run, agentMins).flatMap((entry, index): Row => (index ? ['   ', ...entry.row] : entry.row)), columns)}
+      </Box>
+    )
+  })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
@@ -1860,19 +2084,7 @@ export const register: Register = on => {
     const columns = Math.max(1, e.props.bodyColumns)
     // A section's border and padding take two columns on each side.
     const inner = Math.max(1, columns - 4)
-    // One part as drawn: plain text, or a Text of its own for a colour, emphasis or dim.
-    const styled = (part: Part, index: number) => {
-      if (!part.color && !part.bg && !part.bold && !part.dim) return part.text
-      const style: Record<string, unknown> = {}
-      if (part.color) style.color = part.color
-      if (part.bg) style.backgroundColor = part.bg
-      if (part.bold) style.weight = 'bold'
-      if (part.dim) style.dimColor = true
-      return h(Text, { key: String(index), ...style }, part.text)
-    }
-    // One row of text, cut at `width`. A dim row is dim as a whole, and no caller gives one emphasis.
-    const line = (key: string, row: Row, width: number, dim = false) =>
-      h(Text, { key, wrap: 'truncate-end', ...(dim ? { dimColor: true } : {}) }, ...fit(row, width).map(styled))
+    const { styled, line, bar, stageBar, splitBar, legend } = drawing({ Box, Text }, now)
     // Every section is a box with a border and a title row. A tone colours the border, else it is dim.
     const section = (key: string, title: Row, children: unknown[], tone?: ThemeKey) =>
       h(
@@ -1881,14 +2093,6 @@ export const register: Register = on => {
         line(`${key}/title`, title, inner),
         ...children,
       )
-    // Whole percent: the engine takes no fraction. A share that cannot be read is empty.
-    const pct = (share: number, to: (n: number) => number = Math.floor): string => `${to(Math.min(1, Math.max(0, share || 0)) * 100)}%`
-    // A bar: a box with a background inside a box, the inner one as wide as the share.
-    const bar = (key: string, share: number, tone: ThemeKey, to?: (n: number) => number) => (
-      <Box key={key} flexDirection="row" height={1} backgroundColor="inactive">
-        <Box height={1} width={pct(share, to)} backgroundColor={tone} />
-      </Box>
-    )
     const tile = (key: string, label: string, value: string, second?: string | false) => (
       <Box key={key} flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
         {line('label', [label], inner - 4)}
@@ -1896,51 +2100,18 @@ export const register: Register = on => {
         {second ? line('second', [second], inner - 4) : null}
       </Box>
     )
-    // The stage bar: one segment per step of the runbook, a bar under each name.
-    const stageBar = (run: Run, live: boolean) => {
-      const book = runbook(run, now)
-      const width = Math.max(1, Math.floor((inner - (book.length - 1)) / book.length))
-      return (
-        <Box key="stages" flexDirection="row" gap={1}>
-          {book.map(step => {
-            const running = step.status === 'running'
-            const time = step.ms ? ` ${span(step.ms)}` : ''
-            // A running step of a run that ended was interrupted: it stops, and only a live run moves.
-            const label: Row =
-              step.status === 'todo'
-                ? [step.name]
-                : running && live
-                  ? [{ text: spin!, color: 'claude' }, ' ', { text: step.name, bold: true }, time]
-                  : running
-                    ? [{ text: '■', color: 'warning' }, ' ', step.name]
-                    : [step.name, ' ', { text: '✔', color: 'success' }, time]
-            const tone: ThemeKey = step.status === 'done' ? 'success' : live ? 'claude' : 'warning'
-            return (
-              <Box key={step.name} flexDirection="column" width={width}>
-                {line('label', label, width, step.status === 'todo')}
-                {bar('bar', step.status === 'todo' ? 0 : 1, tone)}
-                {step.name === 'review' && run.fixRounds > 0 && line('fix', [`fix ${run.fixRounds}/3`], width)}
-              </Box>
-            )
-          })}
-        </Box>
-      )
-    }
     // After a run: what it took, as tiles, and for a finished one where the time went.
     const totals = (run: Run, kind: RunKind) => {
       const parts = partsOf(run, now)
       const time = parts.reduce((sum, part) => sum + part.ms, 0)
       const shaped = parts[0]!.ms
-      const timed = parts.filter(part => part.ms > 0)
-      const split = (kind === 'done' || kind === 'merged') && time > 0
+      const split = splitBar(run, kind)
       const { record } = run
       const fresh = record ? record.usage.input + record.usage.output : 0
       const cached = record ? record.usage.cacheRead + record.usage.cacheWrite : 0
       const shapers = record ? record.agents.filter(agent => agent.part === 'shape').length : 0
       const workers = record ? record.agents.length - shapers : 0
       const label = sendBackFirst(run) ? 'Send-back' : shaped === 0 ? 'Pipeline' : prOf(run) ? 'Start to PR' : 'Start to stop'
-      const legend = (part: { name: string; ms: number; n: number }): string =>
-        `${span(part.ms)}${part.n > 1 ? ` in ${part.n} ${part.name === 'fix' ? 'rounds' : 'passes'}` : ''}`
       return [
         <Box key="tiles" flexDirection="row" flexWrap="wrap" gap={1}>
           {tile('time', label, span(time), shaped > 0 && `pipeline ${span(time - shaped)}`)}
@@ -1949,15 +2120,11 @@ export const register: Register = on => {
           {tile('fix', 'Fix rounds', String(run.fixRounds), 'the limit is 3')}
         </Box>,
         split && line('split/title', ['Where the time went'], inner),
-        split && (
-          <Box key="split" flexDirection="row" height={1} backgroundColor="inactive">
-            {timed.map(part => <Box key={part.name} height={1} width={pct(part.ms / time)} backgroundColor={STEP_TONE[part.name] ?? 'subtle'} />)}
-          </Box>
-        ),
+        split,
         // One entry per part, and entries that do not fit in one row continue in the next, as the tiles do.
         split && (
           <Box key="split/legend" flexDirection="row" flexWrap="wrap" columnGap={3}>
-            {timed.map(part => line(part.name, [{ text: part.name, color: STEP_TONE[part.name] }, ` ${legend(part)}`], inner))}
+            {legend(run, span).map(entry => line(entry.name, entry.row, inner))}
           </Box>
         ),
       ]
@@ -1971,7 +2138,7 @@ export const register: Register = on => {
         : joined([run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
       const ran = live ? '' : whenRan(run)
       const title: Row = [{ text: flat(run.feature), bold: true }, ' ', { text: ` ${kind} `, bg: KIND_TONE[kind], color: 'inverseText' }, meta && `  ${meta}`, ran && `  ${ran}`]
-      return section('run', title, [kind === 'running' || kind === 'stopped' ? stageBar(run, live) : null, ...(live ? [] : totals(run, kind))])
+      return section('run', title, [kind === 'running' || kind === 'stopped' ? stageBar(run, live, inner, { spin: spin!, time: span, fixRow: true }) : null, ...(live ? [] : totals(run, kind))])
     }
     const ago = (at: string) => `${Number.isNaN(Date.parse(at)) ? '?' : mins(now - Date.parse(at))} ago`
     const working = agents?.filter(one => BUSY.has(one.status)).length ?? 0
