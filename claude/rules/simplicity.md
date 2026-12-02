@@ -16,6 +16,8 @@ Never on the chopping block: trust-boundary validation, data-loss handling, secu
 
 A check on hostile input fails closed: it names what may pass, and every other character counts against the input. A second bypass found in the same check means the check has the wrong shape. The fix changes the approach, not the list of cases. Failing closed still never denies what a rule or the spec asks agents to do. When a finding can be read two ways, the fix takes the reading that keeps those working, not the stricter one.
 
+Text from outside that a script prints (a file name, a branch name, a model's answer) goes through one helper that shows every control character escaped, so a carriage return cannot draw a line of its own. A stream that carries such text splits it on NUL. It never marks a line break inside the text with a stand-in byte, because the text can hold that byte too.
+
 A check that denies or skips work when two things look the same compares them exactly. It leaves out only the fields measured to vary, by their exact names, never by a pattern over names or text. A pattern also drops content that differs, and the check then blocks real work.
 
 A value the code works out from the order of events (which run a piece of work belongs to, who started what) has the wrong shape once a second review finds a new order of events that breaks it. The fix binds the value to a signal that names it, such as a name or an id the work writes itself. It does not add the new order as one more case.
