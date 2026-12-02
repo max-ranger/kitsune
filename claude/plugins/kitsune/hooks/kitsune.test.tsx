@@ -5892,10 +5892,15 @@ test('row one holds the tokens once the record counts some, fix n/3 after a fix 
   await after.unmount()
 })
 
+// The session claims the live run, as its own Agent call of a kitsune agent does. The band names this session's agents
+// only for a run it owns. The claimed agent's id is `k1`, an id no agent list of these tests holds.
+const claimRun = ($: Engine) => $.tool.call({ tool: 'Agent', description: 'review', prompt: 'p', subagent_type: 'kitsune:reviewer' } as never)
+
 test('row one says who works in the status line\'s words: none, one with its minutes, several as a count', async ($, on) => {
-  const world: World = { file: REVIEW_RUN }
+  const world: World = { file: REVIEW_RUN, agentIds: ['k1'] }
   const { clock } = setup(on, world)
   await start($)
+  await claimRun($)
   const title = async () => {
     const ui = await mountBand($)
     const row = (await bandRows(ui))[0]
@@ -5912,9 +5917,9 @@ test('row one says who works in the status line\'s words: none, one with its min
 })
 
 // Agent calls the check puts to a person, and a hook beneath allows each after `ms`. The kit refuses a call whose
-// request gets no decision, and it cannot play a person allowing one.
+// request gets no decision, and it cannot play a person allowing one. An Agent call, the session's claim, is allowed.
 const allowedAfter = (on: On, clock: { sleep: (ms: number) => Promise<void> }, ms: number) => {
-  on('tool.check', () => ({ decision: 'ask', reason: 'a person decides' }))
+  on('tool.check', (_, e) => (e.tool === 'Agent' ? { decision: 'allow' } : { decision: 'ask', reason: 'a person decides' }))
   on('classic.PermissionRequest', async () => {
     await clock.sleep(ms)
     return { decision: { behavior: 'allow' } }
@@ -5922,10 +5927,11 @@ const allowedAfter = (on: On, clock: { sleep: (ms: number) => Promise<void> }, m
 }
 
 test('row one says an agent waits for Max in the warning colour once its call was held two seconds', async ($, on) => {
-  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })], agentIds: ['k1'] }
   const { clock, seen } = setup(on, world)
   allowedAfter(on, clock, 3000)
   await start($)
+  await claimRun($)
   const call = $.tool.call({ tool: 'Bash', command: 'npm test', agentId: 'a1' } as never)
   await clock.advance(1000)
   const early = await mountBand($)
@@ -6216,12 +6222,13 @@ const START_U1 = { tool: 'Bash', command: 'npm test', agentId: 'a1', tool_use_id
 
 test('an approved call that starts to run no longer marks its agent as waiting, in the pane, the status line and the band', async ($, on) => {
   let release = (): void => {}
-  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })], agentIds: ['k1'] }
   const { clock, seen } = setup(on, world)
   allowedAfter(on, clock, 10000)
-  // The tool runs until the test releases it.
-  on('tool.run', () => new Promise(resolve => (release = () => resolve({ result: 'ok', text: 'ok' }))))
+  // The tool runs until the test releases it. The claim's Agent call runs at once.
+  on('tool.run', (_, e, next) => (e.tool === 'Agent' ? next(e) : new Promise(resolve => (release = () => resolve({ result: 'ok', text: 'ok' })))))
   await start($)
+  await claimRun($)
   const call = $.tool.call(START_U1)
   await clock.advance(2000)
   expect((await bandNow($))[0]).toBe('alpha  running   20m · Explore 0m · 1 waits for you')
@@ -6352,9 +6359,11 @@ test('band, pane and status line agree on one state: tokens, fix rounds, blocker
     // The idle teammate works for nobody: neither the status line nor the band counts it.
     agents: [agentInfo({ id: 'a1', type: 'kitsune:builder', status: 'running', startTime: NOW - 4 * 60000 }), agentInfo({ id: 't1', type: 'teammate', status: 'idle' })],
     disk: { [RECORD]: JSON.stringify({ feature: 'alpha', passes: [{ started: at('10:00'), stages: [] }], usage: { input: 2500000 }, agents: [] }) },
+    agentIds: ['k1'],
   }
   const { seen } = setup(on, world)
   await start($)
+  await claimRun($)
   const band = await mountBand($)
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const [title, ...labels] = await bandRows(band)
@@ -6499,12 +6508,13 @@ test('a tool that fails when it runs is run once, and the engine\'s failure reac
 
 test('a second call of one agent to the same tool and target is marked as waiting on its own, while the first still runs', async ($, on) => {
   const releases: Array<() => void> = []
-  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })], agentIds: ['k1'] }
   const { clock } = setup(on, world)
   allowedAfter(on, clock, 20000)
-  // Each tool runs until the test releases it.
-  on('tool.run', () => new Promise(resolve => releases.push(() => resolve({ result: 'ok', text: 'ok' }))))
+  // Each tool runs until the test releases it. The claim's Agent call runs at once.
+  on('tool.run', (_, e, next) => (e.tool === 'Agent' ? next(e) : new Promise(resolve => releases.push(() => resolve({ result: 'ok', text: 'ok' })))))
   await start($)
+  await claimRun($)
   const START_U2 = { tool: 'Bash', command: 'npm test', agentId: 'a1', tool_use_id: 'u2' } as never
   const first = $.tool.call(START_U1)
   await clock.advance(2000)
@@ -6595,5 +6605,195 @@ test('a pane list that never answers while a run\'s totals show leaves the poll 
   world.file = { feature: 'gamma', stage: 'build', started: at('11:58'), stages: [entry('build', '11:58')] }
   await clock.advance(5000)
   expect((await bandNow($))[0]).toMatch(/^gamma  running /)
+})
+
+test('a pane list that never answers during a live run leaves the poll and the band free: a new agent still reaches row one', async ($, on) => {
+  const world: World = { file: REVIEW_RUN, agentIds: ['k1'] }
+  const { clock } = setup(on, world)
+  let lost = false
+  // From `lost` on, a read of the pane list never answers.
+  on('ui.panes', () => (lost ? new Promise<never>(() => undefined) : { value: [] }))
+  await start($)
+  await claimRun($)
+  expect((await bandNow($))[0]).toBe('alpha  running   20m')
+  lost = true
+  await clock.advance(5000)
+  world.agents = [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'running', startTime: NOW - 3 * 60000 })]
+  await clock.advance(5000)
+  expect((await bandNow($))[0]).toBe('alpha  running   20m · reviewer 3m')
+  // The poll's `syncAgents` runs after `sync` returns: an agent that left the list as ended still reaches Finished.
+  world.agents = [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'completed', taskStatus: 'completed', startTime: NOW - 3 * 60000 })]
+  await clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await rows(ui, 'finished')).toEqual(['Finished · 1', '✔ reviewer · 3m'])
+  await ui.unmount()
+})
+
+// The pane list answers with `panes` when the test says: each read waits in the round it was asked in.
+const heldPanes = (on: On, panes: UiPane[]) => {
+  const rounds: Array<Array<() => void>> = [[]]
+  on('ui.panes', () => new Promise<{ value: UiPane[] }>(resolve => void rounds.at(-1)!.push(() => resolve({ value: panes }))))
+  return {
+    next: (): void => void rounds.push([]),
+    release: (round: number): void => rounds[round]!.forEach(answer => answer()),
+  }
+}
+const VERIFY_RUN = { ...REVIEW_RUN, stage: 'verify', stages: [entry('build', '11:40', '11:50'), entry('review', '11:50', '11:55'), entry('verify', '11:55')] }
+
+test('a pane list that never answers during a live run still lets the status line follow the stage, with few reads of the list in a minute', async ($, on) => {
+  const world: World = { file: REVIEW_RUN, agentIds: ['k1'] }
+  const { clock, seen } = setup(on, world)
+  let lost = false
+  let asked = 0
+  // From `lost` on, a read of the pane list never answers.
+  on('ui.panes', () => {
+    if (!lost) return { value: [] }
+    asked += 1
+    return new Promise<never>(() => undefined)
+  })
+  await start($)
+  await claimRun($)
+  lost = true
+  world.file = VERIFY_RUN
+  // The poll at five seconds reads the new stage. The status line follows at once, with the pane state last known.
+  for (let i = 0; i < 5; i++) await clock.advance(1000)
+  expect(seen.status.at(-1)).toBe('kitsune alpha · verify · /kitsune opens the pane')
+  for (let i = 0; i < 55; i++) await clock.advance(1000)
+  // Over 60 ticks: the status line's read once per BEAT_READ_TICKS ticks (6) and the band's own poll read every 5 seconds (12).
+  expect(asked).toBeLessThanOrEqual(18)
+})
+
+test('a pane answer for an older refresh that arrives after a newer one set the status text changes nothing', async ($, on) => {
+  const world: World = { file: REVIEW_RUN }
+  const { clock, seen } = setup(on, world)
+  const pane = heldPanes(on, [KITSUNE_PANE()])
+  await start($)
+  pane.next()
+  world.file = VERIFY_RUN
+  await clock.advance(5000)
+  expect(seen.status.at(-1)).toBe('kitsune alpha · verify')
+  const before = [...seen.status]
+  // The start's read says review, the stage when it was asked.
+  pane.release(0)
+  await writerDone()
+  expect(seen.status).toEqual(before)
+})
+
+test('a "not placed" pane answer asked before /kitsune and released after it leaves the status line without the hint', async ($, on) => {
+  const world: World = {}
+  const { seen } = setup(on, world)
+  const pane = heldPanes(on, [])
+  await start($)
+  world.agents = [EXPLORE]
+  // This refresh asks the pane list and sets no text yet.
+  await $.turn.start(AGENT_START)
+  await $.command.run({ command: 'kitsune', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  pane.release(0)
+  await writerDone()
+  expect(seen.status.at(-1)).toBe('kitsune · Explore 0m')
+})
+
+test('a status read answered after a newer pane note took the pane state still sets the text, from the state known', { plugins: [CLOSER] }, async ($, on) => {
+  const world: World = {}
+  const { seen } = setup(on, world)
+  const pane = heldPanes(on, [KITSUNE_PANE()])
+  closer(on)
+  await start($)
+  world.agents = [EXPLORE]
+  // This refresh asks the pane list and sets no text yet. The close then takes a newer pane number than the read has.
+  await $.turn.start(AGENT_START)
+  await closePane($, 'kitsune')
+  expect(seen.status).toEqual([undefined])
+  pane.release(0)
+  await writerDone()
+  expect(seen.status.at(-1)).toBe('kitsune · Explore 0m · /kitsune opens the pane')
+})
+
+test('a status read asked before a session start sets no text after it', async ($, on) => {
+  const world: World = {}
+  const { seen } = setup(on, world)
+  const pane = heldPanes(on, [KITSUNE_PANE({ isShown: false })])
+  await start($)
+  world.agents = [EXPLORE]
+  // This refresh asks the pane list and sets no text yet.
+  await $.turn.start(AGENT_START)
+  // The new session starts on a half-written state file, so its `sync` returns before its refresh. Its agent refresh then
+  // asks its own pane read, which stays out while the old session's read answers.
+  pane.next()
+  world.file = REVIEW_RUN
+  world.garbled = true
+  await start($)
+  pane.release(0)
+  await writerDone()
+  expect(seen.status.filter(text => text !== undefined)).toEqual([])
+})
+
+test('a status read still out at a session start does not keep the new session from asking its own', async ($, on) => {
+  const world: World = {}
+  const { seen, clock } = setup(on, world)
+  const pane = heldPanes(on, [])
+  await start($)
+  world.agents = [EXPLORE]
+  // This refresh's read stays out through the restart.
+  await $.turn.start(AGENT_START)
+  pane.next()
+  await start($)
+  pane.release(1)
+  await writerDone()
+  // The next tick's refresh reads the pane list again and says the pane is not placed.
+  pane.next()
+  await clock.advance(1000)
+  pane.release(2)
+  await writerDone()
+  expect(seen.status.at(-1)).toBe('kitsune · Explore 0m · /kitsune opens the pane')
+})
+
+test('on a session drawn on the desktop alone, no poll asks the engine for the pane list while a run\'s totals show', async ($, on) => {
+  let asked = 0
+  const world: World = { file: SHIPPING, surfaces: ['desktop'] }
+  const { clock } = setup(on, world)
+  on('ui.panes', () => {
+    asked += 1
+    return { value: [] }
+  })
+  await startOn($, 'desktop')
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  asked = 0
+  for (let i = 0; i < 3; i++) await clock.advance(5000)
+  expect(asked).toBe(0)
+})
+
+test('on a terminal with a phone attached, the band still follows the pane within five seconds while a run\'s totals show', async ($, on) => {
+  const world: World = { file: SHIPPING, panes: [KITSUNE_PANE()], surfaces: ['terminal', 'mobile'] }
+  const { clock } = setup(on, world)
+  await start($)
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  expect(await bandNow($)).toEqual([])
+  world.panes = [KITSUNE_PANE({ isShown: false })]
+  await clock.advance(5000)
+  expect(await bandNow($)).toHaveLength(2)
+})
+
+test('a live run of another session names none of this session\'s agents in row one, while the status line still does', async ($, on) => {
+  const { seen } = setup(on, { file: REVIEW_RUN, agents: [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'running', startTime: NOW - 3 * 60000 })] })
+  await start($)
+  expect((await bandNow($))[0]).toBe('alpha  running   20m')
+  expect(seen.status.at(-1)).toBe('kitsune alpha · review · reviewer 3m')
+})
+
+test('a pane read asked before a session start that answers "shown" after it changes nothing: the band draws', async ($, on) => {
+  setup(on, { file: REVIEW_RUN })
+  const before: Array<(panes: UiPane[]) => void> = []
+  let restarted = false
+  // Each read of the pane list waits. Those asked before the second start answer when the test says, later ones never.
+  on('ui.panes', () => new Promise<{ value: UiPane[] }>(resolve => void (restarted || before.push(panes => resolve({ value: panes })))))
+  await start($)
+  // The first start asked about the pane, and the read is held.
+  expect(before).not.toHaveLength(0)
+  restarted = true
+  await start($)
+  for (const answer of before) answer([KITSUNE_PANE()])
+  await writerDone()
+  expect(await bandNow($)).toHaveLength(6)
 })
 

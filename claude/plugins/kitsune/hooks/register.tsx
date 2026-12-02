@@ -100,6 +100,11 @@ let listAsked = 0
 // The read `busy` and `seenStatus` come from, and the read the status line comes from.
 let busyFrom = 0
 let statusFrom = 0
+// The refresh that last set the status text. A pane answer sets the text unless a newer refresh already did.
+let statusShown = 0
+// The tick the status line's pane read was asked in, null when none is out. While one younger than BEAT_READ_TICKS is
+// out, a refresh asks no second one and sets its text from the pane state known.
+let statusPaneRead: number | null = null
 let stopBeat: (() => void) | null = null
 // The tick whose read of the agent list is under way, 0 when none, and how many ticks such a read is waited for.
 let beatRead = 0
@@ -361,21 +366,35 @@ async function refreshStatus($: EngineInterface, now: number, from?: { list: Age
   // An unreadable list keeps the working agents last known, so a run still shows on an engine without the list.
   // Their minutes keep counting: a read that fails once is far more likely than agents that ended unseen.
   const working = polled ? polled.filter(agent => BUSY.has(agent.status)) : lastWorking
-  const asks = !!active || working.length > 0
-  const paneAsk = ++paneAsked
-  const shown = asks ? await paneShown($) : null
   // After the last await: an answer asked before the one the status already comes from changes nothing.
   if (asked < statusFrom) return
   statusFrom = asked
   lastWorking = working
-  if (asks) notePane($, shown, paneAsk)
-  const hint = asks && !(shown ?? true)
-  const { works, waits } = agentWords(working, now)
-  const pieces = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune', works, waits, hint && '/kitsune opens the pane']
-  const text = active || working.length ? joined(pieces) : undefined
-  if (text === lastStatus) return
-  lastStatus = text
-  $.ui.status(text)
+  const asks = !!active || working.length > 0
+  const show = (shown: boolean | null | undefined): void => {
+    // A newer refresh already set the text while this one waited on the pane list. One that only started later does not count.
+    if (asked < statusShown) return
+    statusShown = asked
+    const hint = asks && !(shown ?? true)
+    const { works, waits } = agentWords(working, now)
+    const pieces = [active ? `kitsune ${active.feature} · ${active.stage}` : 'kitsune', works, waits, hint && '/kitsune opens the pane']
+    const text = active || working.length ? joined(pieces) : undefined
+    if (text === lastStatus) return
+    lastStatus = text
+    $.ui.status(text)
+  }
+  // The pane list is not awaited, so one that never answers holds neither the caller nor the band. While a read is out the
+  // text comes from the pane state known, and the read's own answer then only updates that state.
+  if (!asks) show(null)
+  else if (statusPaneRead !== null && tick - statusPaneRead < BEAT_READ_TICKS) show(paneUp)
+  else {
+    const mine = tick
+    statusPaneRead = mine
+    askPane($, shown => {
+      if (statusPaneRead === mine) statusPaneRead = null
+      show(shown)
+    })
+  }
 }
 
 // Stage entries as the pane reads them: a name and a status, and a start and an end only when they are text.
@@ -767,14 +786,39 @@ async function paneShown($: EngineInterface): Promise<boolean | null | undefined
   }
 }
 
+// Asks for the pane list and does not wait for it: a list that never answers holds nothing. The read is numbered, so a
+// late answer lands or is dropped in `notePane`, and the answer then goes to `then`. Its failure is nobody's rejection.
+function askPane($: EngineInterface, then?: (shown: boolean | null | undefined) => void): void {
+  const asked = ++paneAsked
+  void paneShown($)
+    .then(shown => {
+      // An answer older than `/kitsune`'s own note, or a newer read, is not taken: the pane state stays, and `then` gets that state.
+      const took = notePane($, shown, asked)
+      then?.(took ? shown : paneUp)
+    })
+    .catch(() => undefined)
+}
+
+// Whether the session draws on the terminal, where the band is, as the engine's surface list says. A list that cannot
+// be read counts as yes, so the band still follows the pane.
+async function onTerminal($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.session.surfaces()).includes('terminal')
+  } catch {
+    return true
+  }
+}
+
 // The pane's answer as last asked. A change redraws, so the band leaves or comes back. A read that threw keeps the
 // last known answer, so the engine's pane list failing once does not bring the band back beside an open pane.
-function notePane($: EngineInterface, shown: boolean | null | undefined, asked: number): void {
-  if (asked < paneFrom) return
+// Says whether the answer was taken: false when it was asked before one already applied.
+function notePane($: EngineInterface, shown: boolean | null | undefined, asked: number): boolean {
+  if (asked < paneFrom) return false
   paneFrom = asked
-  if (shown === undefined || shown === paneUp) return
+  if (shown === undefined || shown === paneUp) return true
   paneUp = shown
   $.ui.invalidate('ui.render')
+  return true
 }
 
 // A session owns a run when its own Agent call spawns a kitsune: agent while the file names that run
@@ -1708,6 +1752,8 @@ export const register: Register = on => {
     brain = null
     await $.command.register({ name: 'kitsune', description: 'Open the Kitsune pane: live agents, pipelines, queue, run log' })
     paneUp = null
+    // A pane read asked before this start answers for the old session: its number is now too low to count.
+    paneFrom = ++paneAsked
     bandRun = ''
     stopPolling?.()
     stopBeat?.()
@@ -1717,20 +1763,20 @@ export const register: Register = on => {
     lastWorking = []
     stretchOpened = false
     lastStatus = null
+    // A refresh asked in the old session answers for it: its number is too low to set text, and its pane read no longer counts as out.
+    statusShown = ++listAsked
+    statusPaneRead = null
     // The memory of the old session's agents is not the new session's.
     // The mod's own turn and the main turn under way are in state and stay: a reload in the middle of one must not forget it.
     for (const memory of [lastCalls, inFlight, runningCalls, asking, turnEnds, callEnds, recorded, spawnedBy, turns, takenBy, unreadableRecords]) memory.clear()
     lastListed = new Map()
     const stopSync = $.clock.every(POLL_MS, async () => {
-      // First, and not awaited: a throw below must not stop the band from following the pane, and a pane list that
-      // never answers must not hold the sync. The numbered read lets a late answer land or be dropped, and `notePane`
-      // redraws only on a change. Also while nothing is live and a run's totals show, but not in a session that never
-      // saw a run. The engine raises `ui.close` when a pane closes. None was found for a pane that goes behind another
-      // pane or becomes shown without `/kitsune`, so only those follow this poll.
-      if (bandRun) {
-        const asked = ++paneAsked
-        void paneShown($).then(shown => notePane($, shown, asked)).catch(() => undefined)
-      }
+      // First, and not awaited: a throw below must not stop the band from following the pane, and a surface or pane
+      // list that never answers must not hold the sync. Also while nothing is live and a run's totals show, but not in a
+      // session that never saw a run, and only on the terminal, the one surface with a band. The engine raises
+      // `ui.close` when a pane closes. None was found for a pane that goes behind another pane or becomes shown without
+      // `/kitsune`, so only those follow this poll.
+      if (bandRun) void onTerminal($).then(yes => yes && askPane($)).catch(() => undefined)
       await sync($, true)
       await persistStale($)
       await syncAgents($)
@@ -1792,7 +1838,7 @@ export const register: Register = on => {
     const answer = await next(e)
     if ('drop' in answer) return answer
     if (e.command?.name === FEATURE_SKILL || /^\/kitsune:feature(\s|$)/.test(e.text)) await startShaping($)
-    // Not awaited, as the `tool.run` hook's refresh: the sync waits on the agent list and the pane list with no limit, and
+    // Not awaited, as the `tool.run` hook's refresh: the sync waits on the agent list with no limit, and
     // a lost read must not hold the prompt. Not a poll, so the prompt adds nothing to the count of unreadable record
     // reads (the state file's own count still grows with every sync). The clearing waits on reads, so it clears only
     // while `bandRun` is still the run that showed when the prompt arrived: a sync that took a new live run in between wins.
@@ -2009,8 +2055,8 @@ export const register: Register = on => {
       runningCalls.add(e.tool_use_id)
       if (asking.delete(e.tool_use_id)) {
         $.ui.invalidate('ui.render')
-        // Not awaited: it waits on the agent list and the pane list with no limit, and a lost read must not hold a
-        // call Max allowed. Its failure is nobody's unhandled rejection.
+        // Not awaited: it waits on the agent list with no limit, and a lost read must not hold a call Max allowed.
+        // Its failure is nobody's unhandled rejection.
         void $.clock.now().then(now => refreshStatus($, now)).catch(() => undefined)
       }
     } catch {
@@ -2041,8 +2087,8 @@ export const register: Register = on => {
   }).catch((_$, e, next) => next(e))
 
   // The band above the terminal prompt: the run while it is live, then its totals until Max's next prompt.
-  // At most three rows, whole minutes and no spinner, so the band changes only when a shown minute does. Desktop, VS Code and
-  // mobile have the pane, so they get no band.
+  // At most three rows, whole minutes and no spinner, so the band changes only with what it shows: a minute, the stage,
+  // the agents, a wait mark or the tokens, never each second. Desktop, VS Code and mobile have the pane, so they get no band.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.hasSurvey || paneUp === true) return next(e)
     let now: number
@@ -2065,7 +2111,8 @@ export const register: Register = on => {
     // A live run shows no token text until the record counts some. An ended run without a record says so.
     const counted = !run.record ? !live && 'tokens not recorded' : (tokens > 0 || !live) && `${short(tokens)} tokens`
     const meta = joined([agentMins(runTime(run, now)), counted, run.fixRounds > 0 && `fix ${run.fixRounds}/3`, run.blockers > 0 && plural(run.blockers, 'blocker')])
-    const { works, waits } = live ? agentWords(lastWorking, now) : { works: '', waits: '' }
+    // This session's agents work for the run only when the session owns it: a run of another session names none of them.
+    const { works, waits } = live && run.owned ? agentWords(lastWorking, now) : { works: '', waits: '' }
     const title: Row = [
       { text: flat(run.feature), bold: true },
       ' ',
