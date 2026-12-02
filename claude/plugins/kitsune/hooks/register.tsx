@@ -75,6 +75,8 @@ let lastStatus: string | undefined | null = null
 const lastCalls = new Map<string, { tool: string; what: string }>()
 // The calls of agents under way, by tool_use_id, so a permission request finds the call it is about.
 const inFlight = new Map<string, { agentId: string; tool: string; what: string }>()
+// The calls that started to run (`tool.run`) and have not ended, so a later permission request is never matched to one.
+const runningCalls = new Set<string>()
 // The calls put to Max, by tool_use_id: whose, and when the request began. Two calls of one agent are two entries.
 const asking = new Map<string, { agentId: string; since: number }>()
 // A request answered within this long marks nothing: a hook answers in a moment, a person does not.
@@ -689,21 +691,40 @@ async function sync($: EngineInterface, poll = false): Promise<void> {
   if ((changed && drawn(built) !== drawn(current)) || flipped) $.ui.invalidate('ui.render')
 }
 
+// True only when the engine says the session draws on the terminal and on nothing else. A read that fails says no.
+async function terminalOnly($: EngineInterface): Promise<boolean> {
+  try {
+    const surfaces = await $.session.surfaces()
+    return surfaces.length === 1 && surfaces[0] === 'terminal'
+  } catch {
+    return false
+  }
+}
+
 // Opens the pane without the keyboard, once per key: a run's id, so a pane Max closed stays closed for the run,
 // or one busy stretch outside a run. A pane the engine leaves undrawn gets one toast.
 async function openUnasked($: EngineInterface, active: Run | null, now: number): Promise<void> {
   const key = active ? runId(active) : `agents@${now}`
   const what = active ? `the pane for ${active.feature}` : 'the pane'
-  const current = await read($, opened)
-  if (current === key) return
-  await update($, opened, () => key)
+  // A poll that finds the key already taken writes nothing.
+  if ((await read($, opened)) === key) return
+  // The once-per-key check sits inside the update, so of two syncs that find the key new only the one whose update changed it goes on.
+  let current = ''
+  let fresh = false
+  await update($, opened, last => {
+    current = last
+    fresh = last !== key
+    return key
+  })
+  if (!fresh) return
   // A run that starts inside a busy stretch whose agent already opened the pane takes that open over.
   if (active && busy && stretchOpened && current.startsWith('agents@')) return
   try {
     // Unasked, the engine draws a pane only from 144 columns (110 once Max has opened it) and answers isPlaced false.
     const placed = await $.ui.open({ id: PANE, title: 'Kitsune' })
     if (!active) stretchOpened = true
-    if (!placed.isPlaced) $.ui.toast(`Kitsune: ${what} waits undrawn (${placed.reason}). /kitsune opens it.`)
+    // On a session drawn on the terminal alone the band draws a live run beside the pane that waits undrawn, so it says nothing there.
+    if (!placed.isPlaced && !(active && (await terminalOnly($)))) $.ui.toast(`Kitsune: ${what} waits undrawn (${placed.reason}). /kitsune opens it.`)
   } catch {
     // a refused pane leaves the session as it is
   }
@@ -1545,9 +1566,9 @@ const target = (tool: string, input: unknown): string => {
 const waitsForMax = (id: string, now: number): boolean => [...asking.values()].some(ask => ask.agentId === id && now - ask.since >= ASK_MS)
 
 // The call a permission request is about: one of the agent's calls under way with that tool and not yet asked,
-// the one with the same target first. The request names no call id.
+// the one with the same target first, never one that already started. The request names no call id.
 const askedCall = (agentId: string, tool: string, what: string): string | undefined => {
-  const open = [...inFlight].filter(([id, call]) => call.agentId === agentId && call.tool === tool && !asking.has(id))
+  const open = [...inFlight].filter(([id, call]) => call.agentId === agentId && call.tool === tool && !asking.has(id) && !runningCalls.has(id))
   return (open.find(([, call]) => call.what === what) ?? open[0])?.[0]
 }
 
@@ -1558,6 +1579,13 @@ const turnResult = (reason: string): EndedAgent['result'] => (reason === 'answer
 const recorded = new Set<string>()
 // The agent-list read the finished list last took.
 let endsFrom = 0
+
+// A call that ran, was refused or ended waits for nothing more.
+const callOver = (id: string): void => {
+  inFlight.delete(id)
+  runningCalls.delete(id)
+  asking.delete(id)
+}
 
 // An agent that ended has no latest call, no call under way and nothing put to Max.
 const forget = (id: string): void => {
@@ -1691,17 +1719,17 @@ export const register: Register = on => {
     lastStatus = null
     // The memory of the old session's agents is not the new session's.
     // The mod's own turn and the main turn under way are in state and stay: a reload in the middle of one must not forget it.
-    for (const memory of [lastCalls, inFlight, asking, turnEnds, callEnds, recorded, spawnedBy, turns, takenBy, unreadableRecords]) memory.clear()
+    for (const memory of [lastCalls, inFlight, runningCalls, asking, turnEnds, callEnds, recorded, spawnedBy, turns, takenBy, unreadableRecords]) memory.clear()
     lastListed = new Map()
     const stopSync = $.clock.every(POLL_MS, async () => {
-      // First, and in a `try` of its own: a throw below must not stop the band from following the pane. Also while
-      // nothing is live, since a run's totals show then. The engine raises `ui.close` when a pane closes. None was found
-      // for a pane that goes behind another pane or becomes shown without `/kitsune`, so only those follow this poll.
-      try {
+      // First, and not awaited: a throw below must not stop the band from following the pane, and a pane list that
+      // never answers must not hold the sync. The numbered read lets a late answer land or be dropped, and `notePane`
+      // redraws only on a change. Also while nothing is live and a run's totals show, but not in a session that never
+      // saw a run. The engine raises `ui.close` when a pane closes. None was found for a pane that goes behind another
+      // pane or becomes shown without `/kitsune`, so only those follow this poll.
+      if (bandRun) {
         const asked = ++paneAsked
-        notePane($, await paneShown($), asked)
-      } catch {
-        // the band stays as it is until the next poll
+        void paneShown($).then(shown => notePane($, shown, asked)).catch(() => undefined)
       }
       await sync($, true)
       await persistStale($)
@@ -1759,15 +1787,19 @@ export const register: Register = on => {
   // clears nothing. The state is brought up to date first, as the poll does: a run another session drives is otherwise
   // known only as of the last poll, and a prompt within five seconds of its end would clear nothing.
   on('prompt.submit', async ($, e, next) => {
+    // The run whose totals showed when the prompt arrived: the only one this prompt may clear.
+    const shown = bandRun
     const answer = await next(e)
     if ('drop' in answer) return answer
     if (e.command?.name === FEATURE_SKILL || /^\/kitsune:feature(\s|$)/.test(e.text)) await startShaping($)
     // Not awaited, as the `tool.run` hook's refresh: the sync waits on the agent list and the pane list with no limit, and
-    // a lost read must not hold the prompt. Not a poll, so the prompt adds nothing to the count of unreadable reads.
-    if (bandRun && CLEARS.has(e.origin?.kind)) {
+    // a lost read must not hold the prompt. Not a poll, so the prompt adds nothing to the count of unreadable record
+    // reads (the state file's own count still grows with every sync). The clearing waits on reads, so it clears only
+    // while `bandRun` is still the run that showed when the prompt arrived: a sync that took a new live run in between wins.
+    if (shown && CLEARS.has(e.origin?.kind)) {
       void (async () => {
         await sync($)
-        if (!activeRun(await read($, runs), await $.clock.now())) {
+        if (!activeRun(await read($, runs), await $.clock.now()) && bandRun === shown) {
           bandRun = ''
           $.ui.invalidate('ui.render')
         }
@@ -1904,8 +1936,7 @@ export const register: Register = on => {
       throw error
     } finally {
       // The call ran, was refused or ended: whatever it waited for is over.
-      inFlight.delete(e.tool_use_id)
-      asking.delete(e.tool_use_id)
+      callOver(e.tool_use_id)
     }
     // Read once the call returned, then dropped.
     const spawnedNow = spawnedBy.get(e.tool_use_id)
@@ -1947,7 +1978,16 @@ export const register: Register = on => {
     const what = [...target(e.tool, e)].slice(0, 80).join('')
     await appendLog($, active.feature, { ts: await $.clock.now(), tool: e.tool, what, text: text.slice(0, 300) })
     return ran
-  }).catch((_$, e, next) => (next.called ? undefined : next(e)))
+    // A throw before the `try` reaches here with `next` not called: the call runs now, and what the hook noted of it goes
+    // when it ends, as the `finally` does for every other path.
+  }).catch((_$, e, next) => {
+    if (next.called) return undefined
+    return next(e).finally(() => {
+      callOver(e.tool_use_id)
+      callStarts.delete(e.tool_use_id)
+      spawnedBy.delete(e.tool_use_id)
+    })
+  })
 
   // A run-history entry gets its agent id when the engine starts the agent, so a foreground agent
   // names its step while it runs. The Agent call's tool_use_id ties the spawn to the entry.
@@ -1966,6 +2006,7 @@ export const register: Register = on => {
   // reaches the one `next(e)`: a second one would start nothing and answer a deny.
   on('tool.run', async ($, e, next) => {
     try {
+      runningCalls.add(e.tool_use_id)
       if (asking.delete(e.tool_use_id)) {
         $.ui.invalidate('ui.render')
         // Not awaited: it waits on the agent list and the pane list with no limit, and a lost read must not hold a
@@ -2000,7 +2041,7 @@ export const register: Register = on => {
   }).catch((_$, e, next) => next(e))
 
   // The band above the terminal prompt: the run while it is live, then its totals until Max's next prompt.
-  // At most three rows, whole minutes and no spinner, so the band changes once a minute at most. Desktop, VS Code and
+  // At most three rows, whole minutes and no spinner, so the band changes only when a shown minute does. Desktop, VS Code and
   // mobile have the pane, so they get no band.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.hasSurvey || paneUp === true) return next(e)

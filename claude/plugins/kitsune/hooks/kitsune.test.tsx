@@ -177,6 +177,8 @@ type World = {
   holdGh?: boolean
   // `ui.open` answers { isPlaced: false } with this reason, as the engine does for an unasked pane on a narrow terminal.
   unplaced?: string
+  // What the engine's surface list answers, none when unset. 'fail' makes the call throw.
+  surfaces?: string[] | 'fail'
   // The plugin's icon file cannot be read.
   noIcon?: boolean
   // The agent ids the engine answers Agent calls with, in order; 'a1' once they run out.
@@ -282,6 +284,12 @@ function setup(on: On, world: World) {
     }
     return { value: world.unplaced ? { isPlaced: false, reason: world.unplaced } : { isPlaced: true } }
   })
+  if (world.surfaces) {
+    on('session.surfaces', () => {
+      if (world.surfaces === 'fail') throw new Error('no surface list')
+      return { value: world.surfaces as never }
+    })
+  }
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   // Read at each call, so a test can put another folder in place.
   const disk = (): Record<string, string> => (world.disk ??= {})
@@ -402,6 +410,19 @@ test('the pane opens once per run, so a pane Max closed stays closed', async ($,
   await start($)
   await clock.advance(20000)
   expect(seen.opened).toEqual(['kitsune'])
+})
+
+test('during a live run whose pane was opened for it, three polls write the opened key no more', async ($, on) => {
+  let openedWrites = 0
+  const beforeSet = async (e: { key?: string }): Promise<void> => {
+    if (e.key === 'opened') openedWrites += 1
+  }
+  const { clock } = setup(on, { file: { feature: 'alpha', stage: 'build', started: '2026-10-30T11:59:00.000Z' }, beforeSet })
+  await start($)
+  await clock.advance(5000)
+  expect(openedWrites).toBe(1)
+  await clock.advance(15000)
+  expect(openedWrites).toBe(1)
 })
 
 test('a finished run does not open the pane', async ($, on) => {
@@ -1262,14 +1283,80 @@ test('a subagent ending its turn starts no queued feature, the main session\'s t
   expect(seen.submitted).toEqual(['Run the kitsune pipeline skill for the feature gamma.'])
 })
 
-test('a pane the engine leaves undrawn says once per run that /kitsune opens it', async ($, on) => {
-  const reason = 'unasked panes need 144 columns, the terminal has 100'
-  const { clock, seen } = setup(on, { file: { feature: 'alpha', stage: 'build', started: '2026-10-30T11:59:00.000Z' }, unplaced: reason })
+// A pane the engine leaves undrawn, with a run live. The terminal's band draws that run, so only the other surfaces say
+// that /kitsune opens the pane.
+const UNDRAWN = 'unasked panes need 144 columns, the terminal has 100'
+const BUILDING = { feature: 'alpha', stage: 'build', started: '2026-10-30T11:59:00.000Z' }
+
+for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
+  test(`on ${surface}, a pane the engine leaves undrawn says once per run that /kitsune opens it`, async ($, on) => {
+    const { clock, seen } = setup(on, { file: BUILDING, unplaced: UNDRAWN, surfaces: [surface] })
+    await $.session.start({ cwd: '/repo', surface, isInteractive: true })
+    await clock.advance(20000)
+    expect(seen.opened).toEqual(['kitsune'])
+    expect(seen.toasts.filter(text => text.includes('/kitsune opens it'))).toHaveLength(1)
+    expect(seen.toasts[0]).toContain(UNDRAWN)
+  })
+}
+
+test('on a session drawn on the terminal alone, a pane the engine leaves undrawn gets no toast while a run is live, since the band draws the run', async ($, on) => {
+  const { clock, seen } = setup(on, { file: BUILDING, unplaced: UNDRAWN, surfaces: ['terminal'] })
+  await start($)
+  await clock.advance(20000)
+  expect(seen.opened).toEqual(['kitsune'])
+  expect(seen.toasts).toEqual([])
+  expect(await bandNow($)).toHaveLength(6)
+})
+
+// A phone attached later has no band, so the session's first surface says nothing about it.
+test('on the terminal with a phone attached, a pane the engine leaves undrawn says once per run that /kitsune opens it', async ($, on) => {
+  const { clock, seen } = setup(on, { file: BUILDING, unplaced: UNDRAWN, surfaces: ['terminal', 'mobile'] })
   await start($)
   await clock.advance(20000)
   expect(seen.opened).toEqual(['kitsune'])
   expect(seen.toasts.filter(text => text.includes('/kitsune opens it'))).toHaveLength(1)
-  expect(seen.toasts[0]).toContain(reason)
+})
+
+test('on the terminal, a surface list that cannot be read keeps the toast for an undrawn pane', async ($, on) => {
+  const { clock, seen } = setup(on, { file: BUILDING, unplaced: UNDRAWN, surfaces: 'fail' })
+  await start($)
+  await clock.advance(20000)
+  expect(seen.opened).toEqual(['kitsune'])
+  expect(seen.toasts.filter(text => text.includes('/kitsune opens it'))).toHaveLength(1)
+})
+
+// The prompt's sync and the poll's sync can both find a run new and reach the open together.
+test('a prompt of Max and a poll that reach the open for the same new run while the first read is held give one open and one toast for the new run', async ($, on) => {
+  let armed = false
+  let release = (): void => {}
+  const hold = new Promise<void>(resolve => (release = resolve))
+  let held = false
+  on('state.get', async ($, e, next) => {
+    const answer = await next(e)
+    if (armed && !held && (e as { key?: string }).key === 'opened') {
+      held = true
+      await hold
+    }
+    return answer
+  })
+  const world: World = { file: BUILDING, unplaced: UNDRAWN, surfaces: ['desktop'] }
+  const { clock, seen } = setup(on, world)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  expect(seen.opened).toEqual(['kitsune'])
+  // The first run ends, its totals show, and a second run goes live before the prompt's sync reads the state.
+  world.file = { ...BUILDING, stage: 'done' }
+  await clock.advance(5000)
+  world.file = { feature: 'beta', stage: 'build', started: '2026-10-30T12:00:30.000Z' }
+  armed = true
+  await $.prompt.submit({ text: 'next', origin: { kind: 'composer' } } as never)
+  await clock.settle()
+  expect(held).toBe(true)
+  await clock.advance(5000)
+  release()
+  await clock.settle()
+  await clock.advance(5000)
+  expect(seen.opened).toEqual(['kitsune', 'kitsune'])
+  expect(seen.toasts.filter(text => text.includes('/kitsune opens it'))).toHaveLength(2)
 })
 
 test('a by-hand retro in the owning session ends the watch, so the mod sends no second retro', async ($, on) => {
@@ -2867,6 +2954,17 @@ test('an agents-only session makes no model call and writes no file', async ($, 
 
 const EXPLORE = agentInfo({ id: 'a1', type: 'Explore', status: 'running' })
 const SECOND = agentInfo({ id: 'a2', type: 'Plan', status: 'running' })
+
+// R55: the terminal's band draws a run, not a working agent, so with no run the toast stays.
+test('on a session drawn on the terminal alone, a pane the engine leaves undrawn gets one toast while an agent works and no run is live', async ($, on) => {
+  const world: World = { unplaced: UNDRAWN, surfaces: ['terminal'] }
+  const { seen } = setup(on, world)
+  await startOn($, 'terminal')
+  world.agents = [EXPLORE]
+  await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore' })
+  expect(seen.opened).toEqual(['kitsune'])
+  expect(seen.toasts).toEqual([`Kitsune: the pane waits undrawn (${UNDRAWN}). /kitsune opens it.`])
+})
 
 for (const surface of SURFACES) {
   test(`on ${surface}, an agent that starts in a quiet session opens the pane once, without the keyboard`, async ($, on) => {
@@ -6285,15 +6383,26 @@ test('a prompt of Max within five seconds of a run\'s end clears the totals, bef
 
 test('a prompt of Max returns its answer at once while the agent list never answers', async ($, on) => {
   let lost = false
-  const world: World = { file: SHIPPING, agents: () => (lost ? new Promise<AgentInfo[]>(() => undefined) : []) }
+  let asked = 0
+  const world: World = {
+    file: SHIPPING,
+    agents: () => {
+      if (!lost) return []
+      asked += 1
+      return new Promise<AgentInfo[]>(() => undefined)
+    },
+  }
   const { clock } = setup(on, world)
   await start($)
   await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
   expect(await bandNow($)).toHaveLength(2)
-  // From here on a read of the agent list is lost: the sync the prompt starts waits on it for good.
+  // From here on a read of the agent list is lost: the sync the prompt starts waits on it for good. The answer must
+  // come without it, so a hook that waited would leave this await open until the test kit's own limit.
   lost = true
-  const answered = await Promise.race([prompt($, 'composer').then(() => 'answered'), new Promise(resolve => setTimeout(() => resolve('held'), 500))])
-  expect(answered).toBe('answered')
+  expect(await prompt($, 'composer')).toEqual({ text: 'next' })
+  // The clearing did start, and its read is still unanswered.
+  await writerDone()
+  expect(asked).toBeGreaterThan(0)
 })
 
 test('a prompt of Max adds nothing to the count of unreadable reads of a record, so polls alone decide it counts as none', async ($, on) => {
@@ -6386,5 +6495,105 @@ test('a tool that fails when it runs is run once, and the engine\'s failure reac
   // The hook that threw is skipped, so nothing answers beneath the mod: the engine's own error is what the caller gets.
   await expect($.tool.run({ tool: 'Bash', command: 'ls', tool_use_id: 'u1' } as never)).rejects.toThrow('no implementation for tool.run')
   expect(runs).toBe(1)
+})
+
+test('a second call of one agent to the same tool and target is marked as waiting on its own, while the first still runs', async ($, on) => {
+  const releases: Array<() => void> = []
+  const world: World = { file: REVIEW_RUN, agents: [agentInfo({ id: 'a1', type: 'Explore', status: 'running' })] }
+  const { clock } = setup(on, world)
+  allowedAfter(on, clock, 20000)
+  // Each tool runs until the test releases it.
+  on('tool.run', () => new Promise(resolve => releases.push(() => resolve({ result: 'ok', text: 'ok' }))))
+  await start($)
+  const START_U2 = { tool: 'Bash', command: 'npm test', agentId: 'a1', tool_use_id: 'u2' } as never
+  const first = $.tool.call(START_U1)
+  await clock.advance(2000)
+  expect((await bandNow($))[0]).toBe('alpha  running   20m · Explore 0m · 1 waits for you')
+  // The first call is allowed and starts, and goes on running.
+  const firstRuns = $.tool.run(START_U1)
+  await clock.settle()
+  expect((await bandNow($))[0]).toBe('alpha  running   20m · Explore 0m')
+  // The same agent puts a second call, same tool and same target, to Max.
+  const second = $.tool.call(START_U2)
+  await clock.advance(2000)
+  expect((await bandNow($))[0]).toBe('alpha  running   20m · Explore 0m · 1 waits for you')
+  // The second is allowed and starts: its mark goes, though the first call still runs.
+  const secondRuns = $.tool.run(START_U2)
+  await clock.settle()
+  expect((await bandNow($))[0]).toBe('alpha  running   20m · Explore 0m')
+  for (const release of releases) release()
+  await firstRuns
+  await secondRuns
+  await clock.advance(20000)
+  for (const release of releases) release()
+  await first
+  await second
+})
+
+test('a run that goes live and ends while the prompt\'s clearing waits on a read keeps the band: it shows that run, then its totals', async ($, on) => {
+  const world: World = { file: SHIPPING }
+  const { clock } = setup(on, world)
+  // The clearing waits on its sync's read of the agent list: the first one after the prompt, since no poll or heartbeat
+  // runs before the test moves the clock. That read answers only when the test lets it go. Its runs read comes after it,
+  // so when it is let go it finds no live run while the band shows a run the prompt never saw.
+  let armed = false
+  let holding = false
+  let letGo = (): void => {}
+  const held = new Promise<AgentInfo[]>(resolve => (letGo = () => resolve([])))
+  world.agents = () => {
+    if (!armed) return []
+    armed = false
+    holding = true
+    return held
+  }
+  await start($)
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  expect(await bandNow($)).toHaveLength(2)
+  await writerDone()
+  armed = true
+  await prompt($, 'composer')
+  await writerDone()
+  expect(holding).toBe(true)
+  expect((await bandNow($))[0]).toMatch(/^alpha  done /)
+  // A new run goes live and a poll sees it while the clearing still waits.
+  world.file = { feature: 'gamma', stage: 'build', started: at('11:58'), stages: [entry('build', '11:58')] }
+  await clock.advance(5000)
+  expect((await bandNow($))[0]).toMatch(/^gamma  running /)
+  // It ends before the clearing goes on: its totals show.
+  await endRun(world, clock, { feature: 'gamma', stage: 'done', started: at('11:58'), stages: [entry('build', '11:58', '12:00')] })
+  expect((await bandNow($))[0]).toMatch(/^gamma  done /)
+  // The clearing goes on and finds no live run. It set out to clear alpha's totals, so gamma's stay.
+  letGo()
+  await writerDone()
+  expect((await bandNow($))[0]).toMatch(/^gamma  done /)
+})
+
+test('a session that never saw a run asks the engine for the pane list in no poll', async ($, on) => {
+  let asked = 0
+  const { clock } = setup(on, {})
+  on('ui.panes', () => {
+    asked += 1
+    return { value: [] }
+  })
+  await start($)
+  for (let i = 0; i < 3; i++) await clock.advance(5000)
+  expect(asked).toBe(0)
+})
+
+test('a pane list that never answers while a run\'s totals show leaves the poll free: a new run still reaches the band', async ($, on) => {
+  const world: World = { file: SHIPPING }
+  const { clock } = setup(on, world)
+  let lost = false
+  // From `lost` on, a read of the pane list never answers.
+  on('ui.panes', () => (lost ? new Promise<never>(() => undefined) : { value: [] }))
+  await start($)
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  expect((await bandNow($))[0]).toMatch(/^alpha  done /)
+  lost = true
+  // This poll's pane read is lost. The next poll still reads the file and takes the new run.
+  await clock.advance(5000)
+  world.file = { feature: 'gamma', stage: 'build', started: at('11:58'), stages: [entry('build', '11:58')] }
+  await clock.advance(5000)
+  expect((await bandNow($))[0]).toMatch(/^gamma  running /)
 })
 
