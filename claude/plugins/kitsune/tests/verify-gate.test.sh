@@ -117,6 +117,13 @@ reset; edit; jq -c 'del(.repo)' "$V/.git/ranger/last-edit.json" > "$T/le" && mv 
 ran "npm test"; got=$(stop)
 if [ "$got" = allow ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %-48s want allow got %s\n' "last-edit marker without repo" "$got"; fi
 
+# ── what counts as code: a hook file under git-hooks/ has no extension and still counts ──
+mkdir -p "$V/git-hooks"
+reset; hook track-edits "{tool_name:\"Edit\",tool_input:{file_path:\"$V/git-hooks/pre-commit\"}}"; got=$(stop)
+if [ "$got" = block ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %-48s want block got %s\n' "edit git-hooks/pre-commit, no run" "$got"; fi
+reset; hook track-edits "{tool_name:\"Edit\",tool_input:{file_path:\"$V/README\"}}"; got=$(stop)
+if [ "$got" = allow ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %-48s want allow got %s\n' "edit an extensionless README, no run" "$got"; fi
+
 # ── nothing ran: two blocks, then it lets go ──
 reset; edit
 for want in block block allow; do

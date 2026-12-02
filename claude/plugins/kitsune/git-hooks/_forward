@@ -1,0 +1,12 @@
+#!/bin/bash
+# _forward <hook name> [args...]: runs the repo's own hook of that name from the
+# repo's hooks folder (<git common dir>/hooks, the shared one in a linked worktree)
+# with the same arguments and stdin, and exits with its code. Passes when the repo
+# has no such hook, and never runs the kitsune hook itself.
+name=$1
+shift
+dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+own="$dir/hooks/$name"
+[ -f "$own" ] && [ -x "$own" ] || exit 0
+[ "$own" -ef "$(dirname "$0")/$name" ] && exit 0
+exec "$own" "$@"

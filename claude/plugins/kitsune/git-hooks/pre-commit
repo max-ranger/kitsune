@@ -1,0 +1,160 @@
+#!/bin/bash
+# kitsune pre-commit: the secret scan. Fails the commit only on a finding: a staged
+# .env or key file, or an added line that matches a secret pattern. Prints file, line
+# and pattern name, never the matched text. When a tool it needs fails it says the
+# commit is not checked and lets it pass, unless a finding was already made, which still
+# fails it. A file git treats as binary is not scanned and is named as not checked.
+# Then it runs the repo's own pre-commit.
+# Reads what the commit takes: git points GIT_INDEX_FILE at it for -a and <path>.
+# Never `set -e`: only a finding may fail the commit.
+# The scan reads bytes: under a UTF-8 locale awk, grep and tr fail or skip on a byte that is
+# not valid UTF-8, anywhere in the diff. The repo's own hook gets the user's locale back.
+# The holders are cleared first: a USER_* value inherited from the environment must not reach
+# the repo's own hook as the user's.
+unset USER_LC_ALL USER_GIT_DIFF_OPTS
+[ -n "${LC_ALL+set}" ] && USER_LC_ALL=$LC_ALL
+export LC_ALL=C
+# GIT_DIFF_OPTS=--unified=3 would add context lines back after -U0 and shift the line numbers.
+[ -n "${GIT_DIFF_OPTS+set}" ] && USER_GIT_DIFF_OPTS=$GIT_DIFF_OPTS
+unset GIT_DIFF_OPTS
+FWD="$(dirname "$0")/_forward"
+# Every line goes through say, file names included: a control character left in it after
+# the \t and \n escapes (a carriage return could draw a forged line) is printed as ?.
+say() { printf 'kitsune pre-commit: %s\n' "${1//[[:cntrl:]]/?}" >&2; }
+# forward: the scan has passed. Without _forward the repo's own hook cannot run, which is
+# said, and the commit still passes.
+forward() {
+  if [ ! -f "$FWD" ] || [ ! -x "$FWD" ]; then
+    say "the repo's own pre-commit was not run: _forward is missing from $(dirname "$0"). bash bootstrap/install.sh --only git-hooks from the main kitsune checkout repairs it."
+    exit 0
+  fi
+  if [ -n "${USER_LC_ALL+set}" ]; then LC_ALL=$USER_LC_ALL; else unset LC_ALL; fi
+  [ -z "${USER_GIT_DIFF_OPTS+set}" ] || export GIT_DIFF_OPTS=$USER_GIT_DIFF_OPTS
+  exec "$FWD" pre-commit "${ARGS[@]}"
+}
+# unchecked <what failed>: the rest of the scan cannot run. A finding already made still
+# fails the commit; without one the commit passes, not checked.
+unchecked() {
+  if [ "$FOUND" = 1 ]; then say "could not scan ($1), the rest of this commit is not checked"; fail; fi
+  say "could not scan ($1), this commit is not checked"
+  forward
+}
+fail() { say "if this is a false alarm, repeat the commit with --no-verify"; exit 1; }
+ARGS=("$@")
+FOUND=0
+
+# ── names: what the commit adds or changes, deletions left out ──
+# match <grep options> <pattern> <stream>: the matching lines in MATCHED. grep exits 1 for
+# "no match" and 2 or more when it failed, which leaves the commit not checked.
+match() {
+  MATCHED=$(printf '%s\n' "$3" | grep "-$1" -- "$2")
+  [ $? -le 1 ] || unchecked "grep failed"
+}
+# The NULs of the -z stream become newlines inside the $( ), where a NUL would be lost. A line
+# break in a name becomes \001 first, so every name stays one line and the checks read it whole.
+# A raw \001 in a name becomes ? before that, so \001 means a line break only (R79).
+NAMES=$(git -c core.quotePath=false diff --cached --name-only -z --diff-filter=d 2>/dev/null | tr '\001' '?' | tr '\n\0' '\001\n'; exit "${PIPESTATUS[0]}") \
+  || unchecked "git diff --name-only failed"
+match E '(^|/)\.env($|\.[^/]+$)' "$NAMES"
+# The exception reads the file name only: one of the four words as a dot-separated part after
+# .env (.env.example, .env.sample.local). A folder such as deploy.example.d/ excepts nothing.
+match vE '(^|/)\.env(\.[^/]*)?\.(example|sample|template|dist)(\.[^/]*)?$' "$MATCHED"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  f=${f//$'\t'/\\t}; say ".env file staged: ${f//$'\001'/\\n} (commit .env.example instead)"; FOUND=1
+done <<< "$MATCHED"
+match iE '\.(pem|pfx|p12|keystore|jks)$|(^|/)id_rsa$|(^|/)id_ed25519$' "$NAMES"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  f=${f//$'\t'/\\t}; say "key file staged: ${f//$'\001'/\\n}"; FOUND=1
+done <<< "$MATCHED"
+
+# ── files git treats as binary (a NUL byte, or -diff or binary in .gitattributes) ──
+# The line diff shows them as "Binary files differ", so no line of them is scanned. They are
+# named in one not-checked line, at most five names. --numstat prints "-<TAB>-<TAB>name" for
+# them. A line break in a name becomes \001 before the NULs become line breaks, and is shown
+# as \n, a tab as \t, so a name cannot print a line of its own.
+BIN=$(git -c core.quotePath=false diff --cached --numstat -z --no-renames --no-ext-diff --no-textconv \
+  --diff-filter=d 2>/dev/null | tr '\001' '?' | tr '\n\0' '\001\n'; exit "${PIPESTATUS[0]}") || unchecked "git diff --numstat failed"
+NBIN=0; BINNAMES=""
+while IFS= read -r rec; do
+  case $rec in "-	-	"*) ;; *) continue ;; esac
+  NBIN=$((NBIN + 1)); [ "$NBIN" -le 5 ] || continue
+  f=${rec#-	-	}; f=${f//	/\\t}; f=${f//$'\001'/\\n}
+  BINNAMES="$BINNAMES${BINNAMES:+, }$f"
+done <<< "$BIN"
+BINLINE=""
+if [ "$NBIN" -gt 0 ]; then
+  BINLINE="$NBIN file(s) not checked, git treats them as binary: $BINNAMES"
+  [ "$NBIN" -le 5 ] || BINLINE="$BINLINE and $((NBIN - 5)) more"
+fi
+
+# ── added lines: file<TAB>line<TAB>text, one per line the commit adds ──
+# --inter-hunk-context=0: a user's diff.interHunkContext would merge hunks with context lines
+# between them, and the line numbers below count added lines only.
+DIFF=$(git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv \
+  --src-prefix=a/ --dst-prefix=b/ -U0 --inter-hunk-context=0 --diff-filter=d 2>/dev/null) || unchecked "git diff failed"
+# The file comes from `+++ b/<file>`, read only between `diff --git` and the file's
+# first `@@`, so an added line that starts with `++` stays text. A name git quotes
+# ("b/t\tab") is unquoted, a tab in it shown as \t so the stream keeps three fields,
+# and the tab git appends to a name with a space is dropped.
+LINES=$(printf '%s\n' "$DIFF" | awk '
+  function unquote(s,   o, i, c, n) {
+    if (substr(s, 1, 1) != "\"") return s
+    s = substr(s, 2, length(s) - 2); o = ""
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (c != "\\") { o = o c; continue }
+      i++; c = substr(s, i, 1)
+      if (c == "t") o = o "\\t"
+      else if (c == "n") o = o "\\n"
+      else if (c ~ /[abfrv]/) o = o "?"
+      else if (c ~ /[0-7]/) { n = (c + 0) * 64 + (substr(s, i + 1, 1) + 0) * 8 + (substr(s, i + 2, 1) + 0); o = o sprintf("%c", n); i += 2 }
+      else o = o c
+    }
+    return o
+  }
+  /^diff --git / { hdr = 1; f = ""; next }
+  /^@@ / { hdr = 0; split($3, a, ","); n = substr(a[1], 2) + 0; next }
+  hdr && /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); f = unquote(f); sub(/^b\//, "", f); next }
+  !hdr && /^\+/ { print f "\t" n "\t" substr($0, 2); n++ }
+') || unchecked "awk failed"
+
+# ── patterns ──
+# The patterns read the text field only, so a file name like sk-learn-guide.md is no finding.
+# LOC and TEXT hold the same lines in the same order: file<TAB>line, and the text.
+LOC=$(printf '%s\n' "$LINES" | cut -f1,2) || unchecked "cut failed"
+TEXT=$(printf '%s\n' "$LINES" | cut -f3-) || unchecked "cut failed"
+# report <name> <grep options> <pattern>: one finding per matching line, by its place in LOC.
+report() {
+  local name=$1 nums hits f l
+  match "n$2" "$3" "$TEXT"
+  [ -n "$MATCHED" ] || return 0
+  nums=$(printf '%s\n' "$MATCHED" | cut -d: -f1 | tr '\n' ' ')
+  hits=$(printf '%s\n' "$LOC" | awk -v n="$nums" 'BEGIN { c = split(n, a, " "); for (i = 1; i <= c; i++) w[a[i]] } NR in w') \
+    || unchecked "awk failed"
+  while IFS=$'\t' read -r f l; do
+    [ -n "$f" ] || continue
+    say "possible secret: $f:$l  $name"; FOUND=1
+  done <<< "$hits"
+}
+Q="[\"']"            # either quote
+NQ="[^\"'\${]"       # anything but a quote, $ or {
+report AWS-key E 'AKIA[0-9A-Z]{16}'
+report AWS-secret iE "(aws_secret_access_key|aws_secret)[[:space:]]*[=:][[:space:]]*$Q?[A-Za-z0-9/+=]{40}"
+report GitHub-token E '(ghp_|gho_|ghs_|ghr_|github_pat_)[a-zA-Z0-9_]{20,}'
+report 'API-key(sk-)' E '(^|[^A-Za-z0-9_-])sk-(ant-|proj-)?[a-zA-Z0-9_-]{20,}'
+report Stripe-key E '(sk|rk|pk)_(live|test)_[a-zA-Z0-9]{20,}'
+report Slack-token E 'xox[bpras]-[0-9a-zA-Z-]{10,}'
+report private-key E '-----BEGIN[[:space:]]+(RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----'
+report conn-string-with-creds E '(mongodb|postgres|postgresql|mysql|redis|amqp)(\+[a-z]+)?://[^:[:space:]/@]+:[^@[:space:]]+@[^[:space:]/]+'
+# A literal is not a finding when the same commit reads the environment anywhere.
+# Only the text field is read, so a file name like pkg/getenv/u.go does not count.
+match iE 'process\.env|os\.environ|getenv|\$\{|env\(|ENV\[|import\.meta\.env' "$TEXT"
+if [ -z "$MATCHED" ]; then
+  report hardcoded-credential-literal iE "(password|secret|api[_-]?key|api[_-]?token)[[:space:]]*[=:][[:space:]]*$Q$NQ{12,}$Q"
+fi
+
+[ -z "$BINLINE" ] || say "$BINLINE"
+[ "$FOUND" = 1 ] && fail
+forward
