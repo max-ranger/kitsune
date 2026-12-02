@@ -5,6 +5,7 @@
 #   bash claude/plugins/kitsune/tests/git-gates.test.sh
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-gates.XXXXXX")
+export KITSUNE_STATE="$T/state"
 trap 'rm -rf "$T"' EXIT
 # The machine's git config (signing, hooks, excludes) stays out of the throwaway repos.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

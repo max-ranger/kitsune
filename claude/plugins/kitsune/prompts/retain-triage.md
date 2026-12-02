@@ -16,7 +16,7 @@ Never judge by wording alone. Judge by what the fact and the observation are abo
 ## Turn verdicts into operations
 
 - `unrelated`: `append` the fact as a new observation line to the note it belongs to. When no matching note is about the fact's thing, `write` a new note.
-- `repeats`: no operation.
+- `repeats`: no operation. Its `path` in `verdicts` is the note whose observation already says it, copied from the input.
 - `changes`: `find_replace` with `find` set to the old observation line, copied exactly, and `content` set to the new line.
 - `ends`: `find_replace` with `find` set to the old line, copied exactly, and `content` empty, or the past-tense line.
 - When unsure between `changes` and `unrelated`, append. A duplicate is easier to repair than a lost fact.

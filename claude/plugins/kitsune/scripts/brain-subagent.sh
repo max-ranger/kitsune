@@ -1,6 +1,7 @@
 #!/bin/bash
 # SubagentStart for kitsune: agents (R10): the current repo's project note and the
 # learnings/ notes that match the agent's prompt, at most 4,000 characters.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_brain.sh"
 INPUT=$(cat)
 brain_init "$INPUT"

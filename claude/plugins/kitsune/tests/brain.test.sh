@@ -10,6 +10,7 @@ SCRIPTS="$HERE/../scripts"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/kitsune-brain.XXXXXX")
 T=$(cd "$T" && pwd -P)
+export KITSUNE_STATE="$T/state"
 REPO_NOTES=()
 cleanup() {
   rm -rf "$T"
@@ -936,6 +937,258 @@ rtn pc4
 ok "P28 with an answer of the wrong shape the open list is unchanged" "lastq 'any(.errors[]; startswith(\"extract: the answer is not the expected JSON\"))' && [ \"\$(jq -c '{proposals,next_proposal}' '$B/.kitsune/retain-pc4.json')\" = '$STEADY' ]"
 LAST=$OP1_LOG
 ok "P26 the log line lists the held-back facts and the confirmed and rejected ids" "lastq '([.proposed[].what] == [\"Third proposal yarnspinner\"]) and .confirmed == [\"P1\"] and .rejected == [\"P2\"]'"
+
+# ── R31 to R37: the shape of a retain write ──
+SHAPE="$B/learnings/shape-check.md"
+L1='- [gotcha] Shape line one (session t, 2026-11-01)'
+L2='- [fix] Shape line two (session t, 2026-11-01)'
+printf '# Shape check\n\nLines for the shape checks.\n\n## Observations\n\n%s\n%s\n' "$L1" "$L2" \
+  | bm tool write --identifier learnings/shape-check.md --title "Shape check" --note-type learning --project brain >/dev/null 2>&1
+ext "$(jq -nc --argjson a "$(sf 'Shape check fact' observed)" '{facts:[$a],session:{}}')"
+dropped_for() { lastq "[.dropped[] | select(.op.path | strings | startswith(\"learnings/\")) | .reason] == [\"$1\"]"; }   # a path with a line break after the note's name, or another file name in learnings/, counts too
+pane_err() { jq -e '.errors == 1 and .ops == 0' "$B/.kitsune/state.json" >/dev/null; }
+same_note() { [ "$(cat "$SHAPE")" = "$SHAPE_BEFORE" ]; }
+shape() { SHAPE_BEFORE=$(cat "$SHAPE"); tri "$1"; rt "$2"; }   # shape <ops json> <session>
+shape "$(jq -nc '[{op:"append",path:"learnings/shape-check.md",content:"- [gotcha] Good line ashgrove (session sh1, 2026-12-01)\n## Injected heading"}]')" sh1
+ok "R32 R35 an append with a heading is not applied, logged and counted" "same_note && dropped_for 'append content is not observation lines' && pane_err"
+shape "$(jq -nc --arg f "$L1"$'\n'"$L2" '[{op:"find_replace",path:"learnings/shape-check.md",find:$f,content:"- [gotcha] Two lines became one (session sh2, 2026-12-01)"}]')" sh2
+ok "R33 R35 a find over two lines is not applied, logged and counted" "same_note && dropped_for 'find is not one observation line' && pane_err"
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [gotcha] Shape line one",content:"- [gotcha] Part replaced (session sh3, 2026-12-01)"}]')" sh3
+ok "R33 R35 a find that is part of a line is not applied, logged and counted" "same_note && dropped_for 'find is not a line of the note' && pane_err"
+shape "$(jq -nc --arg f "$L1" '[{op:"find_replace",path:"learnings/shape-check.md",find:$f,content:"- [gotcha] New one (session sh4, 2026-12-01)\n- [gotcha] New two (session sh4, 2026-12-01)"}]')" sh4
+ok "R34 R35 a find_replace whose content has two lines is not applied, logged and counted" "same_note && dropped_for 'find_replace content is not one observation line' && pane_err"
+shape "$(jq -nc '[{op:"append",path:"learnings/shape-check.md",content:"- [gotcha] Appended thistlecomb (session sh5, 2026-12-01)\n- [fix-2] Appended second (session sh5, 2026-12-01)\n"}]')" sh5
+ok "R32 an append of observation lines is applied" "grep -qxF -- '- [gotcha] Appended thistlecomb (session sh5, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix-2] Appended second (session sh5, 2026-12-01)' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc --arg f "$L1" '[{op:"find_replace",path:"learnings/shape-check.md",find:($f + "\n"),content:"- [gotcha] Shape line one replaced (session sh6, 2026-12-01)"}]')" sh6
+ok "R33 R34 a find_replace of one whole line with one line is applied" "grep -qxF -- '- [gotcha] Shape line one replaced (session sh6, 2026-12-01)' '$SHAPE' && ! grep -qxF -- '$L1' '$SHAPE' && grep -qxF -- '$L2' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc --arg f "$L2" '[{op:"find_replace",path:"learnings/shape-check.md",find:$f,content:""}]')" sh7
+ok "R34 a find_replace with empty content removes the line" "! grep -qF 'Shape line two' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc '[{op:"write",path:"learnings/shape-check.md",title:"Shape check",content:"# Shape check\n\n## Observations\n\n- [gotcha] Mixed good one (session sh8, 2026-12-01)\n- [How to] x\n- [fix] Mixed good two (session sh8, 2026-12-01)"}]')" sh8
+ok "R37 a write to an existing note appends its observation lines and leaves out the others" "grep -qxF -- '- [gotcha] Mixed good one (session sh8, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix] Mixed good two (session sh8, 2026-12-01)' '$SHAPE' && ! grep -qF '[How to]' '$SHAPE' && lastq '.dropped == [] and .ops[0].op == \"append\" and .ops[0].result == \"ok\"'"
+shape "$(jq -nc '[{op:"append",path:"learnings/shape-check.md",content:"- [gotcha] Carriage fine (session sh9, 2026-12-01)\r## Injected heading"}]')" sh9
+ok "R45 an append with a bare carriage return is not applied, logged with its reason and counted" "same_note && dropped_for 'append content is not observation lines' && pane_err"
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [gotcha] Appended thistlecomb (session sh5, 2026-12-01)",content:"- [gotcha] Fine (session sh10, 2026-12-01)\r## Injected heading"}]')" sh10
+ok "R45 a find_replace whose content has a carriage return is not applied, logged with its reason and counted" "same_note && dropped_for 'find_replace content is not one observation line' && pane_err"
+shape "$(jq -nc '[{op:"append",path:"learnings/shape-check.md",content:"\n- [gotcha] Blank first ploverwick (session sh11, 2026-12-01)\n\n- [fix] Blank second (session sh11, 2026-12-01)\n"}]')" sh11
+ok "R32 an append with a leading newline and a blank line between two observation lines is applied" "grep -qxF -- '- [gotcha] Blank first ploverwick (session sh11, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix] Blank second (session sh11, 2026-12-01)' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc '[{op:"write",path:"learnings/shape-check.md",title:"Shape check",content:"- [gotcha] Cr good (session sh12, 2026-12-01)\n- [gotcha] Cr bad (session sh12, 2026-12-01)\r## Injected heading\n- [fix] Cr good two (session sh12, 2026-12-01)"}]')" sh12
+ok "R37 a write to an existing note leaves out a line with a carriage return and appends the others" "grep -qxF -- '- [gotcha] Cr good (session sh12, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix] Cr good two (session sh12, 2026-12-01)' '$SHAPE' && ! grep -qF 'Cr bad' '$SHAPE' && ! grep -q 'Injected heading' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+# R31 names what may pass: any other character after the category makes the operation fail.
+# The characters come from jq escapes: NEL U+0085, the line and paragraph separators, a tab, a vertical tab, a carriage return.
+for c in 'u0085:NEL' 'u2028:a line separator' 'u2029:a paragraph separator' 't:a tab' 'u000b:a vertical tab' 'r:a carriage return'; do
+  shape "$(jq -nc --arg c "${c%%:*}" '[{op:"append",path:"learnings/shape-check.md",content:("- [gotcha] Odd" + ("\"\\\($c)\"" | fromjson) + "## Injected heading (session sh13, 2026-12-01)")}]')" "sh13-${c%%:*}"
+  ok "R31 R45 an append holding ${c#*:} is not applied, logged with its reason and counted" "same_note && dropped_for 'append content is not observation lines' && pane_err"
+done
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [gotcha] Appended thistlecomb (session sh5, 2026-12-01)",content:"- [gotcha] Fine (session sh14, 2026-12-01) ## Injected heading"}]')" sh14
+ok "R31 R45 a find_replace whose content holds a line separator is not applied, logged with its reason and counted" "same_note && dropped_for 'find_replace content is not one observation line' && pane_err"
+shape "$(jq -nc '[{op:"write",path:"learnings/shape-check.md",title:"Shape check",content:"- [gotcha] Nel good (session sh15, 2026-12-01)\n- [gotcha] Nel bad\u0085## Injected heading (session sh15, 2026-12-01)\n- [fix] Nel good two (session sh15, 2026-12-01)"}]')" sh15
+ok "R37 R45 a write to an existing note leaves out a line holding NEL and appends the others" "grep -qxF -- '- [gotcha] Nel good (session sh15, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix] Nel good two (session sh15, 2026-12-01)' '$SHAPE' && ! grep -qF 'Nel bad' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc '[{op:"write",path:"learnings/shape-check.md",title:"Shape check",content:"- [gotcha] Nul good (session sh15b, 2026-12-01)\n- [gotcha] Nul\u0000 bad (session sh15b, 2026-12-01)\n- [fix] Nul good two (session sh15b, 2026-12-01)"}]')" sh15b
+ok "R51 a write to an existing note leaves out a line holding U+0000 whole and appends the others" "grep -qxF -- '- [gotcha] Nul good (session sh15b, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix] Nul good two (session sh15b, 2026-12-01)' '$SHAPE' && ! grep -qF 'bad (session sh15b' '$SHAPE' && lastq '.dropped == [] and .ops[0].op == \"append\" and .ops[0].result == \"ok\"'"
+WIDE="- [tool] Grüße aus Köln 🦊 mit festem"$'\xc2\xa0'"Leerzeichen (session sh16, 2026-12-01)"   # a non-breaking space before Leerzeichen
+shape "$(jq -nc --arg l "$WIDE" '[{op:"append",path:"learnings/shape-check.md",content:$l}]')" sh16
+ok "R31 an append with umlauts, an emoji and a non-breaking space is applied" "grep -qxF -- '$WIDE' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc '[{op:"append",path:"learnings/shape-check.md",content:"- [gotcha] Spaced one (session sh17, 2026-12-01)\n  \n- [fix] Spaced two (session sh17, 2026-12-01)"}]')" sh17
+ok "R32 an append with a line of spaces between two observation lines is applied" "grep -qxF -- '- [gotcha] Spaced one (session sh17, 2026-12-01)' '$SHAPE' && grep -qxF -- '- [fix] Spaced two (session sh17, 2026-12-01)' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+shape "$(jq -nc '[{op:"append",path:"learnings/shape-check.md",content:"- [gotcha] x\n- [gotcha] x y"}]')" sh18
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [gotcha] x",content:"- [gotcha] z"}]')" sh19
+ok "R47 a find that is also the start of another line is not applied, logged and counted" "same_note && dropped_for 'find matches more than one line of the note' && lastq '[.ops[] | select(.result | startswith(\"error:\"))] == []' && pane_err"
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [gotcha] Spaced one (session sh17, 2026-12-01)",content:"- [state] new\n  "}]')" sh20
+ok "R34 a find_replace whose content is one observation line and a line of spaces is applied, the line replaced exactly" "grep -qxF -- '- [state] new' '$SHAPE' && ! grep -qF 'Spaced one' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'"
+# Content of only spaces or a tab is not the empty content that removes a line: brain notes have no undo.
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [state] new",content:"  "}]')" sh21
+ok "R34 R35 a find_replace whose content is only spaces is not applied, logged and counted, the line stays" "same_note && grep -qxF -- '- [state] new' '$SHAPE' && dropped_for 'find_replace content is not one observation line' && pane_err"
+shape "$(jq -nc '[{op:"find_replace",path:"learnings/shape-check.md",find:"- [state] new",content:"\t"}]')" sh22
+ok "R34 R35 a find_replace whose content is only a tab is not applied, logged and counted, the line stays" "same_note && grep -qxF -- '- [state] new' '$SHAPE' && dropped_for 'find_replace content is not one observation line' && pane_err"
+# R34, R48, R49: the type and the emptiness of content and find come from the JSON value.
+# One row per case: <op>|<fields merged into the operation, as JSON>|<expected outcome>.
+#   gone            the target line is removed, nothing dropped
+#   line:<text>     the target line is replaced by exactly <text>, nothing dropped
+#   added:<text>    <text> is a whole line of the note, nothing dropped
+#   drop:<reason>   the note is unchanged and the last log line drops it with exactly <reason>
+# A find_replace row gets the target as its find and a fresh valid line as its content, unless the
+# row's fields replace them. The target is put back before each row that needs it.
+TGT='- [state] Target quillmoor (session ty, 2026-12-01)'
+NEWL='- [state] new typed'
+TYPED_ROWS=$(cat <<'ROWS'
+fr|{"content":null,"_drop":"content"}|drop:content is not text
+fr|{"content":null}|drop:content is not text
+fr|{"content":false}|drop:content is not text
+fr|{"content":true}|drop:content is not text
+fr|{"content":5}|drop:content is not text
+fr|{"content":[]}|drop:content is not text
+fr|{"content":{}}|drop:content is not text
+fr|{"content":" "}|drop:find_replace content is not one observation line
+fr|{"content":"\t"}|drop:find_replace content is not one observation line
+fr|{"content":"\n"}|drop:find_replace content is not one observation line
+fr|{"content":"\n\n"}|drop:find_replace content is not one observation line
+fr|{"content":" \n "}|drop:find_replace content is not one observation line
+fr|{"content":"- [state] new typed\n- [state] second typed"}|drop:find_replace content is not one observation line
+fr|{"content":""}|gone
+fr|{"content":"- [state] new typed"}|line:- [state] new typed
+fr|{"content":"- [state] new typed\n"}|line:- [state] new typed
+fr|{"content":"- [state] new typed\n  "}|line:- [state] new typed
+fr|{"find":null,"_drop":"find"}|drop:find is not text
+fr|{"find":null}|drop:find is not text
+fr|{"find":5}|drop:find is not text
+fr|{"find":"TARGET\n\n"}|drop:find is not one observation line
+fr|{"find":"TARGET"}|line:- [state] new typed
+fr|{"find":"TARGET\n"}|line:- [state] new typed
+fr|{"find":true}|drop:find is not text
+fr|{"find":false}|drop:find is not text
+fr|{"find":[]}|drop:find is not text
+fr|{"find":{}}|drop:find is not text
+fr|{"find":""}|drop:find_replace without find
+fr|{"op":"find_replace\nappend"}|drop:op or path holds a control character
+fr|{"path":"learnings/shape-check.md\nlearnings/other.md"}|drop:op or path holds a control character
+fr|{"content":"- [state] new\u0000 typed"}|drop:find_replace content is not one observation line
+fr|{"find":"- [state] Target\u0000 quillmoor (session ty, 2026-12-01)"}|drop:find is not one observation line
+ap|{"content":"- [state] Appended nul\u0000 marrowgate"}|drop:append content is not observation lines
+ap|{"content":"- [state] Appended replacement\ufffd marrowgate"}|drop:append content is not observation lines
+ap|{"content":null,"_drop":"content"}|drop:content is not text
+ap|{"content":null}|drop:content is not text
+ap|{"content":5}|drop:content is not text
+ap|{"content":""}|drop:no content
+ap|{"content":"- [state] Appended typed fernwhistle"}|added:- [state] Appended typed fernwhistle
+ap|{"path":"learnings/..\\..\\x.md","content":"- [state] Backslash path brindlecot"}|drop:not a note path in a writable space
+ap|{"path":"learnings/...md","content":"- [state] Dots name brindlecot"}|drop:not a note path in a writable space
+ap|{"path":"learnings/shape-check.md","content":"- [state] Ordinary path tansywold"}|added:- [state] Ordinary path tansywold
+ROWS
+)
+typed_op() { # typed_op <fr|ap> <fields>: the operation of one row
+  jq -nc --arg k "$1" --argjson f "$2" --arg t "$TGT" --arg n "$NEWL" '
+    (if $k == "fr" then {op:"find_replace",path:"learnings/shape-check.md",find:$t,content:$n} else {op:"append",path:"learnings/shape-check.md"} end)
+    + ($f | del(._drop)) | if $f._drop then del(.[$f._drop]) else . end
+    | if (.find | type) == "string" then .find |= sub("TARGET"; $t) else . end | [.]'
+}
+i=0
+while IFS='|' read -r kind fields want; do
+  i=$((i + 1))
+  grep -qxF -- "$NEWL" "$SHAPE" && { tri "$(jq -nc --arg n "$NEWL" '[{op:"find_replace",path:"learnings/shape-check.md",find:$n,content:""}]')"; rt "ty-clear-$i"; }
+  grep -qxF -- "$TGT" "$SHAPE" || { tri "$(jq -nc --arg t "$TGT" '[{op:"append",path:"learnings/shape-check.md",content:$t}]')"; rt "ty-seed-$i"; }
+  shape "$(typed_op "$kind" "$fields")" "ty-$i"
+  label="R34 R48 R49 $kind $fields"
+  case $want in
+    gone) ok "$label removes the line" "! grep -qxF -- '$TGT' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'" ;;
+    line:*) ok "$label replaces the line with exactly '${want#line:}'" "grep -qxF -- '${want#line:}' '$SHAPE' && ! grep -qxF -- '$TGT' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'" ;;
+    added:*) ok "$label appends '${want#added:}'" "grep -qxF -- '${want#added:}' '$SHAPE' && lastq '.dropped == [] and .ops[0].result == \"ok\"'" ;;
+    drop:*) ok "$label is not applied, logged with '${want#drop:}' and counted" "same_note && dropped_for '${want#drop:}' && pane_err" ;;
+  esac
+done <<< "$TYPED_ROWS"
+
+# ── R16 to R24: repeated corrections ──
+RJ="$B/.kitsune/repeats.json"
+PROFILE="$B/me/profile.md"
+cf() { jq -nc --arg w "$1" --arg b "$2" --argjson c "$3" '{what:$w,space:"me",category:"tool",search:"ghostty terminal",kind:"state",basis:$b,correction:$c}'; }   # cf <what> <basis> <correction json>
+one_fact() { ext "$(jq -nc --argjson a "$1" '{facts:[$a],session:{}}')"; }
+triv() { jq -nc --argjson v "$1" '{verdicts:$v,ops:[]}' > "$FAKE/triage.json"; }   # triv <verdicts json>: verdicts, no operations
+rn() { jq -r --arg p "${1:-me/profile.md}" '.[$p].n // 0' "$RJ" 2>/dev/null || echo 0; }
+rep_profile='[{"fact":"F1","verdict":"repeats","path":"me/profile.md"}]'
+rm -f "$RJ"
+one_fact "$(cf 'Max said again that Ghostty is the terminal' max true)"; triv "$rep_profile"
+PROFILE_BEFORE=$(cat "$PROFILE")
+rtn rc1
+ok "R17 the triage got me/profile.md for the corrected fact" "in_prompt $N2 '\"path\": \"me/profile.md\"' && in_prompt $N2 '\"correction\": true'"
+ok "R17 a correction that repeats counts one for its note, with the day" "[ \"\$(rn)\" = 1 ] && jq -e --arg d '$TODAY' '.[\"me/profile.md\"].last == \$d' '$RJ' >/dev/null"
+ok "R21 a repeat changes no note" "[ \"\$(cat '$PROFILE')\" = \"\$PROFILE_BEFORE\" ]"
+ok "R22 the log line lists the notes that got a repeat" "lastq '.repeated == [\"me/profile.md\"]'"
+rtn rc2
+ok "R17 a second repeat counts two" "[ \"\$(rn)\" = 2 ]"
+for v in changes unrelated ends; do
+  triv "[{\"fact\":\"F1\",\"verdict\":\"$v\",\"path\":\"me/profile.md\"}]"; rtn "rc-$v"
+  ok "R19 a correction with the verdict $v counts no repeat" "[ \"\$(rn)\" = 2 ] && lastq '.repeated == []'"
+done
+triv '[{"fact":"F1","verdict":"repeats","path":"me/profile.md"},{"fact":"F1","verdict":"repeats","path":"me/profile.md"}]'; rtn rc3
+ok "R17 two repeats entries for one fact and note count one" "[ \"\$(rn)\" = 3 ]"
+triv "$rep_profile"
+one_fact "$(cf 'Ghostty is the terminal, without a mark' max false)"; rtn rc4
+ok "R20 a fact without the mark that repeats counts nothing" "[ \"\$(rn)\" = 3 ] && lastq '.repeated == []'"
+one_fact "$(cf 'Ghostty is the terminal, marked as text' max '"true"')"; rtn rc5
+ok "R16 correction \"true\" as a string is no correction" "[ \"\$(rn)\" = 3 ] && in_prompt $N2 '\"correction\": false'"
+one_fact "$(cf 'Ghostty is the terminal, as the work showed' observed true)"; rtn rc6
+ok "R16 a correction with the basis observed is no correction" "[ \"\$(rn)\" = 3 ] && lastq '.repeated == []'"
+one_fact "$(cf 'Max said again that Ghostty is the terminal' max true)"
+triv '[{"fact":"F1","verdict":"repeats","path":"me/elsewhere.md"}]'; rtn rc7
+ok "R18 a repeat for a note the triage was not given counts nothing and is logged" "[ \"\$(rn)\" = 3 ] && [ \"\$(rn me/elsewhere.md)\" = 0 ] && lastq '.repeated == [] and ([.dropped[] | select(.reason == \"repeat for a note the triage was not given\") | .path] == [\"me/elsewhere.md\"])'"
+for v in '[{"fact":"F1","verdict":"repeats"}]' '[{"fact":"F1","verdict":"repeats","path":5}]'; do
+  triv "$v"; rtn rc7b
+  ok "R46 a repeats verdict without a text path counts nothing, is logged, and is no error for the pane" "[ \"\$(rn)\" = 3 ] && lastq '.repeated == [] and ([.dropped[] | .reason] == [\"repeats verdict without a note path\"])' && jq -e '.errors == 0' '$B/.kitsune/state.json' >/dev/null"
+done
+triv "$rep_profile"
+echo '[]' > "$RJ"; rtn rc8
+ok "R23 a repeats file that holds [] is read as empty" "jq -e 'type == \"object\" and .[\"me/profile.md\"].n == 1' '$RJ' >/dev/null"
+echo '{"me/profile.md":{"n":"4","last":"2026-11-01"},"me/other.md":{"n":2,"last":"2026-11-02"}}' > "$RJ"; rtn rc9
+ok "R23 an entry whose count is a string is ignored, the others are kept" "[ \"\$(rn)\" = 1 ] && [ \"\$(rn me/other.md)\" = 2 ]"
+rm -f "$RJ"
+rtn rc10 PreCompact
+ok "R24 the PreCompact run counts nothing and queues the mark" "[ ! -e '$RJ' ] && stq rc10 '.pending[0].correction == true'"
+ext '{"facts":[],"session":{}}'; rtn rc10
+ok "R24 the next full run counts the queued correction" "[ \"\$(rn)\" = 1 ] && lastq '.repeated == [\"me/profile.md\"]'"
+rm -f "$RJ"
+ext "$(jq -nc --argjson a "$(cf 'Max said again that Ghostty is the terminal' max true)" --argjson b "$(cf 'Max said once more that the terminal is Ghostty' max true)" '{facts:[$a,$b],session:{}}')"
+triv '[{"fact":"F1","verdict":"repeats","path":"me/profile.md"},{"fact":"F2","verdict":"repeats","path":"me/profile.md"}]'; rtn rc11
+ok "R17 R22 two corrections that repeat one note count two, and the log lists the note twice" "[ \"\$(rn)\" = 2 ] && lastq '.repeated == [\"me/profile.md\",\"me/profile.md\"]'"
+# bounded <secs> <in file> <out file> <command...>: runs the command in its own process group,
+# RC is its exit code, 124 when the whole group was killed after <secs>. A hang fails a case
+# and never the suite (macOS has no timeout command).
+bounded() {
+  local s=$1 i=$2 o=$3 pid n=0; shift 3
+  perl -e 'setpgrp(0, 0); exec @ARGV' "$@" < "$i" > "$o" 2>/dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$n" -ge $((s * 10)) ]; then kill -9 -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124; return; fi
+    sleep 0.1; n=$((n + 1))
+  done
+  wait "$pid"; RC=$?
+}
+bhook() { # bhook <secs> <script> <json> [args]: hook, bounded, so a hang is a failed case
+  printf '%s' "$3" > "$T/bhook.in"
+  bounded "$1" "$T/bhook.in" "$T/bhook.out" env KITSUNE_BM="${KITSUNE_BM:-}" bash "$SCRIPTS/$2" "${@:4}"
+  OUT=$(cat "$T/bhook.out"); CTX=$(printf '%s' "$OUT" | ctx)
+}
+rm -f "$RJ"; mkfifo "$RJ"; one_fact "$(cf 'Max said again that Ghostty is the terminal' max true)"; triv "$rep_profile"
+TR="$T/trn-rc12.jsonl"; cat "$HERE/fixtures/transcript.jsonl" >> "$TR"
+bhook 30 brain-retain.sh "$(retain_in rc12)" --force; LAST=$(tail -1 "$B/.kitsune/retain.log")
+ok "R62 a named pipe as the repeats file: the retain returns, counts nothing and leaves the pipe" "[ $RC -eq 0 ] && [ -p '$RJ' ] && lastq '.repeated == []'"
+rm -f "$RJ"
+
+# ── R25 to R30: the order of the me/ notes in the brief ──
+for n in alpha beta gamma; do note "me/$n.md" profile "$n" "The $n note."; done
+touch -t 202001010000 "$PROFILE"; touch -t 202101010000 "$B/me/alpha.md"; touch -t 202201010000 "$B/me/beta.md"; touch -t 202301010000 "$B/me/gamma.md"
+me_order() { KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; ORDER=$(printf '%s\n' "$CTX" | sed -n 's/^## me\/\([a-z]*\)\.md.*/\1/p' | paste -sd, -); }   # ORDER: the me/ notes of the brief, in order
+rm -f "$RJ"
+me_order
+ok "R26 R29 without a repeats file the me/ notes come newest first" "[ \"\$ORDER\" = gamma,beta,alpha,profile ]"
+mkfifo "$RJ"
+KITSUNE_BM="$T/fakebm" bhook 15 brain-brief.sh "$IN_DEMO"; ORDER=$(printf '%s\n' "$CTX" | sed -n 's/^## me\/\([a-z]*\)\.md.*/\1/p' | paste -sd, -)
+ok "R61 a named pipe as the repeats file: the brief returns and lists the me/ notes newest first" "[ $RC -eq 0 ] && [ \"\$ORDER\" = gamma,beta,alpha,profile ] && [ -p '$RJ' ]"
+rm -f "$RJ"
+note "me/x.md" profile "x" "The x note."; touch -t 201901010000 "$B/me/x.md"
+jq -n '{"me/x.md\n": {n: 2, last: "2026-11-01"}}' > "$RJ"
+me_order
+ok "R30 a key that ends in a line break is no note path: no repeat heading" "printf '%s' \"\$CTX\" | grep -qxF '## me/x.md' && ! printf '%s' \"\$CTX\" | grep -q 'correction repeated'"
+rm -f "$RJ" "$B/me/x.md"
+echo '{"me/alpha.md":{"n":1,"last":"2026-11-01"},"me/profile.md":{"n":3,"last":"2026-10-01"}}' > "$RJ"
+me_order
+ok "R25 R26 the repeated notes come first, the most repeats first, then the rest newest first" "[ \"\$ORDER\" = profile,alpha,gamma,beta ]"
+ok "R27 a repeated note shows its count and the day of the last repeat" "printf '%s' \"\$CTX\" | grep -qxF '## me/profile.md (correction repeated 3 times, last 2026-10-01)' && printf '%s' \"\$CTX\" | grep -qxF '## me/gamma.md'"
+echo '{"me/profile.md":{"n":1,"last":"2026-10-01"},"me/alpha.md":{"n":2},"me/beta.md":{"n":3,"last":5}}' > "$RJ"
+me_order
+ok "R27 a count of 1 reads 1 time, a missing or non-text last day is left out of the heading" "printf '%s' \"\$CTX\" | grep -qxF '## me/profile.md (correction repeated 1 time, last 2026-10-01)' && printf '%s' \"\$CTX\" | grep -qxF '## me/alpha.md (correction repeated 2 times)' && printf '%s' \"\$CTX\" | grep -qxF '## me/beta.md (correction repeated 3 times)'"
+echo '{"me/alpha.md":{"n":1.0,"last":"2026-11-01"},"me/beta.md":{"n":0.5,"last":"2026-11-02"},"me/gamma.md":{"n":2.7,"last":"2026-11-03"}}' > "$RJ"
+me_order
+ok "R54 R55 a count is the whole part of its number, and one below 1 is no count" "[ \"\$ORDER\" = gamma,alpha,beta,profile ] && printf '%s' \"\$CTX\" | grep -qxF '## me/alpha.md (correction repeated 1 time, last 2026-11-01)' && printf '%s' \"\$CTX\" | grep -qxF '## me/gamma.md (correction repeated 2 times, last 2026-11-03)' && printf '%s' \"\$CTX\" | grep -qxF '## me/beta.md'"
+echo '{"me/alpha.md":{"n":2,"last":"2026-11-03"},"me/beta.md":{"n":2,"last":"2026-11-05"},"me/gamma.md":{"n":2,"last":"2026-11-01"}}' > "$RJ"
+me_order
+ok "R25 equal counts: the one repeated last first, in an order that is neither the key order nor its reverse" "[ \"\$ORDER\" = beta,alpha,gamma,profile ]"
+echo '{"projects/demo-repo.md":{"n":9,"last":"2026-11-01"},"me/missing.md":{"n":5,"last":"2026-11-01"}}' > "$RJ"
+me_order
+ok "R30 a repeat outside me/ or for a missing note changes nothing" "[ \"\$ORDER\" = gamma,beta,alpha,profile ] && ! printf '%s' \"\$CTX\" | grep -q 'missing.md' && printf '%s' \"\$CTX\" | grep -qxF '## Project note: projects/demo-repo.md'"
+for i in 1 2 3 4; do note "me/big-r$i.md" profile "Big r$i" "$(head -c 3000 /dev/zero | tr '\0' 'x')"; done
+jq -nc '[range(1;5) | {key: "me/big-r\(.).md", value: {n: ., last: "2026-11-01"}}] | from_entries' > "$RJ"
+me_order
+ok "R28 repeated notes keep the budgets: 900 per note, 2,800 for me/, 8,000 in all" "framed \"\$CTX\" && [ \${#CTX} -le 8000 ] && [ \$(printf '%s' \"\$CTX\" | grep -oE 'x{10,}' | tr -d '\\n' | wc -c) -le 2800 ] && [ \$(printf '%s' \"\$CTX\" | grep -oE 'x{10,}' | awk 'length > m { m = length } END { print m + 0 }') -le 900 ] && printf '%s' \"\$CTX\" | grep -q '^## me/big-r4.md (correction repeated 4 times'"
+rm -f "$B"/me/big-r*.md "$B"/me/alpha.md "$B"/me/beta.md "$B"/me/gamma.md "$RJ"
 
 # ── R28: the import ──
 IMP="$T/import"; cp -R "$HERE/fixtures/import" "$IMP"

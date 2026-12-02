@@ -9,6 +9,7 @@ SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
 # those as they are. The /c/... file paths below still convert, which jq's --rawfile needs.
 export MSYS2_ARG_CONV_EXCL='//'
 T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-config.XXXXXX")
+export KITSUNE_STATE="$T/state"
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 

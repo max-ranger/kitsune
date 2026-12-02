@@ -1,6 +1,7 @@
 #!/bin/bash
 # PostToolUse (Skill): record that a review or design skill ran, so the review gate
 # (git commit) and the design pre-trigger (UI edits) can check for it deterministically.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
 mk_init "$INPUT"

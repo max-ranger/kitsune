@@ -7,6 +7,7 @@
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
 HOOKS="$(cd "$(dirname "$0")/../hooks" && pwd)/hooks.json"
 T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-loop.XXXXXX")
+export KITSUNE_STATE="$T/state"
 trap 'rm -rf "$T"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 PASS=0; FAIL=0

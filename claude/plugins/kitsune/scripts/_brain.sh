@@ -5,7 +5,8 @@
 #   source "$(dirname "$0")/_brain.sh"
 #   INPUT=$(cat); brain_init "$INPUT"
 #
-# brain_init exits 0 at once, writing nothing anywhere, when
+# The run record (_ran.sh) is written before brain_init. After it, brain_init exits 0 at
+# once, writing nothing else anywhere, when
 #   - KITSUNE_INNER is set (this is a nested kitsune model call),
 #   - the brain folder is missing,
 #   - the `brain` project is not in Basic Memory's config (so no default project is
@@ -72,6 +73,10 @@ brain_repo() {
   common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
   if [ -n "$common" ]; then basename "$(dirname "$common")"; else basename "$1"; fi
 }
+
+# brain_plain <path>: true when the file is missing or a plain file that is not a symbolic link.
+# Builtins only. A named pipe would block a jq read, a link would send a write to its target.
+brain_plain() { [ ! -L "$1" ] && { [ -f "$1" ] || [ ! -e "$1" ]; }; }
 
 # One JSON line per event in brain/.kitsune/brain.log. Nothing when the state folder is not there.
 brain_log() {

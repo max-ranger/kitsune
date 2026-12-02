@@ -7,6 +7,7 @@
 # nothing or fails, and it is bounded at four seconds so the hook stays under five (R8).
 # The fast index applies the floor here only (F1 to F13): a note that holds too little of the
 # prompt's weight and has fewer than two of its words in its title or file name is dropped.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_brain.sh"
 INPUT=$(cat)
 brain_init "$INPUT"

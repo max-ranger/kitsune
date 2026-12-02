@@ -2,6 +2,7 @@
 # PreToolUse (Write|Edit|MultiEdit): once per session, before the FIRST edit of a UI
 # file, deny and make the model decide whether a design skill should run first.
 # After a design skill ran (track-skills.sh) or after the one nudge, UI edits pass.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
 mk_init "$INPUT"

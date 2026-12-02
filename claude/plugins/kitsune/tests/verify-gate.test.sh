@@ -7,6 +7,7 @@
 #   bash claude/plugins/kitsune/tests/verify-gate.test.sh
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-verify.XXXXXX")
+export KITSUNE_STATE="$T/state"
 trap 'rm -rf "$T"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

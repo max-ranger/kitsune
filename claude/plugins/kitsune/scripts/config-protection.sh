@@ -13,6 +13,7 @@
 # @ts-ignore, Dart's // ignore:, #pragma warning disable, # noqa, ...): the same
 # weakening, one line at a time.
 # Idea from affaan-m/ECC's config-protection hook, rewritten for these stacks.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 { IFS= read -r FILE; IFS= read -r CWD; } < <(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // "", .cwd // ""' 2>/dev/null | tr -d '\r')
 [ -z "$FILE" ] && exit 0

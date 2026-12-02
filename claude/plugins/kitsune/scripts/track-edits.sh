@@ -1,6 +1,7 @@
 #!/bin/bash
 # PostToolUse (Edit|Write|MultiEdit): remember the last source-code edit of this session,
 # so the verify gate can demand a test run that happened AFTER it.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
 mk_init "$INPUT"

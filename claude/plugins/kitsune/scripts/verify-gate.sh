@@ -2,6 +2,7 @@
 # Stop: block the first two stops of a session when source code was edited and no test
 # run is recorded after the last edit. Auto mode continues on the reason, runs the
 # tests, fixes, and stops again. Bounded: two blocks per session, then it lets go.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
 mk_init "$INPUT"
