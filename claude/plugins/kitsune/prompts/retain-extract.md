@@ -33,6 +33,7 @@ Do not keep:
 - `search`: three to six words that would find the note this fact belongs to.
 - `kind`: `state` for something that stays true until it changes, `event` for something that happened once.
 - `basis`: who the fact comes from, one of the three values below.
+- `correction`: `true` when Max corrected the assistant, or repeated an instruction it had not followed. Only with the basis `max`. Otherwise `false`.
 
 At most ten facts. Prefer fewer, better facts.
 
@@ -63,6 +64,6 @@ Also fill `session` with short lines, each one sentence: `worked_on` (what the s
 
 Only this JSON object, no prose and no code fence:
 
-{"facts":[{"what":"...","space":"...","category":"...","search":"...","kind":"state","basis":"max"}],"confirmed":[],"rejected":[],"session":{"worked_on":["..."],"decided":[{"what":"...","basis":"max"}],"open":["..."]}}
+{"facts":[{"what":"...","space":"...","category":"...","search":"...","kind":"state","basis":"max","correction":false}],"confirmed":[],"rejected":[],"session":{"worked_on":["..."],"decided":[{"what":"...","basis":"max"}],"open":["..."]}}
 
 The input follows: the date, the repo, the spaces with their categories, the open proposals when there are any, and the transcript part with each turn tagged by its speaker. Tool calls show as one line `[tool: name]`.

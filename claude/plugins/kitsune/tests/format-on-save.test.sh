@@ -5,6 +5,7 @@
 SCRIPTS="$(cd "$(dirname "$0")/../scripts" && pwd)"
 command -v dotnet >/dev/null 2>&1 || { echo "dotnet not on PATH: skipped"; exit 0; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-format.XXXXXX")
+export KITSUNE_STATE="$T/state"
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 

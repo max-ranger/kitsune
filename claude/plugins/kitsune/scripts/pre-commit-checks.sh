@@ -3,6 +3,7 @@
 # Tools must already be installed in the project — missing tools are reported
 # but never block. Failures block the commit so they get fixed first.
 
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_parse-input.sh"
 source "$(dirname "$0")/_git-cmd.sh"
 [ -z "$HOOK_COMMAND" ] && exit 0

@@ -10,6 +10,7 @@
 # or the config (--no-verify, core.hooksPath) replaces an earlier ask for the repo or its state,
 # so the reason names the stronger cause. It never denies.
 
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_parse-input.sh"
 source "$(dirname "$0")/_git-cmd.sh"
 source "$(dirname "$0")/_git-hooks.sh"

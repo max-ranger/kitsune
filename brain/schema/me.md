@@ -20,7 +20,7 @@ permalink: brain/schema/me
 
 # Template: me
 
-Notes about Max himself: how he works, what he prefers and which tools he uses. Every session's brief carries these notes in full, so they stay short.
+Notes about Max himself: how he works, what he prefers and which tools he uses. Every session's brief carries these notes up to its budget: first the notes Max had to repeat a correction for, the most repeated first, then the newest. Keep them short, so more of them fit.
 
 ## Note type
 

@@ -9,6 +9,7 @@
 # pipes under `set -o pipefail` in the same shell. `npm test | tail`, `npm test; echo`,
 # `npm test || true`, `npm test &` and `echo $(npm test)` hide the runner's exit status
 # and are not recorded, nor is a run after a `cd` to a path held in a variable.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 case $INPUT in *test*|*jest*|*phpunit*|*rspec*) ;; *) exit 0 ;; esac
 # the cheap check again, on the command alone (the JSON also holds paths and stdout)

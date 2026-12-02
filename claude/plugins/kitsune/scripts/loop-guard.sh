@@ -11,6 +11,7 @@
 # durationMs and totalDurationMs, are dropped, and the text itself is hashed as it is.
 # A call without an agent id is a main session's: left alone, no state. Only hashes
 # are written. Every path exits 0; a deny is one JSON object on stdout.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 # a main session leaves here, before any other program starts
 case $INPUT in *'"agent_id"'*) ;; *) exit 0 ;; esac
