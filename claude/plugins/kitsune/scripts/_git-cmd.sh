@@ -6,7 +6,7 @@
 #   gc_parse "$COMMAND" "$SESSION_CWD"         # fills GC_N and the GC_* arrays
 #   for i in $(gc_find commit); do             # every `git … commit` in the command
 #     gc_git "$i" diff --cached --name-only    # git, pointed at that invocation's repo
-#     gc_flag "$i" a --all && …                # -a, a cluster like -am, or --all
+#     gc_flag "$i" a --all && …                # -a, a cluster like -am, or --all (gc_flag_all: past --)
 #     gc_known "$i" || …                       # its repo is a guess (a variable path)
 #     gc_pending "$i"                          # paths an earlier `git add` / -a adds
 #   done
@@ -220,14 +220,21 @@ _gc_path() {
   esac
 }
 
+# _gc_hookspath <key[=value]>: is the key core.hooksPath, in any letter case?
+_gc_hookspath() {
+  case ${1%%=*} in [cC][oO][rR][eE].[hH][oO][oO][kK][sS][pP][aA][tT][hH]) return 0 ;; esac
+  return 1
+}
+
 # _gc_git <arg>...: record one git invocation (in _gc_cmd's dir; known as _gc_cmd's).
 _gc_git() {
-  local d=$dir k=$known gd='' wt='' a args=''
+  local d=$dir k=$known gd='' wt='' hp=0 a args=''
   while [ $# -gt 0 ]; do
     case $1 in
       -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source)
         [ $# -ge 2 ] || return 0
         case $1 in
+          -c|--config-env) _gc_hookspath "$2" && hp=1 ;;
           -C)                                   # each -C is relative to the one before
             if _gc_path "$d" "$2"; then d=$_GC_R; [ "$_GC_ABS" = 0 ] || k=1; else k=0; fi ;;
           --git-dir) gd=$2 ;;
@@ -236,6 +243,7 @@ _gc_git() {
         shift 2 ;;
       --git-dir=*) gd=${1#*=}; shift ;;
       --work-tree=*) wt=${1#*=}; shift ;;
+      --config-env=*) _gc_hookspath "${1#*=}" && hp=1; shift ;;
       -*) shift ;;
       *) break ;;
     esac
@@ -249,6 +257,7 @@ _gc_git() {
   GC_SUB[GC_N]=$1; shift
   for a in "$@"; do args+=$a$_GC_US; done
   GC_DIR[GC_N]=$d; GC_KNOWN[GC_N]=$k; GC_GITDIR[GC_N]=$gd; GC_WT[GC_N]=$wt; GC_ARGS[GC_N]=$args
+  GC_HOOKSPATH[GC_N]=$hp
   GC_N=$((GC_N + 1))
 }
 
@@ -320,10 +329,12 @@ _gc_cmd() {
 # gc_parse <command> <session cwd>: find the git invocations. Sets GC_N and, per
 # invocation, GC_SUB (subcommand), GC_DIR (directory git runs in), GC_KNOWN (0 when
 # GC_DIR is only the fallback for a path not known here, else 1), GC_GITDIR and
-# GC_WT (--git-dir / --work-tree, absolute, or empty), GC_ARGS (packed; gc_argv).
+# GC_WT (--git-dir / --work-tree, absolute, or empty), GC_ARGS (packed; gc_argv),
+# GC_HOOKSPATH (1 when the invocation sets core.hooksPath for itself with -c or
+# --config-env, else 0).
 gc_parse() {
   local LC_ALL=C                             # byte offsets: no per-access UTF-8 scan
-  GC_N=0; GC_SUB=(); GC_DIR=(); GC_KNOWN=(); GC_GITDIR=(); GC_WT=(); GC_ARGS=()
+  GC_N=0; GC_SUB=(); GC_DIR=(); GC_KNOWN=(); GC_GITDIR=(); GC_WT=(); GC_ARGS=(); GC_HOOKSPATH=()
   case $1 in *git*) _gc_cmd "$1" "${2:-$PWD}" 0 1 ;; esac
 }
 
@@ -337,6 +348,9 @@ gc_find() {
 
 # gc_known <i>: is the invocation's repo known (no variable path or `cd -` on the way)?
 gc_known() { [ "${GC_KNOWN[$1]}" = 1 ]; }
+
+# gc_sets_hookspath <i>: does the invocation set core.hooksPath for itself?
+gc_sets_hookspath() { [ "${GC_HOOKSPATH[$1]}" = 1 ]; }
 
 # gc_argv <i>: GC_ARGV=(the arguments after the subcommand).
 gc_argv() {
@@ -377,13 +391,10 @@ gc_pending() {
       gc_argv "$j"
       gc_git "$j" add --dry-run "${GC_ARGV[@]}" 2>/dev/null
     done
-    if gc_flag "$i" a --all; then gc_git "$i" add --dry-run -u 2>/dev/null; fi
+    if gc_flag_all "$i" a --all; then gc_git "$i" add --dry-run -u 2>/dev/null; fi
   } | sed -nE "s/^($keep) '(.*)'\$/\\2/p" | sort -u
   rm -f "$idx"
 }
-
-# gc_show <i>: that selection as a shell-quoted command prefix, for messages.
-gc_show() { gc_opts "$1"; printf 'git'; printf ' %q' "${GC_OPTS[@]}"; }
 
 # gc_git <i> <git args>...: run git against the invocation's repo.
 gc_git() {
@@ -391,21 +402,71 @@ gc_git() {
   git "${GC_OPTS[@]}" "$@"
 }
 
-# gc_flag <i> <letter|''> [<long option>...]: is the flag among the options (before
-# `--`)? Matches the long form exactly or as --opt=…, and the letter in any
-# single-dash cluster (-f, -fu, -am).
-# ranger: shortcut — option values are not skipped, so a value like `-m "-a…"` can
-# match; every caller reads a match as the safer answer, so no per-command option table.
-# Upgrade (a per-command option table) when a false match blocks a legitimate commit.
-gc_flag() {
-  local s=$2 a l
-  gc_argv "$1"; shift 2
+# _gc_vals <subcommand>: the options of commit and push that take a value, from
+# `git commit -h` and `git push -h` (git 2.56):
+#   _GC_VS  letters whose value is the rest of the cluster or else the next word (-mfun, -m x)
+#   _GC_VA  letters whose value is optional and only attached (-Sn, -uno): the rest of the cluster
+#   _GC_VL  long options whose value is the next word unless given as --opt=value
+# Never in _GC_VS or _GC_VL: an option whose value is optional or attached only (-S, -u,
+# --force-with-lease, --signed, --recurse-submodules). Skipping a word git reads as a flag
+# would hide that flag. A missing entry only makes a value read as a flag.
+_gc_vals() {
+  _GC_VS='' _GC_VA='' _GC_VL=''
+  case $1 in
+    commit) _GC_VS=mFCctU _GC_VA=Su
+      _GC_VL='--message --file --reuse-message --reedit-message --template --author --date --fixup --squash --cleanup --trailer --pathspec-from-file --unified --inter-hunk-context' ;;
+    push) _GC_VS=o _GC_VL='--push-option --repo --receive-pack --exec' ;;
+  esac
+}
+
+# _gc_is_prefix <arg> <long option>...: is <arg> (a --word, at least one letter) a prefix
+# of one of them? Git takes any unique prefix of a long option, and refuses an ambiguous one.
+_gc_is_prefix() {
+  local a=$1 l; shift
+  [ "${#a}" -gt 2 ] || return 1
+  for l in "$@"; do case $l in "$a"*) return 0 ;; esac; done
+  return 1
+}
+
+# _gc_flag <stop> <i> <letter|''> [<long option>...]: is the flag among the arguments?
+# The value of an option in _gc_vals is skipped, and a short cluster is read letter by
+# letter up to the first letter that takes a value (-am x has -a, -mfun has none).
+# stop=1: stops at `--` and matches a long option exactly or as --opt=…
+# stop=0: reads every argument, `--` included, and also matches a prefix (--no-veri).
+_gc_flag() {
+  local stop=$1 s=$3 a l k c skip=0
+  gc_argv "$2"; _gc_vals "${GC_SUB[$2]}"; shift 3
   for a in "${GC_ARGV[@]}"; do
-    [ "$a" = -- ] && return 1
-    for l in "$@"; do
-      if [ "$a" = "$l" ] || [[ $a == "$l"=* ]]; then return 0; fi
-    done
-    if [ -n "$s" ] && [[ $a == -[!-]* && $a == *"$s"* ]]; then return 0; fi
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case $a in
+      --) [ "$stop" = 1 ] && return 1 ;;
+      --*)
+        for l in "$@"; do
+          if [ "$a" = "$l" ] || [[ $a == "$l"=* ]]; then return 0; fi
+          if [ "$stop" = 0 ] && _gc_is_prefix "${a%%=*}" "$l"; then return 0; fi
+        done
+        # shellcheck disable=SC2086  # the list is split into its words on purpose
+        case $a in *=*) ;; *) _gc_is_prefix "$a" $_GC_VL && skip=1 ;; esac ;;
+      -?*)
+        for ((k = 1; k < ${#a}; k++)); do
+          c=${a:k:1}
+          if [ -n "$s" ] && [ "$c" = "$s" ]; then return 0; fi
+          case $_GC_VA in *"$c"*) break ;; esac
+          case $_GC_VS in *"$c"*) [ "$k" = $((${#a} - 1)) ] && skip=1; break ;; esac
+        done ;;
+    esac
   done
   return 1
 }
+
+# gc_flag <i> <letter|''> [<long option>...]: is the flag among the options before `--`?
+# For a check where finding the flag relaxes the answer: its one use is the current-branch
+# check of the security gate (no refspec, no --all, --branches, --mirror or --tags). git reads
+# nothing after `--` as an option. It lifts no deny: --force-with-lease exempts nothing.
+gc_flag() { _gc_flag 1 "$@"; }
+
+# gc_flag_all <i> <letter|''> [<long option>...]: the same over every argument, `--`
+# included, and a prefix of the long option counts. For a check where finding the flag
+# makes the answer stricter (--no-verify asks, --force denies): `-m -- --no-verify` must
+# not hide the flag, and a word read as a flag by mistake only adds an ask.
+gc_flag_all() { _gc_flag 0 "$@"; }

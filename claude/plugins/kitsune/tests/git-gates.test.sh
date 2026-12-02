@@ -19,7 +19,7 @@ echo 'echo hi' > "$S/lib.sh"
 git -C "$S" add lib.sh && git -C "$S" commit -qm init
 echo 'echo changed' >> "$S/lib.sh"
 # R: the repo a command targets (a space in its path), on main with a develop branch,
-# with a .env (secret scan: deny), .DS_Store (hygiene: ask), app.ts (review: deny) and a
+# with a .env (the secret scan is a git hook now: the gate allows), .DS_Store (hygiene: ask), app.ts (review: deny) and a
 # package.json whose tests fail with two lines of output (pre-commit: deny, as valid JSON) staged.
 R="$T/tar get"
 git init -q -b main "$R"
@@ -55,8 +55,13 @@ git -C "$G" add -A && git -C "$G" commit -qm init
 U="$T/unnamed"; mkdir -p "$U"; printf 'services: {}\n' > "$U/compose.yaml"
 
 PRE=deny; command -v npm >/dev/null 2>&1 || { PRE=allow; echo "npm not on PATH: pre-commit cases expect allow"; }
-GATES="security-gate secure-commits commit-hygiene review-gate pre-commit-checks"
+GATES="security-gate git-hooks-gate commit-hygiene review-gate pre-commit-checks"
 PASS=0; FAIL=0
+# From here on the kitsune git hooks are in effect in every repo (the git-hooks gate's
+# check), as on a machine where the bootstrap step ran. The setup commits above ran without.
+HOOKS="$(cd "$SCRIPTS/../git-hooks" && pwd)"
+printf '[core]\n\thooksPath = %s\n' "$HOOKS" > "$T/gitconfig"
+export GIT_CONFIG_GLOBAL="$T/gitconfig"
 
 # decide <gate> <cwd> <command>: allow (no output) | ask | deny | badjson | exit<n>
 decide() {
@@ -82,7 +87,7 @@ expect() {
   done
 }
 # evaluated against R; lint/tests only run when R is the session's own repo
-r_commit() { local p=allow; [ "$2" = "$R" ] && p=$PRE; expect "$1" "$2" "$3" allow deny ask deny "$p"; }
+r_commit() { local p=allow; [ "$2" = "$R" ] && p=$PRE; expect "$1" "$2" "$3" allow allow ask deny "$p"; }
 s_commit() { expect "$1" "$2" "$3" allow allow allow allow allow; } # evaluated against S
 
 # ── commits: every form decides like the plain one, against the repo it targets ──
@@ -119,7 +124,8 @@ expect "cat <<EOF > file: body is data"     "$S" "cat > notes.md <<'EOF'
 git -C '$R' push --force
 EOF"                                                                                   allow - - - -
 r_commit "commit inside \$( )"              "$S" "out=\$(git -C '$R' commit -m x)"
-s_commit "unknown \$VAR falls back to cwd"  "$S" "git -C \"\$NOPE\" commit -m x"
+# the other gates judge the session's repo, the git-hooks gate asks (R85)
+expect "unknown \$VAR falls back to cwd"    "$S" "git -C \"\$NOPE\" commit -m x" allow ask allow allow allow
 s_commit "negative: echo \"git commit\""    "$R" "echo \"git commit -m x\""
 expect "commit -a counts unstaged lib.sh"   "$S" "git commit -am x" - - - deny -
 expect "commit without -a: lib.sh unstaged" "$S" "git commit -m x"  - - - allow -
@@ -130,17 +136,22 @@ expect "git -C R push --force"              "$S" "git -C '$R' push --force"     
 expect "git -C R push +refspec"             "$S" "git -C '$R' push origin +feature"         deny - - - -
 expect "git -C R push --force-with-lease"   "$S" "git -C '$R' push --force-with-lease origin feature" allow - - - -
 expect "plain push from S (feature)"        "$S" "git push"                                allow - - - -
-expect "plain push from R (main, develop)"  "$R" "git push"                                deny - - - -
-expect "git -C R push (main, develop)"      "$S" "git -C '$R' push"                         deny - - - -
+expect "plain push from R (main, develop)"  "$R" "git push"                                allow - - - -
+expect "git -C R push (main, develop)"      "$S" "git -C '$R' push"                         allow - - - -
 expect "git -C S push from R (feature)"     "$R" "git -C '$S' push"                         allow - - - -
-expect "git -C R push origin main"          "$S" "git -C '$R' push origin main"             deny - - - -
+expect "git -C R push origin main"          "$S" "git -C '$R' push origin main"             allow - - - -
 expect "git -C S push origin main"          "$R" "git -C '$S' push origin main"             ask - - - -
 
 expect "git -C R push --tags (main)"        "$S" "git -C '$R' push --tags"                  allow - - - -
-expect "git -C R push --all (develop)"      "$S" "git -C '$R' push --all"                   deny - - - -
+expect "git -C R push --all (develop)"      "$S" "git -C '$R' push --all"                   allow - - - -
 expect "git -C S push --all"                "$R" "git -C '$S' push --all"                   ask - - - -
 expect "git -C R push --mirror"             "$S" "git -C '$R' push --mirror"                deny - - - -
 expect "push --repo origin main"            "$R" "git -C '$S' push --repo origin main"      ask - - - -
+# develop only on a remote other than origin: the same lookup as the pre-push hook, so the hook decides (R51)
+M="$T/upstream-dev"; git init -q -b main "$M"; echo m > "$M/README.md"
+git -C "$M" add README.md && git -C "$M" commit -qm init && git -C "$M" update-ref refs/remotes/upstream/develop HEAD
+expect "develop only on upstream: push origin main" "$S" "git -C '$M' push origin main"     allow - - - -
+expect "develop only on upstream: plain push on main" "$M" "git push"                      allow - - - -
 expect "bash <<EOF runs a force push"       "$S" "bash <<'EOF'
 git -C '$R' push --force
 EOF"                                                                                   deny - - - -
@@ -152,14 +163,14 @@ expect "-C \"\$X\" push main, session R"      "$R" "git -C \"\$X\" push origin m
 expect "cd \$X && git push, session R"       "$R" "cd \$X && git push"                       ask - - - -
 expect "cd - && git push, session S"        "$S" "cd - && git push"                         ask - - - -
 expect "cd \$X && git -C . push main, R"      "$R" "cd \$X && git -C . push origin main"       ask - - - -
-expect "cd \$X && git -C R push main"        "$S" "cd \$X && git -C '$R' push origin main"    deny - - - -
-expect "cd \$X; cd R && git push main"       "$S" "cd \$X; cd '$R' && git push origin main"   deny - - - -
-expect "cd R && git push origin main"       "$S" "cd '$R' && git push origin main"          deny - - - -
-expect "(cd \$X && …); git push main, R"     "$R" "(cd \$X && git status); git push origin main" deny - - - -
+expect "cd \$X && git -C R push main"        "$S" "cd \$X && git -C '$R' push origin main"    allow - - - -
+expect "cd \$X; cd R && git push main"       "$S" "cd \$X; cd '$R' && git push origin main"   allow - - - -
+expect "cd R && git push origin main"       "$S" "cd '$R' && git push origin main"          allow - - - -
+expect "(cd \$X && …); git push main, R"     "$R" "(cd \$X && git status); git push origin main" allow - - - -
 expect "-C \$X push --force"                 "$S" "git -C \$X push --force"                  deny - - - -
 expect "-C \$X push origin feature"          "$S" "git -C \$X push origin feature"           allow - - - -
 expect "--git-dir=\$G push main, session R"   "$R" "git --git-dir=\$G push origin main"        ask - - - -
-expect "cd \$X && --git-dir=R push main"     "$S" "cd \$X && git --git-dir='$R/.git' push origin main" deny - - - -
+expect "cd \$X && --git-dir=R push main"     "$S" "cd \$X && git --git-dir='$R/.git' push origin main" allow - - - -
 expect "cd \$X && bash -c push main, R"      "$R" "cd \$X && bash -c 'git push origin main'"  ask - - - -
 expect "cd \$X && bash <<EOF push main, R"   "$R" "cd \$X && bash <<'EOF'
 git push origin main
@@ -167,15 +178,15 @@ EOF"                                                                            
 expect "cd \$X && eval push main, R"         "$R" "cd \$X && eval git push origin main"       ask - - - -
 expect "cd \$X && \$(push main), R"           "$R" "cd \$X && echo \$(git push origin main)"   ask - - - -
 HOME="$R" \
-expect "cd \$X; cd && push main, HOME=R"     "$S" "cd \$X; cd && git push origin main"        deny - - - -
+expect "cd \$X; cd && push main, HOME=R"     "$S" "cd \$X; cd && git push origin main"        allow - - - -
 
-# ── push of a branch the app named (claude/<slug>-<six hex>): denied until renamed, deletes and renames pass ──
-expect "G: push (current, generated)"       "$G" "git push"                                deny - - - -
-expect "G: push -u origin HEAD"             "$G" "git push -u origin HEAD"                 deny - - - -
-expect "git -C G push from S"               "$S" "git -C '$G' push -u origin HEAD"          deny - - - -
-expect "S: push a generated refspec"        "$S" "git push -u origin claude/x-abc123"       deny - - - -
-expect "S: push HEAD:generated"             "$S" "git push origin HEAD:claude/x-abc123"    deny - - - -
-expect "S: push HEAD:refs/heads/generated"  "$S" "git push origin HEAD:refs/heads/claude/x-abc123" deny - - - -
+# ── push of a branch the app named (claude/<slug>-<six hex>): the pre-push git hook judges it, the gate passes ──
+expect "G: push (current, generated)"       "$G" "git push"                                allow - - - -
+expect "G: push -u origin HEAD"             "$G" "git push -u origin HEAD"                 allow - - - -
+expect "git -C G push from S"               "$S" "git -C '$G' push -u origin HEAD"          allow - - - -
+expect "S: push a generated refspec"        "$S" "git push -u origin claude/x-abc123"       allow - - - -
+expect "S: push HEAD:generated"             "$S" "git push origin HEAD:claude/x-abc123"    allow - - - -
+expect "S: push HEAD:refs/heads/generated"  "$S" "git push origin HEAD:refs/heads/claude/x-abc123" allow - - - -
 expect "G: rename, then push"               "$G" "git branch -m chore/thing && git push -u origin chore/thing" allow - - - -
 expect "G: push generated:renamed"          "$G" "git push origin claude/thing-ab12cd:chore/thing" allow - - - -
 expect "G: push --delete generated"         "$G" "git push origin --delete claude/thing-ab12cd" allow - - - -
@@ -229,29 +240,209 @@ expect "quoted reset still asks (loose)"    "$S" "echo \"git reset --hard\""    
 expect "ask then deny: deny wins"           "$S" "git -C '$S' push origin main; git -C '$R' push --force" deny - - - -
 expect "reset --hard in a substitution"     "$S" "echo \"\$(git -C '$R' reset --hard)\""     ask - - - -
 
+# ── the git hooks: skipping them asks (R42 to R48) ──
+expect "commit --no-verify"                 "$S" "git commit --no-verify -m x"             - ask - - -
+expect "commit -nm"                         "$S" "git commit -nm x"                        - ask - - -
+expect "git -C R commit --no-verify"        "$S" "git -C '$R' commit --no-verify -m x"      - ask - - -
+expect "push --no-verify"                   "$S" "git push --no-verify"                    - ask - - -
+expect "push -n (a dry run)"                "$S" "git push -n"                             - allow - - -
+expect "-c core.hooksPath= commit"          "$S" "git -c core.hooksPath=/dev/null commit -m x" - ask - - -
+expect "-c CORE.HOOKSPATH= status"          "$S" "git -c CORE.HOOKSPATH=x status"          - ask - - -
+expect "--config-env core.hooksPath"        "$S" "git --config-env core.hooksPath=V status" - ask - - -
+expect "--config-env=core.hooksPath"        "$S" "git --config-env=core.hookspath=V status" - ask - - -
+expect "config core.hooksPath x"            "$S" "git config core.hooksPath x"             - ask - - -
+expect "config --global --unset"            "$S" "git config --global --unset core.hooksPath" - ask - - -
+expect "config core.hooksPath list"         "$S" "git config core.hooksPath list"          - ask - - -
+expect "config set core.hooksPath x"        "$S" "git config set core.hooksPath x"         - ask - - -
+expect "config --get core.hooksPath"        "$S" "git config --get core.hooksPath"         - allow - - -
+expect "config core.hooksPath (a read)"     "$S" "git config core.hooksPath"               - allow - - -
+expect "config get core.hooksPath"          "$S" "git config get core.hooksPath"           - allow - - -
+expect "config --file f core.hooksPath"     "$S" "git config --file x.cfg core.hooksPath"   - allow - - -
+expect "config other key"                   "$S" "git config user.name x"                  - allow - - -
+expect "commit message names them"          "$S" "git commit -m \"docs: --no-verify and core.hooksPath\"" - allow - - -
+expect "echo names a --no-verify commit"    "$S" "echo \"git commit --no-verify\""         - allow - - -
+expect "plain commit and push, in effect"   "$S" "git commit -m x && git push"             - allow - - -
+# git takes any unique prefix of --no-verify
+expect "commit --no-verif"                  "$S" "git commit --no-verif -m x"              - ask - - -
+expect "commit --no-veri"                   "$S" "git commit --no-veri -m x"               - ask - - -
+expect "commit --no-v (ambiguous, git refuses)" "$S" "git commit --no-v -m x"              - ask - - -
+expect "push --no-verif"                    "$S" "git push --no-verif"                     - ask - - -
+expect "commit --no-edit"                   "$S" "git commit --no-edit -m x"               - allow - - -
+expect "commit --no-verbose is no prefix"   "$S" "git commit --no-verbose -m x"            - allow - - -
+# every argument is read, `--` too, and the value of an option that takes one is skipped
+expect "commit -m x -- --no-verif (a path, asks)" "$S" "git commit -m x -- --no-verif"     - ask - - -
+expect "commit -m -- --no-verify"           "$S" "git commit -m -- --no-verify"            - ask - - -
+expect "commit -m -- -n"                    "$S" "git commit -m -- -n"                     - ask - - -
+expect "push -o -- --no-verify origin main" "$R" "git push -o -- --no-verify origin main"  - ask - - -
+expect "push -o -- --force origin main"     "$S" "git push -o -- --force origin main"      deny - - - -
+expect "push -o --force-with-lease --force" "$S" "git push -o --force-with-lease --force origin main" deny - - - -
+# -f and --force overwrite without the lease check, whatever else the push holds
+expect "push --force-with-lease --force"    "$S" "git push --force-with-lease --force origin feat" deny - - - -
+expect "push --force-with-lease --no-force-with-lease -f" "$S" "git push --force-with-lease --no-force-with-lease -f origin feat" deny - - - -
+expect "push --force --force-with-lease"    "$S" "git push --force --force-with-lease origin feat" deny - - - -
+expect "push --force-with-lease +feat"      "$S" "git push --force-with-lease origin +feat" deny - - - -
+expect "push --force-with-lease --mirror"   "$S" "git push --force-with-lease --mirror origin" deny - - - -
+expect "push --force-with-lease origin feat" "$S" "git push --force-with-lease origin feat" allow - - - -
+expect "push --force-with-lease --force-if-includes" "$S" "git push --force-with-lease --force-if-includes origin feat" allow - - - -
+expect "commit -m --no-verify (a message)"  "$S" "git commit -m --no-verify"               - allow - - -
+expect "commit -mfun"                       "$S" "git commit -mfun"                        - allow - - -
+expect "commit -m \"x\" -a"                 "$S" "git commit -m \"x\" -a"                  - allow - - -
+expect "commit -Sn (n is the key id)"       "$S" "git commit -Sn -m x"                     - allow - - -
+expect "commit -uno (no is the mode)"       "$S" "git commit -uno -m x"                    - allow - - -
+expect "commit --mess --no-verify (a message)" "$S" "git commit --mess --no-verify"         - allow - - -
+expect "commit -an -m x"                    "$S" "git commit -an -m x"                     - ask - - -
+# config forms that change core.hooksPath without naming it (R58, R59)
+expect "config --remove-section core"       "$S" "git config --global --remove-section core" - ask - - -
+expect "config --remove-section CORE"       "$S" "git config --remove-section CORE"        - ask - - -
+expect "config remove-section core"         "$S" "git config remove-section core"          - ask - - -
+expect "config --rename-section core x"     "$S" "git config --rename-section core x"      - ask - - -
+expect "config rename-section Core x"       "$S" "git config rename-section Core x"        - ask - - -
+expect "config --remove-section branch.x"   "$S" "git config --remove-section branch.x"    - allow - - -
+expect "config --rename-section branch.x y" "$S" "git config --rename-section branch.x y"  - allow - - -
+expect "config remove-section branch.x"     "$S" "git config remove-section branch.x"      - allow - - -
+expect "config --global -e"                 "$S" "git config --global -e"                  - ask - - -
+expect "config -e"                          "$S" "git config -e"                           - ask - - -
+# any argument that starts with - and holds an e counts as an edit: a needless ask, kept by ruling
+expect "config user.name -e (kept ask)"     "$S" "git config user.name -e"                 - ask - - -
+expect "config --edit"                      "$S" "git config --edit"                       - ask - - -
+expect "config edit"                        "$S" "git config edit"                         - ask - - -
+# git takes any unique prefix of a long option: a config naming the key passes only as a
+# read with read-only options, the others ask on a prefix
+expect "config --unset-a core.hooksPath"    "$S" "git config --global --unset-a core.hooksPath" - ask - - -
+expect "config --unse core.hooksPath"       "$S" "git config --global --unse core.hooksPath" - ask - - -
+expect "config --unset core.hookspath"      "$S" "git config --global --unset core.hookspath" - ask - - -
+expect "config --rem core"                  "$S" "git config --global --rem core"          - ask - - -
+expect "config --ren core x"                "$S" "git config --global --ren core x"        - ask - - -
+expect "config --re core (ambiguous)"       "$S" "git config --global --re core"           - ask - - -
+expect "config --ed"                        "$S" "git config --global --ed"                - ask - - -
+expect "config --show-origin --get"         "$S" "git config --global --show-origin --get core.hooksPath" - allow - - -
+expect "config --type path --get"           "$S" "git config --global --type path --get core.hooksPath" - allow - - -
+expect "config --global --get core.hooksPath" "$S" "git config --global --get core.hooksPath" - allow - - -
+expect "config --global user.name x"        "$S" "git config --global user.name x"         - allow - - -
+expect "config --replace-all user.name x"   "$S" "git config --global --replace-all user.name x" - allow - - -
+expect "config --rem branch.x"              "$S" "git config --global --rem branch.x"      - allow - - -
+# old-style git config takes every word after the key as the value: a read has the key last
+expect "config core.hooksPath --list"       "$S" "git config --global core.hooksPath --list" - ask - - -
+expect "config core.hooksPath --no-includes" "$S" "git config --global core.hooksPath --no-includes" - ask - - -
+expect "config core.hooksPath --get"        "$S" "git config core.hooksPath --get"         - ask - - -
+expect "config --get core.hooksPath x"      "$S" "git config --global --get core.hooksPath x" - ask - - -
+expect "config get core.hooksPath --show-origin (needless ask)" "$S" "git config get core.hooksPath --show-origin" - ask - - -
+expect "config --global set core.hooksPath -l" "$S" "git config --global set core.hooksPath -l" - ask - - -
+expect "config core.hooksPath --global --no-includes" "$S" "git config core.hooksPath --global --no-includes" - ask - - -
+expect "config --type core.hooksPath (the key is a value)" "$S" "git config --type core.hooksPath" - ask - - -
+expect "config --file core.hooksPath --list (last word read, a needless ask)" "$S" "git config --file core.hooksPath --list" - ask - - -
+expect "config --global --show-origin --get core.hooksPath" "$S" "git config --global --show-origin --get core.hooksPath" - allow - - -
+expect "config --file=x core.hooksPath"     "$S" "git config --file=x.cfg core.hooksPath"  - allow - - -
+
+# ── the git hooks not in effect (R40, R41) ──
+# gate_reason <cwd> <command>: the git-hooks gate's reason, or nothing
+gate_reason() {
+  (cd "$1" && jq -nc --arg c "$2" --arg d "$1" \
+    '{session_id:"test",cwd:$d,hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' \
+    | bash "$SCRIPTS/git-hooks-gate.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
+}
+# reason_holds <label> <reason> <text>
+reason_holds() { case $2 in *"$3"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); printf 'FAIL  %s: reason lacks %s: %s\n' "$1" "$3" "$2" ;; esac; }
+HU="$T/husky"; git init -q "$HU"; git -C "$HU" config --local core.hooksPath .husky
+expect "own core.hooksPath: commit"         "$HU" "git commit -m x"                        - ask - - -
+expect "own core.hooksPath: push"           "$S" "git -C '$HU' push"                        - ask - - -
+reason_holds "own core.hooksPath" "$(gate_reason "$HU" "git commit -m x")" "core.hooksPath (.husky)"
+# a commit or push whose repo the command does not name readably asks: the session's repo,
+# where the hooks are in effect, may not be the one git runs in (R85)
+expect "cd \"\$X\" && git commit, repo unknown" "$S" "cd \"\$X\" && git commit -m x"          - ask - - -
+expect "git -C \"\$X\" push, repo unknown"      "$S" "git -C \"\$X\" push origin feat"        - ask - - -
+reason_holds "repo unknown" "$(gate_reason "$S" "cd \"\$X\" && git commit -m x")" "could not be read from the command"
+expect "cd \"\$X\" && commit --no-verify, repo unknown" "$S" "cd \"\$X\" && git commit --no-verify -m x" - ask - - -
+reason_holds "repo unknown, --no-verify still named" "$(gate_reason "$S" "cd \"\$X\" && git commit --no-verify -m x")" "--no-verify"
+# a later call's --no-verify is not hidden by an earlier call's repo reason, and the reverse order asks too
+expect "unknown repo commit, then push --no-verify" "$S" "cd \"\$X\" && git commit -m x && git push --no-verify origin main" - ask - - -
+reason_holds "unknown repo first, a later --no-verify is named" "$(gate_reason "$S" "cd \"\$X\" && git commit -m x && git push --no-verify origin main")" "--no-verify"
+expect "push --no-verify, then unknown repo commit" "$S" "git push --no-verify origin main && cd \"\$X\" && git commit -m x" - ask - - -
+reason_holds "--no-verify first, still named" "$(gate_reason "$S" "git push --no-verify origin main && cd \"\$X\" && git commit -m x")" "--no-verify"
+GIT_CONFIG_GLOBAL=/dev/null reason_holds "state ask first, a later --no-verify is named" "$(GIT_CONFIG_GLOBAL=/dev/null gate_reason "$S" "git commit -m x && git push --no-verify")" "--no-verify"
+expect "cd literal repo && git commit, in effect" "$S" "cd '$R' && git commit -m x"           - allow - - -
+expect "plain commit in the session's repo, in effect" "$S" "git commit -m x"                 - allow - - -
+# any scope other than global overrides: a worktree config value is not "missing"
+HW="$T/wt-scope"; git init -q "$HW"; git -C "$HW" config extensions.worktreeConfig true; git -C "$HW" config --worktree core.hooksPath .husky
+expect "worktree core.hooksPath: commit"    "$HW" "git commit -m x"                        - ask - - -
+reason_holds "worktree core.hooksPath" "$(gate_reason "$HW" "git commit -m x")" "the worktree config sets core.hooksPath (.husky)"
+# a separate git dir: the value is read with the same --git-dir the command uses
+HG="$T/sep.git"; HGW="$T/sep-work"; mkdir -p "$HGW"; git --git-dir="$HG" --work-tree="$HGW" init -q; git --git-dir="$HG" config core.hooksPath .husky
+reason_holds "separate git dir, own core.hooksPath" "$(gate_reason "$T" "git --git-dir='$HG' --work-tree='$HGW' commit -m x")" "the local config sets core.hooksPath (.husky)"
+GIT_CONFIG_GLOBAL=/dev/null expect "hooks not installed: commit" "$S" "git commit -m x"   - ask - - -
+GIT_CONFIG_GLOBAL=/dev/null expect "hooks not installed: push"   "$S" "git push"          - ask - - -
+reason_holds "hooks not installed" "$(GIT_CONFIG_GLOBAL=/dev/null gate_reason "$S" "git commit -m x")" "install.sh --only git-hooks"
+SP=$(cd "$S" && pwd -P)   # git names the repo by its physical path
+reason_holds "hooks not installed names the repo" "$(GIT_CONFIG_GLOBAL=/dev/null gate_reason "$S" "git commit -m x")" "missing in $SP"
+cp -R "$HOOKS" "$T/stale-hooks"; echo '# one more line' >> "$T/stale-hooks/pre-commit"
+printf '[core]\n\thooksPath = %s\n' "$T/stale-hooks" > "$T/stale-gitconfig"
+GIT_CONFIG_GLOBAL="$T/stale-gitconfig" expect "hooks out of date: commit" "$S" "git commit -m x" - ask - - -
+reason_holds "hooks out of date" "$(GIT_CONFIG_GLOBAL="$T/stale-gitconfig" gate_reason "$S" "git commit -m x")" "out of date"
+# git skips a hook file without the executable bit: same bytes, still out of date
+cp -R "$HOOKS" "$T/noexec-hooks"; chmod -x "$T/noexec-hooks/commit-msg"
+printf '[core]\n\thooksPath = %s\n' "$T/noexec-hooks" > "$T/noexec-gitconfig"
+GIT_CONFIG_GLOBAL="$T/noexec-gitconfig" expect "a hook file not executable: commit" "$S" "git commit -m x" - ask - - -
+reason_holds "a hook file not executable" "$(GIT_CONFIG_GLOBAL="$T/noexec-gitconfig" gate_reason "$S" "git commit -m x")" "out of date"
+GIT_CONFIG_GLOBAL=/dev/null expect "not in effect, no commit or push" "$S" "git status"   - allow - - -
+expect "outside a repo"                     "$T" "git commit -m x"                         - allow - - -
+# a repo the same command creates is judged by the global hooks folder (R57)
+GIT_CONFIG_GLOBAL=/dev/null expect "git init n && git -C n commit" "$T" "git init newrepo && git -C newrepo commit -m x" - ask - - -
+GIT_CONFIG_GLOBAL=/dev/null expect "mkdir n && cd n && init && commit" "$T" "mkdir newrepo && cd newrepo && git init && git commit -m init" - ask - - -
+GIT_CONFIG_GLOBAL=/dev/null expect "git clone then cd c && commit" "$T" "git clone /nowhere newclone && cd newclone && git commit -m init" - ask - - -
+expect "git init n && git -C n commit, hooks global" "$T" "git init newrepo && git -C newrepo commit -m x" - allow - - -
+expect "mkdir n && cd n && init && commit, hooks global" "$T" "mkdir newrepo && cd newrepo && git init && git commit -m init" - allow - - -
+GIT_CONFIG_GLOBAL="$T/stale-gitconfig" expect "git init n, stale global hooks" "$T" "git init newrepo && git -C newrepo commit -m x" - ask - - -
+# a repo path or core.hooksPath with a tab still gives valid JSON
+TB="$T/tab-repo"; git init -q "$TB"; git -C "$TB" config --local core.hooksPath "$(printf 'a\tb')"
+expect "own core.hooksPath with a tab"      "$TB" "git commit -m x"                        - ask - - -
+TN="$T/tab$(printf '\t')and
+line"; git init -q "$TN"
+GIT_CONFIG_GLOBAL=/dev/null expect "repo path with a tab and a line break" "$TN" "git commit -m x" - ask - - -
+reason_holds "repo path with a tab and a line break, named" "$(GIT_CONFIG_GLOBAL=/dev/null gate_reason "$TN" "git commit -m x")" "$(printf 'and\nline')"
+# without a working jq the gate still asks, with a constant reason that is valid JSON
+mkdir -p "$T/nojq"; printf '#!/bin/sh\nexit 127\n' > "$T/nojq/jq"; chmod +x "$T/nojq/jq"
+NOJQ_IN=$(jq -nc --arg d "$S" '{cwd:$d,tool_input:{command:"git commit --no-verify -m x"}}')
+NOJQ=$(cd "$S" && printf '%s' "$NOJQ_IN" | PATH="$T/nojq:$PATH" bash "$SCRIPTS/git-hooks-gate.sh" 2>/dev/null)
+if [ "$(printf '%s' "$NOJQ" | jq -r '.hookSpecificOutput.permissionDecision' 2>/dev/null)" = ask ]; then PASS=$((PASS + 1))
+else FAIL=$((FAIL + 1)); printf 'FAIL  without jq the gate asks with valid JSON: %s\n' "$NOJQ"; fi
+reason_holds "without jq the reason says jq failed" "$NOJQ" "jq failed"
+
+# ── session start (R54, R55) ──
+# context <cwd>: project-context.sh's additionalContext
+context() {
+  jq -nc --arg d "$1" '{session_id:"test",cwd:$d,hook_event_name:"SessionStart"}' \
+    | bash "$SCRIPTS/project-context.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext'
+}
+no_hooks_sentence() { case $2 in *"kitsune git hooks"*) FAIL=$((FAIL + 1)); printf 'FAIL  %s: %s\n' "$1" "$2" ;; *) PASS=$((PASS + 1)) ;; esac; }
+no_hooks_sentence "session start, hooks in effect" "$(context "$S")"
+no_hooks_sentence "session start, outside a repo" "$(GIT_CONFIG_GLOBAL=/dev/null context "$T")"
+CTX=$(GIT_CONFIG_GLOBAL=/dev/null context "$S")
+reason_holds "session start, hooks not installed" "$CTX" "kitsune git hooks (secret scan, push check) are missing in $SP"
+reason_holds "session start, same wording as the gate" "$CTX" "$(GIT_CONFIG_GLOBAL=/dev/null gate_reason "$S" "git commit -m x" | sed 's/^GitHooks: //')"
+
 # ── git add … && git commit: judged on what the add stages, not the index before it ──
 expect "A: nothing staged"                  "$A" "git commit -m x"                         allow allow allow allow allow
-expect "A: add -A && commit"                "$A" "git add -A && git commit -m x"           allow deny ask deny deny
+expect "A: add -A && commit"                "$A" "git add -A && git commit -m x"           allow allow ask deny deny
 expect "A: add docs.md && commit"           "$A" "git add docs.md && git commit -m x"      allow allow allow allow allow
-expect "A: add modified config.js (key)"    "$A" "git add config.js && git commit -m x"    allow ask allow deny deny
-expect "A: add new.js (token, new file)"    "$A" "git add new.js; git commit -m x"         allow ask allow deny deny
+expect "A: add modified config.js (key)"    "$A" "git add config.js && git commit -m x"    allow allow allow deny deny
+expect "A: add new.js (token, new file)"    "$A" "git add new.js; git commit -m x"         allow allow allow deny deny
 expect "A: stage .DS_Store && commit"       "$A" "git stage .DS_Store && git commit -m x"  allow allow ask allow allow
 expect "A: cd sub && add . && commit"       "$A" "cd sub && git add . && git commit -m x"  allow allow allow deny deny
-expect "A: commit -am (tracked config.js)"  "$A" "git commit -am x"                        allow ask allow deny deny
-expect "A: add -u (id.pem deleted)"         "$A" "git add -u && git commit -m x"           allow ask allow deny deny
+expect "A: commit -am (tracked config.js)"  "$A" "git commit -am x"                        allow allow allow deny deny
+expect "A: add -u (id.pem deleted)"         "$A" "git add -u && git commit -m x"           allow allow allow deny deny
 expect "A: add after the commit"            "$A" "git commit -m x && git add -A"           allow allow allow allow allow
 expect "A: add in another repo"             "$A" "git -C '$S' add -A && git commit -m x"   allow allow allow allow allow
-expect "A from S: -C add -A && -C commit"   "$S" "git -C '$A' add -A && git -C '$A' commit -m x" allow deny ask deny allow
+expect "A from S: -C add -A && -C commit"   "$S" "git -C '$A' add -A && git -C '$A' commit -m x" allow allow ask deny allow
 # another git process (an IDE, a parallel gate) holds A's index.lock: same decisions
 : > "$A/.git/index.lock"
-expect "A: add -A && commit, index locked"  "$A" "git add -A && git commit -m x"           allow deny ask deny deny
+expect "A: add -A && commit, index locked"  "$A" "git add -A && git commit -m x"           allow allow ask deny deny
 rm -f "$A/.git/index.lock"
 # the gates run in parallel in Claude Code
-for g in secure-commits commit-hygiene review-gate pre-commit-checks; do
+for g in git-hooks-gate commit-hygiene review-gate pre-commit-checks; do
   decide "$g" "$A" "git add -A && git commit -m x" > "$T/par.$g" &
 done
 wait
-for g in secure-commits:deny commit-hygiene:ask review-gate:deny pre-commit-checks:deny; do
+for g in git-hooks-gate:allow commit-hygiene:ask review-gate:deny pre-commit-checks:deny; do
   got=$(cat "$T/par.${g%%:*}")
   if [ "$got" = "${g#*:}" ]; then PASS=$((PASS + 1))
   else FAIL=$((FAIL + 1)); printf 'FAIL  %-44s %-18s want %-5s got %s\n' "A: gates in parallel" "${g%%:*}" "${g#*:}" "$got"; fi
@@ -263,6 +454,13 @@ unset GIT_EDITOR
 if [ ! -e "$T/editor-ran" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL  a gate opened an editor for git add -e"; fi
 STAGED_AFTER=$(git -C "$A" diff --cached --name-only)
 if [ -z "$STAGED_AFTER" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL  the gates changed A's real index: $STAGED_AFTER"; fi
+
+# a hook file under git-hooks/ has no extension and is still code: the review gate denies it
+K="$T/kit"; git init -q -b feature "$K"; mkdir -p "$K/claude/plugins/kitsune/git-hooks"
+echo k > "$K/README.md"; git -C "$K" add -A && git -C "$K" commit -qm init
+printf '#!/bin/bash\nexit 0\n' > "$K/claude/plugins/kitsune/git-hooks/pre-commit"
+git -C "$K" add claude/plugins/kitsune/git-hooks/pre-commit
+expect "K: staged git-hooks/pre-commit, no review" "$K" "git commit -m x"                - - - deny -
 
 # ── review marker belongs to the repo of the session that ran /code-review ──
 skill() {

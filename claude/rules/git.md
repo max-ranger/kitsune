@@ -10,15 +10,15 @@
   enough to be a task of its own, or outside the feature, leaves as a follow-up, and the PR names it.
 - Push only green heads. A change whose check needs something only Max can provide (a key in SOPS) stays a local commit until
   the same commit can carry both; an explanation in the PR does not make a red check acceptable.
-- Hooks gate every commit: security gate, secret scan, hygiene, review gate (`/code-review` since the last commit), pre-commit checks. A hook `ask` is a stop sign; a `deny` means fix the cause, never bypass.
+- Hooks gate every commit: security gate, hygiene, review gate (`/code-review` since the last commit), pre-commit checks. The secret scan and the push check are git hooks (`pre-commit`, `pre-push`), so they run in the terminal too, and `--no-verify` asks. A hook `ask` is a stop sign; a `deny` means fix the cause, never bypass.
 - Repos with a `develop` branch (products from the ranger-app template): `develop` is the default and takes the work, directly or
   through a feature branch + PR. `main` only takes release PRs from `develop`, merged with a merge commit once the release gate
-  (e2e) is green; never push to `main` (the security gate denies it). A hotfix is a PR into `main`, then `main` is merged
+  (e2e) is green; never push to `main` (the `pre-push` git hook refuses it). A hotfix is a PR into `main`, then `main` is merged
   back into `develop`.
 - Elsewhere: branch for anything that is not a trivial fix; push to `main` only on personal repos and only when asked.
 - Names: a branch is `<type>/<slug>` with the commit types above, a worktree folder is the slug, and neither carries a
   generated id. The desktop app starts a side session on `claude/<slug>-<six hex>`: the folder is the app's, the branch is
-  the session's, so `git branch -m <type>/<slug>` before the first push (the security gate refuses the push until then).
+  the session's, so `git branch -m <type>/<slug>` before the first push (the `pre-push` git hook refuses the push until then).
 - Containers a task starts (`docker run`, `docker compose`, a test database, a throwaway tool) are named
   `<project>-<reason or branch slug>`, as in `argos-e2e-db` or `kitsune-feat-second-brain`: `--name` on `docker run`, `-p` on
   `docker compose` (or `name:` in its file), never Docker's made-up names. One that exists for one branch carries the branch

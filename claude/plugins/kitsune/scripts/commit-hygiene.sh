@@ -19,7 +19,7 @@ ask() {
   reason=${reason//\"/\\\"}
   reason=${reason//$'\n'/ }
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$reason"
-  # exit 0 so the ask is honored (see secure-commits.sh for why not exit 2).
+  # exit 0 so the ask is honored (exit 2 would discard the JSON).
   exit 0
 }
 

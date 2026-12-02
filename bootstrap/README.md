@@ -35,6 +35,7 @@ The steps of `install.sh`, each one runnable alone with `--only <step>`:
 | `claude-config` | copies `claude/CLAUDE.md`, `claude/rules/` and `claude/docs/` into `~/.claude`, file by file, only where they differ |
 | `settings` | merges `claude/settings.json` into `~/.claude/settings.json`: the repo's keys win, the allow lists are joined, and the live `ranger` marketplace entry stays. It prints the diff first |
 | `git` | sets `init.defaultBranch` to `main` and says when commit signing is not set up |
+| `git-hooks` | copies the plugin's `claude/plugins/kitsune/git-hooks/` to `~/.claude/git-hooks`, executable, where a file differs or is a symlink (the link is replaced, its target left as it was), removes and names each file in `~/.claude/git-hooks` that the plugin's folder does not have (the folder is kitsune's own, so a file put there by hand goes too), and sets the global `core.hooksPath` to `~/.claude/git-hooks`. A `core.hooksPath` that points somewhere else is left alone, the step says kitsune's hooks do not run, and the script exits non-zero. When `~/.claude/git-hooks` itself is a symlink the step names it, changes nothing and exits non-zero. When a hook file cannot be copied, the step names it, leaves the global `core.hooksPath` as it was and exits non-zero. Run it from the main checkout after a merge, never from a build worktree: it installs the hooks of the checkout it runs from. To turn the hooks off: `git config --global --unset core.hooksPath` |
 | `brain` | registers `brain/` as the Basic Memory project `brain`, removes the default project `main` and its empty `~/basic-memory` folder, reindexes |
 
 Then the manual steps below: git identity and signing, the .NET SDK.
@@ -65,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File C:\Code\kitsune\bootstrap\install.ps1
 | `winget` | in place of `brew`: checks every identifier in [`winget/packages.json`](winget/packages.json) with `winget list` and installs the missing ones, one `winget install` each, so a wrong identifier fails alone |
 | `profile` | in place of `uv`, which comes from winget: copies [`powershell/Microsoft.PowerShell_profile.ps1`](powershell/Microsoft.PowerShell_profile.ps1) to both profile folders (Windows PowerShell and PowerShell 7) and [`starship.toml`](starship.toml) to `~\.config\starship.toml` |
 
-The other six do what their macOS twins do. `jq` (for `settings`) and `uv` (for `bm`) come from winget, `claude` and `bm` land in `~\.local\bin`: the script looks in those folders when a tool is not on `PATH` yet, so one run gets through every step. The `git` step adds the `gpg.ssh.program` hint from the manual steps to its signing note. `winget/packages.json` also holds what only Windows needs: PowerShell 7 and Synergy.
+The other seven do what their macOS twins do. `jq` (for `settings`) and `uv` (for `bm`) come from winget, `claude` and `bm` land in `~\.local\bin`: the script looks in those folders when a tool is not on `PATH` yet, so one run gets through every step. The `git` step adds the `gpg.ssh.program` hint from the manual steps to its signing note. `winget/packages.json` also holds what only Windows needs: PowerShell 7 and Synergy.
 
 What winget does not have:
 

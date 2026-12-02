@@ -15,6 +15,7 @@ bash test.sh                                                   # every suite bel
 claude plugin test claude/plugins/kitsune                      # the mod tests, hooks/kitsune.test.tsx
 "$(ls -d ~/Library/Application\ Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude | sort -V | tail -1)" plugin test claude/plugins/kitsune   # the same tests on the desktop app's own engine, which is newer than the CLI
 bash claude/plugins/kitsune/tests/git-gates.test.sh      # commit, push and review gates against throwaway repos
+bash claude/plugins/kitsune/tests/git-hooks.test.sh      # the git hooks with real commits and pushes, and the installer's git-hooks step
 bash claude/plugins/kitsune/tests/verify-gate.test.sh
 bash claude/plugins/kitsune/tests/loop-guard.test.sh     # a subagent's repeated call with the same result
 bash claude/plugins/kitsune/tests/config-protection.test.sh
@@ -28,7 +29,7 @@ bash bootstrap/install.sh --dry-run                      # what the machine setu
 claude plugin validate claude/plugins/kitsune
 claude plugin validate .
 claude plugin test claude/plugins/kitsune
-shellcheck -S warning claude/plugins/kitsune/scripts/*.sh bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
+shellcheck -S warning claude/plugins/kitsune/scripts/*.sh claude/plugins/kitsune/git-hooks/* bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
 ```
 
 Test a single hook by piping synthetic input:
@@ -39,7 +40,7 @@ printf '{"tool_input":{"command":"git commit -m x"},"cwd":"."}' | bash claude/pl
 
 ## Architecture
 
-Hooks are wired in `claude/plugins/kitsune/hooks/hooks.json` and implemented in `scripts/`. Skills and agents are markdown under `skills/` and `agents/`, the mod is `hooks/register.tsx`, the brain MCP server is registered in `.mcp.json`. The layers and the data flow are in the brain's project note.
+Hooks are wired in `claude/plugins/kitsune/hooks/hooks.json` and implemented in `scripts/`. The git hooks (the secret scan and the push check) are in `git-hooks/`, installed by the bootstrap to `~/.claude/git-hooks` behind the global `core.hooksPath`. Skills and agents are markdown under `skills/` and `agents/`, the mod is `hooks/register.tsx`, the brain MCP server is registered in `.mcp.json`. The layers and the data flow are in the brain's project note.
 
 ## Knowledge
 
@@ -58,7 +59,8 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 4. **Correctness against the spec**: every requirement in `docs/specs/<feature>/spec.md` is met. Departures from `plan.md` are reflected in the plan.
 5. **Simplicity**: the ladder was climbed. No speculative abstraction, no drive-by refactor, no new dependency for one call.
 6. **Agents and skills**: a new or changed skill was checked against `references/writing-for-baseline-delta.md`. The description decides whether it ever loads.
-7. **Docs**: `spec.md` and `plan.md` reflect the change. A change to a boundary or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. The README reflects an install or usage change.
+7. **Git hooks** (`git-hooks/`): a hook fails only on a finding, prints the reason and the `--no-verify` line, and passes with a "not checked" line when it cannot do its check, unless it already made a finding, which still fails. It never prints the matched secret. It runs the repo's own hook of the same name after its own check passed. A changed hook changes `tests/git-hooks.test.sh`.
+8. **Docs**: `spec.md` and `plan.md` reflect the change. A change to a boundary or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. The README reflects an install or usage change.
 
 ### Exclusions
 
@@ -88,4 +90,5 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 - Models are named by alias (`opus`, `sonnet`, `haiku`, `fable`) everywhere, never by full id, so a new generation lands without an edit.
 - Files written for people outside this chat follow `claude/rules/writing.md`: no semicolons, no em dashes, no arrows.
 - The brain's content is never committed. Git tracks only `brain/README.md`, `brain/schema/` and the `.gitkeep` files, by the rule in the root `.gitignore`. Tests use a throwaway brain with its own `BASIC_MEMORY_CONFIG_DIR`.
+- The git hooks are not live from this checkout: every repo runs the copy in `~/.claude/git-hooks`. After a change under `claude/plugins/kitsune/git-hooks/` is merged, Max runs `bash bootstrap/install.sh --only git-hooks` from the main checkout, and `bash bootstrap/install.sh --only claude-config` for the live copies of `claude/CLAUDE.md` and `claude/rules/` in `~/.claude`. Until then the git-hooks gate asks on every Claude commit and push. Never run it from a build worktree, and in tests only with a throwaway `HOME` and `GIT_CONFIG_GLOBAL`.
 - The plugin's hooks are live from this checkout, the brain hooks included: a broken brain script reaches every new session on the machine. They fail open and stay off until the `brain` project is registered.

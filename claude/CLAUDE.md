@@ -12,7 +12,7 @@ layout, per-stack conventions) and load on their own.
   assumption is a ruling: `decision — why — cost if wrong`, listed together at the end of the
   run. Once running unattended, stop and surface repeated failures or evidence against the plan.
 - **Gates are hooks, not promises.** The `kitsune` plugin enforces: security gate,
-  secret scan, commit hygiene, review gate (`/code-review` before any code commit), verify
+  secret scan and push check (git hooks: `--no-verify` skips them and asks), commit hygiene, review gate (`/code-review` before any code commit), verify
   gate (tests after the last code edit before stopping), design check (first UI edit per
   session), pre-commit lint/tests, format on save, loop guard (a subagent's call is denied when
   the same call, or the same round of two or three calls, came back with the same result

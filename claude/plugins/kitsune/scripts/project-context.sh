@@ -1,8 +1,8 @@
 #!/bin/bash
 # SessionStart: say where knowledge lives (the brain) and what the repo keeps in git (AGENTS.md
 # with the load and the review policy, the specs). A repo that still has docs/overview.md or
-# docs/review.md is asked to fold them into AGENTS.md. The brain's own content arrives through
-# the brain brief (brain-brief.sh).
+# docs/review.md is asked to fold them into AGENTS.md. A repo where the kitsune git hooks are not
+# in effect is named. The brain's own content arrives through the brain brief (brain-brief.sh).
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
 mk_init "$INPUT"
@@ -18,5 +18,12 @@ elif grep -q '^## Review' "$ROOT/AGENTS.md"; then
 else
   MSG+="AGENTS.md has no Review section yet. With the next change here, fold docs/review.md into a ## Review section and the Load line of docs/overview.md into ## Project, as in kitsune/claude/repo-template/AGENTS.md, then delete the two files."
 fi
+
+# A repo where the kitsune git hooks are not in effect gets the same sentence the git-hooks gate asks with.
+source "$(dirname "$0")/_git-hooks.sh"
+# Outside a repo there is nothing to say (the gate judges a repo the command creates, this does not).
+GH=ok
+git -C "$MK_CWD" rev-parse --git-dir >/dev/null 2>&1 && GH=$(gh_state -C "$MK_CWD")
+[ "$GH" = ok ] || MSG+=" $(gh_reason "$GH" "$ROOT" -C "$MK_CWD")"
 
 jq -nc --arg m "$MSG" '{continue:true,suppressOutput:true,hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$m}}'
