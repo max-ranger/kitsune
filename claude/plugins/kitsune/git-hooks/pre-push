@@ -1,0 +1,64 @@
+#!/bin/bash
+# kitsune pre-push: the push check. Git passes the remote's name and URL as
+# arguments and one line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+# Refused, per branch ref:
+# - creating or updating claude/<slug>-<six hex>, the name the desktop app generates
+# - deleting main, master or develop
+# - rewriting main, master or develop (git rejects a non-fast-forward push itself unless
+#   it was forced, so a rewrite seen here was forced: --force and --force-with-lease alike)
+# - updating an existing main or master in a repo with a develop branch, local or on any
+#   remote (creating it on a remote that does not have it yet passes)
+# Then the repo's own pre-push runs with the same arguments and stdin.
+# The names are read as bytes: under a UTF-8 locale a bash regex does not match a name that
+# holds a byte that is not valid UTF-8. The repo's own hook gets the user's locale back.
+unset USER_LC_ALL   # an inherited value must not reach the repo's own hook as the user's
+[ -n "${LC_ALL+set}" ] && USER_LC_ALL=$LC_ALL
+export LC_ALL=C
+FWD="$(dirname "$0")/_forward"
+IN=$(cat)
+REMOTE=${1:-the remote}
+ZERO='^0+$'
+BAD=0
+refuse() { printf 'kitsune pre-push: %s\n' "$1" >&2; BAD=1; }
+has_develop() {
+  git show-ref --verify --quiet refs/heads/develop \
+    || [ -n "$(git for-each-ref --count=1 'refs/remotes/*/develop' 2>/dev/null)" ]
+}
+
+while read -r _ lsha rref rsha; do
+  case $rref in refs/heads/*) ;; *) continue ;; esac
+  b=${rref#refs/heads/}
+  del=0; [[ $lsha =~ $ZERO ]] && del=1
+  if [ "$del" = 0 ] && [[ $b =~ ^claude/.*-[0-9a-f]{6}$ ]]; then
+    refuse "$rref on $REMOTE: $b is a branch name the app generated. Rename it first: git branch -m <type>/<slug>, then push."
+    continue
+  fi
+  case $b in main|master|develop) ;; *) continue ;; esac
+  if [ "$del" = 1 ]; then
+    refuse "$rref on $REMOTE: deleting $b is refused."
+    continue
+  fi
+  # a remote sha of zeros: the remote does not have the branch yet, so nothing is rewritten
+  # or updated there
+  [[ $rsha =~ $ZERO ]] && continue
+  if ! git merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null; then
+    refuse "$rref on $REMOTE has history this push does not contain (a rewrite, or commits not fetched yet)."
+    continue
+  fi
+  if [ "$b" != develop ] && has_develop; then
+    refuse "$rref on $REMOTE: this repo has a develop branch, so $b only takes release PRs from develop."
+  fi
+done <<< "$IN"
+
+if [ "$BAD" = 1 ]; then
+  printf 'kitsune pre-push: if this is a false alarm, repeat the push with --no-verify\n' >&2
+  exit 1
+fi
+# The check has passed. Without _forward the repo's own hook cannot run, which is said, and
+# the push still passes.
+if [ ! -f "$FWD" ] || [ ! -x "$FWD" ]; then
+  printf 'kitsune pre-push: %s\n' "the repo's own pre-push was not run: _forward is missing from $(dirname "$0"). bash bootstrap/install.sh --only git-hooks from the main kitsune checkout repairs it." >&2
+  exit 0
+fi
+if [ -n "${USER_LC_ALL+set}" ]; then LC_ALL=$USER_LC_ALL; else unset LC_ALL; fi
+if [ -n "$IN" ]; then printf '%s\n' "$IN"; fi | "$FWD" pre-push "$@"

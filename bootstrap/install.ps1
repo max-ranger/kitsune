@@ -1,6 +1,6 @@
 # Sets up a Windows machine from this kitsune checkout: the winget packages, the PowerShell
 # profile and the starship config, Basic Memory, the kitsune plugin from the checkout, the global
-# Claude config, the git defaults and the brain project. Every step checks first and changes only
+# Claude config, the git defaults, the kitsune git hooks and the brain project. Every step checks first and changes only
 # what differs, so a second run prints "nothing to do" for each step. The same steps as
 # install.sh, with winget in place of brew and profile in place of uv (uv comes from winget).
 #
@@ -8,13 +8,13 @@
 #   powershell -ExecutionPolicy Bypass -File bootstrap\install.ps1 -DryRun       print what each step would do, change nothing
 #   powershell -ExecutionPolicy Bypass -File bootstrap\install.ps1 -Only brain   run one step
 #
-# Steps: winget profile bm marketplace claude-config settings git brain
+# Steps: winget profile bm marketplace claude-config settings git git-hooks brain
 # Runs on Windows PowerShell 5.1 and on PowerShell 7 (pwsh). The checkout is this script's own
 # parent folder, never a fixed path. Not run on the Mac this was written on: the first run on
 # Windows is its test.
 param(
   [switch]$DryRun,
-  [ValidateSet('winget', 'profile', 'bm', 'marketplace', 'claude-config', 'settings', 'git', 'brain')]
+  [ValidateSet('winget', 'profile', 'bm', 'marketplace', 'claude-config', 'settings', 'git', 'git-hooks', 'brain')]
   [string]$Only = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -64,6 +64,11 @@ function Find-Bm {
 }
 function Same($A, $B) {
   (Test-Path $B) -and ((Get-FileHash $A).Hash -eq (Get-FileHash $B).Hash)
+}
+# Test-Link <path>: the path is a symlink or another reparse point, a dangling one too.
+function Test-Link($Path) {
+  $i = Get-Item -Force -LiteralPath $Path -ErrorAction SilentlyContinue
+  [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
 }
 # Copy-Into <file> <target>: copies one file, making the target's folder first.
 function Copy-Into($Src, $Dst) {
@@ -228,6 +233,72 @@ function Step-Git {
   }
 }
 
+# The kitsune git hooks, the secret scan and the push check, for every repo on the machine: the
+# plugin's git-hooks folder is copied to ~\.claude\git-hooks and the global core.hooksPath points
+# there. The value is the literal ~/.claude/git-hooks, which git expands. A core.hooksPath that
+# points somewhere else is left alone, and kitsune's hooks do not run. ~\.claude\git-hooks is
+# kitsune's own folder: a file in it that the plugin's folder does not have is removed and named.
+# Git Bash runs the hook
+# files, so they keep their bytes: Copy-Item, never a text rewrite.
+# Run it from the main checkout after a merge: it installs the hooks of the checkout it runs from.
+function Step-GitHooks {
+  if (-not (Find-Tool git)) { Say git-hooks 'git is missing (winget install Git.Git), then open a new shell'; $script:Failed = $true; return }
+  $src = Join-Path $Kitsune 'claude\plugins\kitsune\git-hooks'
+  $dst = Join-Path $ClaudeHome 'git-hooks'
+  # A link would send the copy and the removal below into another folder.
+  if (Test-Link $dst) {
+    Say git-hooks "$dst is a symlink, left alone, so nothing was installed. Replace it with a plain folder and run this step again."
+    $script:Failed = $true; return
+  }
+  $n = 0
+  $failed = @()
+  foreach ($f in Get-ChildItem -File $src | Sort-Object Name) {
+    $target = Join-Path $dst $f.Name
+    # A folder in the place of a hook file is never Same (Get-FileHash cannot read it) and fails
+    # the copy below, as cp does in install.sh: Copy-Item would copy into it.
+    $isDir = -not (Test-Link $target) -and (Test-Path -LiteralPath $target -PathType Container)
+    if (-not $isDir -and -not (Test-Link $target) -and (Same $f.FullName $target)) { continue }
+    # The target is removed first, so a symlink there is replaced and its target left as it was.
+    Act git-hooks "copy $($f.Name) to ~\.claude\git-hooks" {
+      if ($isDir) { throw "$target is a folder" }
+      if (Test-Link $target) { Remove-Item -Force $target }
+      Copy-Into $f.FullName $target
+    }
+    # A dry run throws nothing, so a folder there is counted as the failed copy the real run makes.
+    if (-not $script:Ok -or ($DryRun -and $isDir)) { $failed += $f.Name }
+    $n++
+  }
+  # The folder is kitsune's own: a hook file the plugin no longer has would keep running.
+  if (Test-Path $dst) {
+    foreach ($f in Get-ChildItem -File $dst | Sort-Object Name) {
+      if (Test-Path (Join-Path $src $f.Name)) { continue }
+      Act git-hooks "remove $($f.Name) from ~\.claude\git-hooks, the plugin does not have it" { Remove-Item -Force $f.FullName }
+      $n++
+    }
+  }
+  $cur = git config --global --get core.hooksPath
+  # A folder with a hook file missing would fail every commit, so it is not put in effect.
+  if ($failed.Count -gt 0) {
+    if (-not $cur) {
+      Say git-hooks "could not copy $($failed -join ' '), so the global core.hooksPath was not set. Fix the file in ~\.claude\git-hooks and run this step again."
+    } elseif ($cur.TrimEnd('/', '\') -eq '~/.claude/git-hooks' -or ($cur -replace '/', '\').TrimEnd('\') -eq $dst.TrimEnd('\')) {
+      Say git-hooks "could not copy $($failed -join ' '), so the global core.hooksPath was left as it was ($cur). Fix the file in ~\.claude\git-hooks and run this step again."
+    } else {
+      Say git-hooks "could not copy $($failed -join ' '), and the global core.hooksPath is $cur, left alone, so kitsune's git hooks do not run. Fix the file in ~\.claude\git-hooks, unset the value (git config --global --unset core.hooksPath) and run this step again."
+    }
+    $script:Failed = $true; return
+  }
+  if (-not $cur) {
+    Act git-hooks 'set the global core.hooksPath to ~/.claude/git-hooks' { git config --global core.hooksPath '~/.claude/git-hooks' }
+    $n++
+  } elseif ($cur.TrimEnd('/', '\') -ne '~/.claude/git-hooks' -and ($cur -replace '/', '\').TrimEnd('\') -ne $dst.TrimEnd('\')) {
+    Say git-hooks "the global core.hooksPath is $cur, left alone, so kitsune's git hooks do not run. Unset it (git config --global --unset core.hooksPath) and run this step again."
+    $script:Failed = $true
+    $n++
+  }
+  if ($n -eq 0) { Say git-hooks 'nothing to do' }
+}
+
 function Step-Brain {
   $bm = Find-Bm
   if (-not $bm) {
@@ -261,7 +332,7 @@ if ($DryRun) { Write-Output "Dry run: nothing is changed. Checkout: $Kitsune" }
 $steps = [ordered]@{
   'winget' = { Step-Winget }; 'profile' = { Step-Profile }; 'bm' = { Step-Bm }
   'marketplace' = { Step-Marketplace }; 'claude-config' = { Step-ClaudeConfig }; 'settings' = { Step-Settings }
-  'git' = { Step-Git }; 'brain' = { Step-Brain }
+  'git' = { Step-Git }; 'git-hooks' = { Step-GitHooks }; 'brain' = { Step-Brain }
 }
 # jq and claude print UTF-8. PowerShell decodes a native command's output with the console's code
 # page unless told otherwise, which would garble non-ASCII text on its way into settings.json.

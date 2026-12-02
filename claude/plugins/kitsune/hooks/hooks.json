@@ -54,9 +54,9 @@
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/scripts/secure-commits.sh",
-            "timeout": 15,
-            "statusMessage": "SecureCommits"
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}\"/scripts/git-hooks-gate.sh",
+            "timeout": 10,
+            "statusMessage": "GitHooks"
           },
           {
             "type": "command",
