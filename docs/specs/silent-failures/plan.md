@@ -20,7 +20,7 @@ All paths below are under `claude/plugins/kitsune/` unless they start with anoth
 ## Files to change
 
 - `scripts/_ran.sh` (new): the run record helper.
-- The 20 wired scripts in `scripts/`: one line each that sources the helper. They are `brain-brief.sh`, `brain-failure.sh`, `brain-guard.sh`, `brain-prompt.sh`, `brain-retain.sh`, `brain-subagent.sh`, `commit-hygiene.sh`, `config-protection.sh`, `design-pretrigger.sh`, `format-on-save.sh`, `loop-guard.sh`, `pre-commit-checks.sh`, `project-context.sh`, `review-gate.sh`, `secure-commits.sh`, `security-gate.sh`, `track-edits.sh`, `track-skills.sh`, `track-tests.sh`, `verify-gate.sh`.
+- The 20 wired scripts in `scripts/`: one line each that sources the helper. They are `brain-brief.sh`, `brain-failure.sh`, `brain-guard.sh`, `brain-prompt.sh`, `brain-retain.sh`, `brain-subagent.sh`, `commit-hygiene.sh`, `config-protection.sh`, `design-pretrigger.sh`, `format-on-save.sh`, `git-hooks-gate.sh`, `loop-guard.sh`, `pre-commit-checks.sh`, `project-context.sh`, `review-gate.sh`, `security-gate.sh`, `track-edits.sh`, `track-skills.sh`, `track-tests.sh`, `verify-gate.sh`.
 - `scripts/project-context.sh`: counts the session start and adds the warning lines.
 - `scripts/brain-retain.sh`: the correction mark, the repeat count, the checks on operations, the log field.
 - `prompts/retain-extract.md`: the `correction` field.

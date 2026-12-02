@@ -48,9 +48,10 @@ mk_write() {
 mk_read() { [ -n "$MK_DIR" ] && [ -f "$MK_DIR/$1.json" ] && cat "$MK_DIR/$1.json"; }
 mk_field() { mk_read "$1" | _j ".$2 // empty"; }
 
-# Is $1 a source-code path (as opposed to docs/config)?
+# Is $1 a source-code path (as opposed to docs/config)? By extension, and every file in a
+# folder named git-hooks, whose hook files have none.
 mk_is_code() {
-  printf '%s' "$1" | grep -qiE '\.(cs|ts|tsx|js|jsx|mjs|cjs|vue|dart|py|go|rs|sql|kt|swift|rb|php|razor|cshtml|sh|ps1)$'
+  printf '%s' "$1" | grep -qiE '\.(cs|ts|tsx|js|jsx|mjs|cjs|vue|dart|py|go|rs|sql|kt|swift|rb|php|razor|cshtml|sh|ps1)$|(^|/)git-hooks/'
 }
 
 # Does the repo at $MK_CWD have a test runner we could expect to run?

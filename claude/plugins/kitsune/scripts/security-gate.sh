@@ -26,10 +26,11 @@ C="$HOOK_COMMAND"
 gc_parse "$C" "$HOOK_CWD"
 
 # ── Git push protections ──
-# A repo with a develop branch takes main only through release PRs (develop → main, merged on GitHub once the release
-# gate is green): a push to main is denied there. Elsewhere it is asked.
-uses_develop() { gc_git "$1" show-ref --verify --quiet refs/heads/develop || gc_git "$1" show-ref --verify --quiet refs/remotes/origin/develop; }
-generated() { [[ $1 =~ ^claude/.*-[0-9a-f]{6}$ ]]; }
+# A bare force push is denied. A push to main is asked in a repo without a develop branch. In a repo with one,
+# the kitsune pre-push git hook refuses it (git-hooks/pre-push), as it refuses a branch name the app generated,
+# so this gate leaves both to the hook, which sees the real refs.
+# The same lookup as the hook: a local develop, or develop on any remote.
+uses_develop() { gc_git "$1" show-ref --verify --quiet refs/heads/develop || [ -n "$(gc_git "$1" for-each-ref --count=1 'refs/remotes/*/develop' 2>/dev/null)" ]; }
 for i in $(gc_find push); do
   # refspecs: the arguments that are neither options nor option values, after the
   # remote (which --repo names instead)
@@ -47,42 +48,34 @@ for i in $(gc_find push); do
     fi
   done
   [ "$REPO" = 1 ] || POS=("${POS[@]:1}")
-  FORCE=0; TO_MAIN=0; CURRENT=0; GENERATED=''
-  gc_flag "$i" f --force && ! gc_flag "$i" '' --force-with-lease && FORCE=1
-  gc_flag "$i" '' --mirror && FORCE=1                # force-updates and deletes remote refs
-  gc_flag "$i" '' --all --branches && TO_MAIN=1      # every branch, main included
+  FORCE=0; TO_MAIN=0; CURRENT=0
+  # gc_flag_all where a found flag is stricter (past `--`, `-o -- --force`), gc_flag where it relaxes.
+  # -f or --force overwrites without the lease check even next to --force-with-lease (measured with
+  # git 2.56, in either order), so it is denied whatever else the push holds. So are +refspec and --mirror.
+  gc_flag_all "$i" f --force && FORCE=1
+  gc_flag_all "$i" '' --mirror && FORCE=1            # force-updates and deletes remote refs
+  gc_flag_all "$i" '' --all --branches && TO_MAIN=1  # every branch, main included
   # nothing named (no refspec, no --all/--mirror/--tags): pushes the current branch
   [ ${#POS[@]} -eq 0 ] && ! gc_flag "$i" '' --all --branches --mirror --tags && CURRENT=1
-  DELETE=0; gc_flag "$i" d --delete && DELETE=1       # removes remote branches, publishes none
   for r in "${POS[@]}"; do
     case $r in +*) FORCE=1; r=${r#+} ;; esac       # +refspec force-pushes that ref
     case $r in :*) continue ;; esac                 # an empty source deletes the remote ref
     r=${r##*:}; r=${r#refs/heads/}
     case $r in main|master) TO_MAIN=1 ;; HEAD) CURRENT=1 ;; esac
-    [ "$DELETE" = 0 ] && generated "$r" && GENERATED=$r
   done
   [ "$FORCE" = 1 ] && deny "force push blocked. Use --force-with-lease."
-  # The desktop app names a side session's branch claude/<slug>-<six hex>. A PR never carries that name
-  # (rules/git.md): the session renames the branch before the first push.
-  if [ "$CURRENT" = 1 ] && [ "$DELETE" = 0 ] && gc_known "$i"; then
-    CB=$(gc_git "$i" branch --show-current 2>/dev/null)
-    generated "$CB" && GENERATED=$CB
-  fi
-  [ -n "$GENERATED" ] && deny "$GENERATED is a branch name the app generated. Rename it first: git branch -m <type>/<slug> (feat, fix, chore, docs, refactor, test), then push."
-  # A variable or `cd -` hides the repo: the session's repo would be the wrong one to judge (deny or allow by
+  # A variable or `cd -` hides the repo: the session's repo would be the wrong one to judge (ask or allow by
   # accident), so the push is asked.
   if ! gc_known "$i" && { [ "$TO_MAIN" = 1 ] || [ "$CURRENT" = 1 ]; }; then
     ask "this push's repo is not known before it runs (a variable or cd - on the way to it), so its develop branch cannot be checked. A repo with develop takes main only through release PRs. Confirm the push?"
     continue
   fi
-  if [ "$TO_MAIN" = 1 ]; then
-    uses_develop "$i" && deny "pushing to main in a repo with a develop branch: main only takes release PRs from develop. Push to develop (or a branch) and open a release PR."
+  if [ "$TO_MAIN" = 1 ] && ! uses_develop "$i"; then
     ask "pushing to main/master. Fine for personal repos; use a branch + PR for shared/client repos. Confirm?"
   fi
   if [ "$CURRENT" = 1 ]; then
     CB=$(gc_git "$i" branch --show-current 2>/dev/null)
-    if [ "$CB" = "main" ] || [ "$CB" = "master" ]; then
-      uses_develop "$i" && deny "you are on $CB in a repo with a develop branch: main only takes release PRs from develop. Switch to develop."
+    if { [ "$CB" = "main" ] || [ "$CB" = "master" ]; } && ! uses_develop "$i"; then
       ask "you are on $CB. Confirm push?"
     fi
   fi
@@ -100,10 +93,10 @@ fi
 RESET="git reset --hard discards uncommitted work. Confirm?"
 CLEAN="git clean -f permanently deletes untracked files. Confirm?"
 BRANCH_D="git branch -D force-deletes unmerged branch. Confirm?"
-for i in $(gc_find reset); do gc_flag "$i" '' --hard && ask "$RESET"; done
-for i in $(gc_find clean); do gc_flag "$i" f --force && ask "$CLEAN"; done
+for i in $(gc_find reset); do gc_flag_all "$i" '' --hard && ask "$RESET"; done
+for i in $(gc_find clean); do gc_flag_all "$i" f --force && ask "$CLEAN"; done
 for i in $(gc_find branch); do
-  if gc_flag "$i" D || { gc_flag "$i" d --delete && gc_flag "$i" f --force; }; then ask "$BRANCH_D"; fi
+  if gc_flag_all "$i" D || { gc_flag_all "$i" d --delete && gc_flag_all "$i" f --force; }; then ask "$BRANCH_D"; fi
 done
 echo "$C" | grep -qE 'git[[:space:]]+reset[[:space:]]+--hard' && ask "$RESET"
 echo "$C" | grep -qE 'git[[:space:]]+clean[[:space:]]+-[a-zA-Z]*f' && ask "$CLEAN"
