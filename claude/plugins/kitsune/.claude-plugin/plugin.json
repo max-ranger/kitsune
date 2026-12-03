@@ -1,8 +1,8 @@
 {
   "name": "kitsune",
   "displayName": "Kitsune",
-  "version": "4.7.0",
-  "description": "Max Ranger's agent OS for Claude Code. Hooks: security gate, git hooks gate, commit hygiene, pre-commit checks, format on save, review gate, verify gate, design pre-trigger, config and suppression protection, loop guard for subagents, project context, and the brain hooks (brief, recall, failure recall, subagent brief, router, retain, guard). Git hooks: the secret scan (pre-commit) and the push check (pre-push), installed by the bootstrap. Skills: feature, pipeline, queue, brain and task on the menu, intent, spec, grill, adr, pr, retro, diagnosing-bugs and emil-design-eng for the model and the agents. Agents: builder, reviewer, verifier, shipper, retro, operator. MCP server: brain (Basic Memory). Mod: dashboard pane with the run, live agent cards, finished agents, queue and brain, run log, status line, and the watcher that starts send-backs and cleans up after a merge.",
+  "version": "4.8.0",
+  "description": "Max Ranger's agent OS for Claude Code. Hooks: security gate, git hooks gate, commit hygiene, pre-commit checks, format on save, review gate, verify gate, design pre-trigger, config and suppression protection, loop guard for subagents, project context, and the brain hooks (brief, recall, failure recall, subagent brief, router, retain, guard). Git hooks: the secret scan (pre-commit) and the push check (pre-push), installed by the bootstrap. Skills: feature, pipeline, queue, brain and task on the menu, intent, spec, grill, adr, pr, retro, diagnosing-bugs and emil-design-eng for the model and the agents. Agents: builder, reviewer, verifier, shipper, retro, operator. MCP server: brain (Basic Memory). Mod: dashboard pane with the run, live agent cards, finished agents, queue and brain, run log, status line, a band above the terminal prompt with the live run and then its totals, and the watcher that starts send-backs and cleans up after a merge.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "Maximilian Ranger",
