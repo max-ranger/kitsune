@@ -1325,8 +1325,24 @@ test('on the terminal, a surface list that cannot be read keeps the toast for an
   expect(seen.toasts.filter(text => text.includes('/kitsune opens it'))).toHaveLength(1)
 })
 
-// The prompt's sync and the poll's sync can both find a run new and reach the open together.
-test('a prompt of Max and a poll that reach the open for the same new run while the first read is held give one open and one toast for the new run', async ($, on) => {
+test('a surface list that never answers while a run is live and its pane waits undrawn holds neither the session start nor the poll: the band moves to the next stage', async ($, on) => {
+  const world: World = { file: REVIEW_RUN, unplaced: UNDRAWN }
+  const { clock, seen } = setup(on, world)
+  // A read of the surface list never answers.
+  on('session.surfaces', () => new Promise<never>(() => undefined))
+  // The start opens the pane for the live run. The engine leaves it undrawn, so the toast asks for the surfaces. A start
+  // that waited for them would leave this await open until the test kit's own limit.
+  await start($)
+  expect(seen.opened).toEqual(['kitsune'])
+  world.file = VERIFY_RUN
+  await clock.advance(5000)
+  expect(await bandNow($)).toEqual(['alpha  running   20m', 'shape ✔', 'build ✔ 10m', 'review ✔ 5m', 'verify 5m', 'ship'])
+  // Nothing said the session is on the terminal alone, and nothing said it is not: no toast either way.
+  expect(seen.toasts).toEqual([])
+})
+
+// A turn end's sync and the poll's sync can both find a run new and reach the open together. A prompt's sync opens no pane.
+test('a turn end and a poll that reach the open for the same new run while the first read is held give one open and one toast for the new run', async ($, on) => {
   let armed = false
   let release = (): void => {}
   const hold = new Promise<void>(resolve => (release = resolve))
@@ -1343,16 +1359,17 @@ test('a prompt of Max and a poll that reach the open for the same new run while 
   const { clock, seen } = setup(on, world)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   expect(seen.opened).toEqual(['kitsune'])
-  // The first run ends, its totals show, and a second run goes live before the prompt's sync reads the state.
+  // The first run ends, its totals show, and a second run goes live before the turn end's sync reads the state.
   world.file = { ...BUILDING, stage: 'done' }
   await clock.advance(5000)
   world.file = { feature: 'beta', stage: 'build', started: '2026-10-30T12:00:30.000Z' }
   armed = true
-  await $.prompt.submit({ text: 'next', origin: { kind: 'composer' } } as never)
+  const ended = $.turn.complete(TURN_END)
   await clock.settle()
   expect(held).toBe(true)
   await clock.advance(5000)
   release()
+  await ended
   await clock.settle()
   await clock.advance(5000)
   expect(seen.opened).toEqual(['kitsune', 'kitsune'])
@@ -6100,6 +6117,23 @@ test('a prompt entered while the run is live leaves its totals to come', async (
   expect(await bandNow($)).toHaveLength(2)
 })
 
+test('a prompt of Max entered after a new run went live and before the poll opens no pane, and the next poll opens it', async ($, on) => {
+  const world: World = { file: SHIPPING }
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  expect(seen.opened).toEqual(['kitsune'])
+  world.file = { feature: 'beta', stage: 'build', started: at('11:58'), stages: [entry('build', '11:58')] }
+  await prompt($, 'composer')
+  // The prompt's sync has read the new run by now: the band draws it. An open from a prompt's hook counts as asked for
+  // with the engine, which then places the pane at any width, so the open is left to the poll.
+  await writerDone()
+  expect((await bandNow($))[0]).toBe('beta  running   2m')
+  expect(seen.opened).toEqual(['kitsune'])
+  await clock.advance(5000)
+  expect(seen.opened).toEqual(['kitsune', 'kitsune'])
+})
+
 test('a new live run takes the band from the totals of an earlier one', async ($, on) => {
   const world: World = { file: SHIPPING }
   const { clock } = setup(on, world)
@@ -6469,6 +6503,37 @@ test('the close of another pane changes nothing', { plugins: [CLOSER] }, async (
   expect(await bandNow($)).toEqual([])
 })
 
+// A slash command as the engine raises its prompt: the command's name without the slash, and Max's origin.
+const typed = ($: Engine, name: string) => $.prompt.submit({ text: `/${name}`, command: { name, args: '' }, origin: { kind: 'composer' }, wait: false } as never)
+const TOTALS = ['alpha  done   55m · tokens not recorded', 'build 30m   review 10m   verify 10m   ship 5m']
+
+test('/kitsune typed while a run\'s totals show clears nothing: once the pane closes, the band shows the totals again', { plugins: [CLOSER] }, async ($, on) => {
+  const world: World = { file: SHIPPING }
+  const { clock } = setup(on, world)
+  closer(on)
+  await start($)
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  expect(await bandNow($)).toEqual(TOTALS)
+  // The engine runs the typed command and raises its prompt.
+  await $.command.run({ command: 'kitsune', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  await typed($, 'kitsune')
+  // A clearing would have run by now.
+  await writerDone()
+  expect(await bandNow($)).toEqual([])
+  await closePane($, 'kitsune')
+  expect(await bandNow($)).toEqual(TOTALS)
+})
+
+test('/kitsune:queue typed while a run\'s totals show leaves them', async ($, on) => {
+  const world: World = { file: SHIPPING }
+  const { clock } = setup(on, world)
+  await start($)
+  await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), stages: FINISHED_STAGES })
+  await typed($, 'kitsune:queue')
+  await writerDone()
+  expect(await bandNow($)).toEqual(TOTALS)
+})
+
 test('a pane read asked before the close that answers "shown" after it leaves the band drawn', { plugins: [CLOSER] }, async ($, on) => {
   const world: World = { file: SHIPPING }
   const { clock } = setup(on, world)
@@ -6619,7 +6684,10 @@ test('a pane list that never answers during a live run leaves the poll and the b
   lost = true
   await clock.advance(5000)
   world.agents = [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'running', startTime: NOW - 3 * 60000 })]
-  await clock.advance(5000)
+  // The heartbeat is free too: its next read of the agent list puts the agent in row one within a second, before the next poll.
+  await clock.advance(1000)
+  expect((await bandNow($))[0]).toBe('alpha  running   20m · reviewer 3m')
+  await clock.advance(4000)
   expect((await bandNow($))[0]).toBe('alpha  running   20m · reviewer 3m')
   // The poll's `syncAgents` runs after `sync` returns: an agent that left the list as ended still reaches Finished.
   world.agents = [agentInfo({ id: 'r1', type: 'kitsune:reviewer', status: 'completed', taskStatus: 'completed', startTime: NOW - 3 * 60000 })]
@@ -6677,6 +6745,30 @@ test('a pane answer for an older refresh that arrives after a newer one set the 
   pane.release(0)
   await writerDone()
   expect(seen.status).toEqual(before)
+})
+
+test('a pane answer for an older refresh sets the status text when the one newer refresh asked its own pane read and has set none', async ($, on) => {
+  const world: World = {}
+  const { clock, seen } = setup(on, world)
+  const pane = heldPanes(on, [KITSUNE_PANE({ isShown: false })])
+  await start($)
+  world.agents = [EXPLORE]
+  // This refresh asks the pane list and sets no text yet.
+  await $.turn.start(AGENT_START)
+  // From here a read of the agent list never answers, so for ten ticks no refresh gets as far as the status text.
+  let lost = true
+  world.agents = () => (lost ? new Promise<AgentInfo[]>(() => undefined) : [EXPLORE])
+  for (let i = 0; i < 10; i++) await clock.advance(1000)
+  // The eleventh tick gives the lost read up, and its own read answers. The pane read of eleven ticks ago is too old to
+  // wait on, so this refresh asks its own, which stays out: it is newer and has set no text.
+  lost = false
+  pane.next()
+  await clock.advance(1000)
+  expect(seen.status).toEqual([undefined])
+  // The older answer comes. No newer refresh set text, so it sets its own.
+  pane.release(0)
+  await writerDone()
+  expect(seen.status).toEqual([undefined, 'kitsune · Explore 0m · /kitsune opens the pane'])
 })
 
 test('a "not placed" pane answer asked before /kitsune and released after it leaves the status line without the hint', async ($, on) => {
