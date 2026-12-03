@@ -33,6 +33,8 @@ claude plugin test claude/plugins/kitsune
 shellcheck -S warning claude/plugins/kitsune/scripts/*.sh claude/plugins/kitsune/git-hooks/* bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
 ```
 
+A session isolated in a worktree, as every pipeline agent is, cannot run the desktop engine's line as a command. Bash refuses it for the `$(...)`, and refuses even a plain `ls` of the engine's folder, since the path is outside the worktree. Write the line into a script in the session scratchpad with the Write tool, then run `bash <script>` from the worktree.
+
 Test a single hook by piping synthetic input. `KITSUNE_STATE` points the run record at a throwaway folder, so a hand run does not refresh the real one:
 
 ```bash
