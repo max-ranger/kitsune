@@ -132,6 +132,9 @@ let bandRun = ''
 // (origin `plugin`) starts a run that takes the band anyway, or is the retro, which starts none. Named one by one, so an
 // origin the engine adds later clears nothing.
 const CLEARS = new Set(['composer', 'bridge', 'sdk'])
+// The mod's own slash commands. Typed, each is a prompt of Max too, and it clears nothing: `/kitsune` only opens the
+// pane, and the totals are back in the band once it closes.
+const OWN_COMMANDS = new Set(['kitsune', 'kitsune:queue'])
 
 const isActive = (run: Pick<Run, 'stage' | 'started'>, now: number): boolean => ACTIVE.has(run.stage) && now - Date.parse(run.started) < STALE_MS
 
@@ -383,8 +386,9 @@ async function refreshStatus($: EngineInterface, now: number, from?: { list: Age
     lastStatus = text
     $.ui.status(text)
   }
-  // The pane list is not awaited, so one that never answers holds neither the caller nor the band. While a read is out the
-  // text comes from the pane state known, and the read's own answer then only updates that state.
+  // The pane list is not awaited, so one that never answers holds neither the caller nor the band. The refresh that asks
+  // sets its text when the answer comes, unless a newer refresh set text first, and the answer updates the pane state
+  // known. While that read is out, a later refresh asks no second one and sets its text at once from that state.
   if (!asks) show(null)
   else if (statusPaneRead !== null && tick - statusPaneRead < BEAT_READ_TICKS) show(paneUp)
   else {
@@ -612,7 +616,8 @@ const finalise = (list: Run[], now: number): Run[] => list.map(run => (isActive(
 const drawn = (list: Run[]): string =>
   JSON.stringify(list.map(r => [r.feature, r.started, r.stage, r.stages, r.pr, r.fixRounds, r.blockers, r.record]))
 
-async function sync($: EngineInterface, poll = false): Promise<void> {
+// `open` false leaves a live run's pane unopened, for the next sync that may open it.
+async function sync($: EngineInterface, poll = false, open = true): Promise<void> {
   await followCwd($)
   let state = await readState($)
   if (state === UNREADABLE) {
@@ -705,7 +710,7 @@ async function sync($: EngineInterface, poll = false): Promise<void> {
   const flipped = activeId !== lastActive
   lastActive = activeId
   if (activeId) bandRun = activeId
-  if (active) await openUnasked($, active, now)
+  if (active && open) await openUnasked($, active, now)
   await refreshStatus($, now)
   if ((changed && drawn(built) !== drawn(current)) || flipped) $.ui.invalidate('ui.render')
 }
@@ -742,8 +747,17 @@ async function openUnasked($: EngineInterface, active: Run | null, now: number):
     // Unasked, the engine draws a pane only from 144 columns (110 once Max has opened it) and answers isPlaced false.
     const placed = await $.ui.open({ id: PANE, title: 'Kitsune' })
     if (!active) stretchOpened = true
-    // On a session drawn on the terminal alone the band draws a live run beside the pane that waits undrawn, so it says nothing there.
-    if (!placed.isPlaced && !(active && (await terminalOnly($)))) $.ui.toast(`Kitsune: ${what} waits undrawn (${placed.reason}). /kitsune opens it.`)
+    if (placed.isPlaced) return
+    const toast = (): void => $.ui.toast(`Kitsune: ${what} waits undrawn (${placed.reason}). /kitsune opens it.`)
+    // On a session drawn on the terminal alone the band draws a live run beside the pane that waits undrawn, so it says
+    // nothing there. The surface list is not awaited: one that never answers holds no sync, and then nothing is said.
+    if (!active) toast()
+    else
+      void terminalOnly($)
+        .then(only => {
+          if (!only) toast()
+        })
+        .catch(() => undefined)
   } catch {
     // a refused pane leaves the session as it is
   }
@@ -1829,9 +1843,10 @@ export const register: Register = on => {
   // starts none. The mod only notes it and passes on what the hooks beneath answered, unchanged.
   // The prompt's turn starts inside `next`, before the shaping, so `startShaping` points it to the shaping.
   // A prompt that entered clears the band's totals when Max wrote it (the origins in `CLEARS`) and no run is live. A
-  // mod's prompt leaves them. A prompt typed during a run's turn fires here too, so one queued while the run is live
-  // clears nothing. The state is brought up to date first, as the poll does: a run another session drives is otherwise
-  // known only as of the last poll, and a prompt within five seconds of its end would clear nothing.
+  // mod's prompt leaves them, and so does one that runs a command of the mod (`OWN_COMMANDS`). A prompt typed during a
+  // run's turn fires here too, so one queued while the run is live clears nothing. The state is brought up to date
+  // first, as the poll does: a run another session drives is otherwise known only as of the last poll, and a prompt
+  // within five seconds of its end would clear nothing.
   on('prompt.submit', async ($, e, next) => {
     // The run whose totals showed when the prompt arrived: the only one this prompt may clear.
     const shown = bandRun
@@ -1842,9 +1857,11 @@ export const register: Register = on => {
     // a lost read must not hold the prompt. Not a poll, so the prompt adds nothing to the count of unreadable record
     // reads (the state file's own count still grows with every sync). The clearing waits on reads, so it clears only
     // while `bandRun` is still the run that showed when the prompt arrived: a sync that took a new live run in between wins.
-    if (shown && CLEARS.has(e.origin?.kind)) {
+    // Its sync opens no pane: the engine counts an open from a prompt's hook as asked for and places the pane at any
+    // width. A run found live here gets its pane from the next poll, within five seconds.
+    if (shown && CLEARS.has(e.origin?.kind) && !OWN_COMMANDS.has(e.command?.name ?? '')) {
       void (async () => {
-        await sync($)
+        await sync($, false, false)
         if (!activeRun(await read($, runs), await $.clock.now()) && bandRun === shown) {
           bandRun = ''
           $.ui.invalidate('ui.render')
