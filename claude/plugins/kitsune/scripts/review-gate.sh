@@ -8,6 +8,7 @@
 # its environment (hooks inherit it). The variable written into a command, or into the
 # `env` of a settings file the agent can edit, does nothing: else the agent could wave
 # its own commits through.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 if [ "${RANGER_SKIP_REVIEW:-}" = 1 ]; then
   P=${CLAUDE_PROJECT_DIR:-$PWD}

@@ -13,12 +13,13 @@ The specs of the features in flight are under `docs/specs/`. A shipped feature's
 ```bash
 bash test.sh                                                   # every suite below plus validate, shellcheck and the mod tests
 claude plugin test claude/plugins/kitsune                      # the mod tests, hooks/kitsune.test.tsx
-"$(ls -d ~/Library/Application\ Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude | sort -V | tail -1)" plugin test claude/plugins/kitsune   # the same tests on the desktop app's own engine, which is newer than the CLI
+"$(ls -d ~/Library/Application\ Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude | sort -V | tail -1)" plugin test claude/plugins/kitsune   # the same tests on the desktop app's own engine, whose version differs from the CLI's
 bash claude/plugins/kitsune/tests/git-gates.test.sh      # commit, push and review gates against throwaway repos
 bash claude/plugins/kitsune/tests/git-hooks.test.sh      # the git hooks with real commits and pushes, and the installer's git-hooks step
 bash claude/plugins/kitsune/tests/verify-gate.test.sh
 bash claude/plugins/kitsune/tests/loop-guard.test.sh     # a subagent's repeated call with the same result
 bash claude/plugins/kitsune/tests/config-protection.test.sh
+bash claude/plugins/kitsune/tests/run-records.test.sh     # the run records and the warning for a muted hook event
 bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
@@ -32,10 +33,10 @@ claude plugin test claude/plugins/kitsune
 shellcheck -S warning claude/plugins/kitsune/scripts/*.sh claude/plugins/kitsune/git-hooks/* bootstrap/install.sh bootstrap/scripts/install-dotnet.sh
 ```
 
-Test a single hook by piping synthetic input:
+Test a single hook by piping synthetic input. `KITSUNE_STATE` points the run record at a throwaway folder, so a hand run does not refresh the real one:
 
 ```bash
-printf '{"tool_input":{"command":"git commit -m x"},"cwd":"."}' | bash claude/plugins/kitsune/scripts/review-gate.sh
+printf '{"tool_input":{"command":"git commit -m x"},"cwd":"."}' | KITSUNE_STATE=$(mktemp -d) bash claude/plugins/kitsune/scripts/review-gate.sh
 ```
 
 ## Architecture

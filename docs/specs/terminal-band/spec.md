@@ -93,7 +93,7 @@ Words used below. The band is the mod's row group in the engine's `AbovePrompt` 
 
 ### Docs
 
-- R50 The README's paragraph on the mod and the plugin's description name the band. The plugin version is 4.6.0.
+- R50 The README's paragraph on the mod and the plugin's description name the band. The plugin version is 4.8.0.
 
 ## Design
 

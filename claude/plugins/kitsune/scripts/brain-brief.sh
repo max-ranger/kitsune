@@ -3,6 +3,7 @@
 # The me/ notes, the current repo's project note, the space map, the three newest
 # session notes. At most 8,000 characters. Then a reindex in the background when a
 # note changed since the last one, so a hand edit is searchable.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_brain.sh"
 INPUT=$(cat)
 brain_init "$INPUT"
@@ -45,14 +46,34 @@ $(part "$PROJECT" 2500)
 
 "
 
-ME=""
-for f in "$BRAIN_DIR"/me/*.md; do
+# The me/ notes: first those Max had to repeat a correction for (repeats.json from the retain),
+# the most repeats first, then the one repeated last. Then the others, newest first. A heading
+# says "1 time" or "N times", and names the last day only when the entry has one. A repeats file
+# that is not a plain file (a named pipe, a link) counts as missing. A key must be a note path in the
+# shape the retain checks (\A, \z and the same file name allowlist), so no line break reaches a heading.
+ME=""; LISTED=""; RF="$BRAIN_STATE/repeats.json"
+while IFS=$'\t' read -r p n last; do
+  f="$BRAIN_DIR/$p"
   [ -f "$f" ] || continue
+  LISTED+="$f
+"
+  UNIT="times"; [ "$n" = 1 ] && UNIT="time"
+  ME+="## $p (correction repeated $n $UNIT${last:+, last $last})
+$(part "$f" 900)
+
+"
+done < <(brain_plain "$RF" && jq -r 'if type == "object" then [to_entries[] | select((.key | test("\\Ame/[a-z0-9_-]+\\.md\\z")) and (.value | type) == "object"
+    and (.value.n | type) == "number" and .value.n >= 1) | {p: .key, n: (.value.n | floor), last: (.value.last | strings // "")}]
+  | sort_by(.n, .last) | reverse[] | "\(.p)\t\(.n)\t\(.last)" else empty end' "$RF" 2>/dev/null | tr -d '\r')
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  case $LISTED in *"$f
+"*) continue ;; esac
   ME+="## me/${f##*/}
 $(part "$f" 900)
 
 "
-done
+done < <(ls -t "$BRAIN_DIR"/me/*.md 2>/dev/null)
 [ "${#ME}" -gt 2800 ] && ME="${ME:0:2800}..."
 TEXT+="$ME"
 

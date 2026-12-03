@@ -12,7 +12,7 @@ Read first: `AGENTS.md` (the commands for both engines and the review policy), t
 
 - `claude/plugins/kitsune/hooks/register.tsx`: the band's render hook, the shared drawing helpers moved out of the pane's hook, the memory of the run whose totals show, the memory of whether the pane is shown, the `tool.run` hook.
 - `claude/plugins/kitsune/hooks/kitsune.test.tsx`: a `BAND` mount constant beside `PANE`, helpers that read the band's rows and bars, and the tests below.
-- `claude/plugins/kitsune/.claude-plugin/plugin.json`: `version` 4.6.0, and the mod part of `description` names the band above the terminal prompt.
+- `claude/plugins/kitsune/.claude-plugin/plugin.json`: `version` 4.8.0, and the mod part of `description` names the band above the terminal prompt.
 - `README.md`: the Mod paragraph gains the band (where it draws, when, its three rows, that it hides while the pane is shown) and says the `waits for you` mark goes when the approved call starts.
 - `docs/specs/terminal-band/`: kept in step with what was built.
 

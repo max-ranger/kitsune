@@ -7,6 +7,7 @@
 #     their path in a writable space (BRAIN_WRITABLE): never decisions/, never a title.
 #   - Write and Edit tool calls into the brain folder are denied outside its shape
 #     (schema/ and README.md): notes go through bm tool write and bm tool edit.
+source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_brain.sh"
 INPUT=$(cat)
 brain_init "$INPUT" guard
