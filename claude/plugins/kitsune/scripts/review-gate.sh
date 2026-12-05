@@ -25,6 +25,7 @@ mk_init "$INPUT"
 CMD=$(printf '%s' "$INPUT" | _j '.tool_input.command // empty')
 [ -z "$CMD" ] && exit 0
 gc_parse "$CMD" "$MK_CWD"
+gc_cut_commit "$CMD" "$MK_CWD"                 # a commit the budget cut off counts too
 COMMITS=$(gc_find commit)
 [ -z "$COMMITS" ] && exit 0
 SESSION_GITDIR=$MK_GITDIR
