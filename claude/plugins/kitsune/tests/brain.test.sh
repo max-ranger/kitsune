@@ -173,7 +173,7 @@ HOME="$T/home" bm project remove main --local >/dev/null 2>&1
 ok "setup: brain project registered" "jq -e '.projects.brain and (.projects.main | not)' '$BASIC_MEMORY_CONFIG_DIR/config.json' >/dev/null"
 
 # ── R1, R3: every seeded note validates against its template (one bm call) ──
-SCHEMA=$(bm tool schema validate --project brain 2>&1)
+SCHEMA=$(bm tool schema-validate --project brain 2>&1)
 ok "R1 R3 schema check: no errors, no warnings" "printf '%s' \"\$SCHEMA\" | grep -q 'Warnings: 0 | Errors: 0'"
 for ty in profile project decision service person learning session task; do
   ok "R1 R3 $ty notes validate against their template" "printf '%s' \"\$SCHEMA\" | grep -qE '^- \\*\\*$ty\\*\\*: ([0-9]+)/\\1 valid'"
