@@ -68,6 +68,7 @@ Findings are **Blocking** (must fix before merge) or **Nit** (optional).
 ### Exclusions
 
 - Formatting. Vendored text under `references/` is reviewed at sync time, not per change.
+- A crafted input against a gate's shell parsing, one a model would not write in daily work: a hidden spelling of the word git, an option or a variable name, or an input built to make the parse slow. It is a Nit the PR lists as a known gap, not a bypass that blocks, also when it decides weaker than on `main`. A daily command that decides weaker than on `main` still blocks.
 
 ### Blocking by default
 
