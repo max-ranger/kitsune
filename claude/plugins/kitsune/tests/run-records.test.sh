@@ -17,19 +17,6 @@ unset KITSUNE_HOOKS_JSON
 PASS=0; FAIL=0
 ok() { if eval "$2"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL  $1"; fi; }
 BASH_BIN=$(command -v bash)
-# bounded <secs> <in file> <out file> <command...>: runs the command in its own process group,
-# RC is its exit code, 124 when the whole group was killed after <secs>. A hang fails a case
-# and never the suite (macOS has no timeout command).
-bounded() {
-  local s=$1 i=$2 o=$3 pid n=0; shift 3
-  perl -e 'setpgrp(0, 0); exec @ARGV' "$@" < "$i" > "$o" 2>/dev/null &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ "$n" -ge $((s * 10)) ]; then kill -9 -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124; return; fi
-    sleep 0.1; n=$((n + 1))
-  done
-  wait "$pid"; RC=$?
-}
 
 # A stub hook script: sources the helper, prints one line and exits 7.
 mkdir -p "$T/stub"
@@ -65,17 +52,6 @@ mkdir -p "$T/s3/ran"
 ok "R3 with ran/ present no process starts" "[ -z \"\$(ls -A '$T/marks')\" ] && [ -f '$T/s3/ran/stub-hook.sh' ]"
 (KITSUNE_STATE="$T/s3b" PATH="$T/fakebin" "$BASH_BIN" "$STUB" >/dev/null 2>&1)
 ok "R3 with ran/ missing only mkdir starts" "[ \"\$(ls -A '$T/marks')\" = mkdir ]"
-
-# ── R59: a record path that is not a plain file gets no write ──
-mkdir -p "$T/p1/ran" "$T/p2/ran"; mkfifo "$T/p1/ran/stub-hook.sh"
-bounded 5 /dev/null "$T/p1.out" env KITSUNE_STATE="$T/p1" bash "$STUB"
-ok "R59 a named pipe as the record: the hook returns at once with its output and exit code" "[ $RC -eq 7 ] && [ \"\$(cat '$T/p1.out')\" = out ] && [ -p '$T/p1/ran/stub-hook.sh' ]"
-echo keep > "$T/p2.target"; ln -s "$T/p2.target" "$T/p2/ran/stub-hook.sh"
-bounded 5 /dev/null "$T/p2.out" env KITSUNE_STATE="$T/p2" bash "$STUB"
-ok "R59 a symbolic link as the record: its target is unchanged" "[ $RC -eq 7 ] && [ \"\$(cat '$T/p2.target')\" = keep ] && [ -L '$T/p2/ran/stub-hook.sh' ]"
-ln -s "$T/p2.none" "$T/p2/ran/dangling.sh"; cp "$STUB" "$T/stub/dangling.sh"
-bounded 5 /dev/null "$T/p3.out" env KITSUNE_STATE="$T/p2" bash "$T/stub/dangling.sh"
-ok "R59 a dangling link as the record: nothing is created at its target" "[ $RC -eq 7 ] && [ ! -e '$T/p2.none' ]"
 
 # ── R5, R1: the real wiring names scripts that exist, and each sources the helper ──
 WIRED=$(jq -r '.hooks[][].hooks[].command' "$HJ" | sed -nE 's#.*/scripts/([^ "]+\.sh).*#\1#p' | sort -u)
@@ -239,18 +215,6 @@ ctxrun "$S"
 ok "R15 an unwritable state folder: the message without the feature" "[ \"\$CTX\" = \"\$BASE\" ]"
 chmod 700 "$S"
 
-# ── R60: a starts or first-start that is not a plain file adds nothing ──
-printf '{"cwd":"%s"}' "$T/norepo" > "$T/ctx.in"
-bctx() { # bctx <state>: the hook, bounded, CTX its message
-  bounded 5 "$T/ctx.in" "$T/ctx.out" env KITSUNE_STATE="$1" KITSUNE_HOOKS_JSON="$W" bash "$SCRIPTS/project-context.sh"
-  CTX=$(jq -r '.hookSpecificOutput.additionalContext' "$T/ctx.out" 2>/dev/null)
-}
-case_dir; fresh "$S"; rec "$S" security-gate.sh 8; mkfifo "$S/starts"; bctx "$S"
-ok "R60 a named pipe as starts: the hook returns at once, the message without the feature" "[ $RC -eq 0 ] && [ \"\$CTX\" = \"\$BASE\" ] && [ -p '$S/starts' ]"
-case_dir; fresh "$S"; rec "$S" security-gate.sh 8; starts "$S" 9 7 6 5 4; mkfifo "$S/first-start"; bctx "$S"
-ok "R60 a named pipe as first-start, PreToolUse otherwise muted: the message without the feature" "[ $RC -eq 0 ] && [ \"\$CTX\" = \"\$BASE\" ] && [ -p '$S/first-start' ]"
-case_dir; fresh "$S"; rec "$S" security-gate.sh 8; starts "$S" 9 7 6 5 4; mv "$S/starts" "$S/starts.real"; ln -s "$S/starts.real" "$S/starts"; bctx "$S"
-ok "R60 a symbolic link as starts: its target is unchanged, the message without the feature" "[ $RC -eq 0 ] && [ \"\$CTX\" = \"\$BASE\" ] && [ \$(wc -l < '$S/starts.real') -eq 5 ]"
 
 echo "run-records tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

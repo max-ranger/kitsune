@@ -7,18 +7,10 @@
 # exported as KITSUNE_STATE_DIR. Builtins only: no process starts once ran/ exists
 # (mkdir runs only when it is missing). Prints nothing and leaves no exit code, also
 # when the folder cannot be created or written. project-context.sh reads the records.
-# The record is written only when it is missing or a plain file that is not a symbolic
-# link: a named pipe would block the hook and a link would empty its target. The -L test
-# comes first, so a dangling link is refused too. A file swapped in between the test and
-# the write is not caught (accepted, rulings).
 KITSUNE_STATE_DIR=${KITSUNE_STATE:-${HOME:-}/.claude/kitsune}
 export KITSUNE_STATE_DIR
 {
   [ -d "$KITSUNE_STATE_DIR/ran" ] || mkdir -p "$KITSUNE_STATE_DIR/ran"
-  KITSUNE_RAN_FILE="$KITSUNE_STATE_DIR/ran/${0##*/}"
-  if [ ! -L "$KITSUNE_RAN_FILE" ] && { [ -f "$KITSUNE_RAN_FILE" ] || [ ! -e "$KITSUNE_RAN_FILE" ]; }; then
-    printf '%s\n' "$$" > "$KITSUNE_RAN_FILE"
-  fi
-  unset KITSUNE_RAN_FILE
+  printf '%s\n' "$$" > "$KITSUNE_STATE_DIR/ran/${0##*/}"
 } 2>/dev/null
 :

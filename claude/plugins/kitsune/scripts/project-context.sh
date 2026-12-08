@@ -37,40 +37,27 @@ git -C "$MK_CWD" rev-parse --git-dir >/dev/null 2>&1 && GH=$(gh_state -C "$MK_CW
 # is over 7 days old and 5 counted starts are newer. Any failure on the way (no wiring, no
 # state folder) adds nothing. A hook entry without a string command (a prompt entry) is skipped.
 # A nested model call (KITSUNE_INNER set, as _brain.sh tests it) counts no start and adds no warning.
-# A `starts` or `first-start` that exists and is not a plain file (a named pipe, a symbolic link,
-# a folder) adds nothing. Every open goes through $op: O_NOFOLLOW refuses a link and O_NONBLOCK
-# keeps the open of a pipe from waiting, and the -f test on the opened handle carries the
-# guarantee that only a plain file is read or written. The -l and -e tests before it only spare
-# the open and keep a bad first-start from being removed.
 HJ=${KITSUNE_HOOKS_JSON:-$(dirname "$0")/../hooks/hooks.json}
 MUTED=$([ -n "${KITSUNE_INNER:-}" ] || jq -r '[.hooks | to_entries[] | .key as $e | .value[]? | .hooks[]? | .command | strings
     | select(test("/scripts/[^ \"]+\\.sh")) | {e: $e, s: capture("/scripts/(?<s>[^ \"]+\\.sh)").s}]
   | unique | group_by(.s) | map(select(length == 1) | .[0] | select(.s != "project-context.sh"))
   | .[] | "\(.e)\t\(.s)"' "$HJ" 2>/dev/null | tr -d '\r' | perl -e '
-  use Fcntl;
   my $dir = shift; my $now = time; my (%has, %last);
   exit unless length $dir;
-  my $bad = sub { my $p = shift; return lstat($p) && (-l _ || !-f _) };
-  my $op = sub { my ($p, $fl) = @_; return undef if $bad->($p);
-    sysopen(my $fh, $p, $fl | O_NOFOLLOW | O_NONBLOCK) or return undef;
-    return -f $fh ? $fh : undef };
-  my $ap = $op->("$dir/starts", O_WRONLY | O_APPEND | O_CREAT) or exit;
-  syswrite($ap, "$now\n"); close $ap;
+  open(my $ap, ">>", "$dir/starts") or exit;
+  print $ap "$now\n"; close $ap;
   my @st;
-  if (my $in = $op->("$dir/starts", O_RDONLY)) { @st = grep { /^\d+$/ } map { s/\s+$//r } <$in> }
+  if (open(my $in, "<", "$dir/starts")) { @st = grep { /^\d+$/ } map { s/\s+$//r } <$in> }
   exit unless @st;
-  exit if $bad->("$dir/first-start");
-  my $rd = sub { my $fh = $op->("$dir/first-start", O_RDONLY) or return undef; my $l = <$fh>; return (defined $l && $l =~ /^(\d+)\s*$/) ? $1 : undef };
-  my $first = $rd->();
+  my $first;
+  if (open(my $fh, "<", "$dir/first-start")) { my $l = <$fh>; $first = $1 if defined $l && $l =~ /^(\d+)\s*$/ }
   if (!defined $first) {
-    unlink "$dir/first-start";
-    if (my $fs = $op->("$dir/first-start", O_WRONLY | O_CREAT | O_EXCL)) { syswrite($fs, "$st[0]\n"); close $fs }
-    $first = $rd->();
+    $first = $st[0];
+    if (open(my $fs, ">", "$dir/first-start")) { print $fs "$first\n"; close $fs }
   }
-  $first = $st[0] unless defined $first;
   if (@st > 400) {
     @st = @st[-200 .. -1];
-    if (my $out = $op->("$dir/starts.$$", O_WRONLY | O_CREAT | O_TRUNC)) { print $out map { "$_\n" } @st; close($out) and rename("$dir/starts.$$", "$dir/starts") }
+    if (open(my $out, ">", "$dir/starts.$$")) { print $out map { "$_\n" } @st; close($out) and rename("$dir/starts.$$", "$dir/starts") }
   }
   while (<STDIN>) {
     chomp; my ($e, $s) = split /\t/; next unless defined $s; $has{$e} = 1;

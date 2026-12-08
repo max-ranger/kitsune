@@ -340,9 +340,6 @@ if [ -n "$REP" ]; then
   # One entry per repeat counted, so a note two facts repeated is listed twice, as its count rose by 2.
   REPEATED=$(jq -c '.ok' <<< "$REP")
   RF="$BRAIN_STATE/repeats.json"
-  # A repeats file that is not a plain file (a named pipe, a link) counts as missing: nothing is
-  # counted or logged as counted, and nothing is written over it.
-  brain_plain "$RF" || REPEATED='[]'
   if [ "$REPEATED" != '[]' ]; then
     OLD=$(jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' "$RF" 2>/dev/null); [ -n "$OLD" ] || OLD='{}'
     jq -c --argjson r "$REP" --arg d "$DATE" '
