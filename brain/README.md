@@ -23,7 +23,7 @@ Git tracks only the shape: this README, the templates in `schema/` and one `.git
 | `sessions/` | one note per day and repo, appended | `session` |
 | `tasks/` | playbooks for `/kitsune:task` | `task` |
 
-Each space has a template in `schema/`. It names the note type, the observation categories allowed, when a note is created and when it is updated, and shows one example. The templates are Basic Memory schema notes, so `bm tool schema validate --project brain` checks every note against them.
+Each space has a template in `schema/`. It names the note type, the observation categories allowed, when a note is created and when it is updated, and shows one example. The templates are Basic Memory schema notes, so `bm tool schema-validate --project brain` checks every note against them.
 
 ## Who writes
 

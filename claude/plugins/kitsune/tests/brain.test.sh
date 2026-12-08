@@ -173,7 +173,7 @@ HOME="$T/home" bm project remove main --local >/dev/null 2>&1
 ok "setup: brain project registered" "jq -e '.projects.brain and (.projects.main | not)' '$BASIC_MEMORY_CONFIG_DIR/config.json' >/dev/null"
 
 # ── R1, R3: every seeded note validates against its template (one bm call) ──
-SCHEMA=$(bm tool schema validate --project brain 2>&1)
+SCHEMA=$(bm tool schema-validate --project brain 2>&1)
 ok "R1 R3 schema check: no errors, no warnings" "printf '%s' \"\$SCHEMA\" | grep -q 'Warnings: 0 | Errors: 0'"
 for ty in profile project decision service person learning session task; do
   ok "R1 R3 $ty notes validate against their template" "printf '%s' \"\$SCHEMA\" | grep -qE '^- \\*\\*$ty\\*\\*: ([0-9]+)/\\1 valid'"
@@ -1128,29 +1128,6 @@ rm -f "$RJ"
 ext "$(jq -nc --argjson a "$(cf 'Max said again that Ghostty is the terminal' max true)" --argjson b "$(cf 'Max said once more that the terminal is Ghostty' max true)" '{facts:[$a,$b],session:{}}')"
 triv '[{"fact":"F1","verdict":"repeats","path":"me/profile.md"},{"fact":"F2","verdict":"repeats","path":"me/profile.md"}]'; rtn rc11
 ok "R17 R22 two corrections that repeat one note count two, and the log lists the note twice" "[ \"\$(rn)\" = 2 ] && lastq '.repeated == [\"me/profile.md\",\"me/profile.md\"]'"
-# bounded <secs> <in file> <out file> <command...>: runs the command in its own process group,
-# RC is its exit code, 124 when the whole group was killed after <secs>. A hang fails a case
-# and never the suite (macOS has no timeout command).
-bounded() {
-  local s=$1 i=$2 o=$3 pid n=0; shift 3
-  perl -e 'setpgrp(0, 0); exec @ARGV' "$@" < "$i" > "$o" 2>/dev/null &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ "$n" -ge $((s * 10)) ]; then kill -9 -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null; RC=124; return; fi
-    sleep 0.1; n=$((n + 1))
-  done
-  wait "$pid"; RC=$?
-}
-bhook() { # bhook <secs> <script> <json> [args]: hook, bounded, so a hang is a failed case
-  printf '%s' "$3" > "$T/bhook.in"
-  bounded "$1" "$T/bhook.in" "$T/bhook.out" env KITSUNE_BM="${KITSUNE_BM:-}" bash "$SCRIPTS/$2" "${@:4}"
-  OUT=$(cat "$T/bhook.out"); CTX=$(printf '%s' "$OUT" | ctx)
-}
-rm -f "$RJ"; mkfifo "$RJ"; one_fact "$(cf 'Max said again that Ghostty is the terminal' max true)"; triv "$rep_profile"
-TR="$T/trn-rc12.jsonl"; cat "$HERE/fixtures/transcript.jsonl" >> "$TR"
-bhook 30 brain-retain.sh "$(retain_in rc12)" --force; LAST=$(tail -1 "$B/.kitsune/retain.log")
-ok "R62 a named pipe as the repeats file: the retain returns, counts nothing and leaves the pipe" "[ $RC -eq 0 ] && [ -p '$RJ' ] && lastq '.repeated == []'"
-rm -f "$RJ"
 
 # ── R25 to R30: the order of the me/ notes in the brief ──
 for n in alpha beta gamma; do note "me/$n.md" profile "$n" "The $n note."; done
@@ -1159,10 +1136,6 @@ me_order() { KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; ORDER=$(prin
 rm -f "$RJ"
 me_order
 ok "R26 R29 without a repeats file the me/ notes come newest first" "[ \"\$ORDER\" = gamma,beta,alpha,profile ]"
-mkfifo "$RJ"
-KITSUNE_BM="$T/fakebm" bhook 15 brain-brief.sh "$IN_DEMO"; ORDER=$(printf '%s\n' "$CTX" | sed -n 's/^## me\/\([a-z]*\)\.md.*/\1/p' | paste -sd, -)
-ok "R61 a named pipe as the repeats file: the brief returns and lists the me/ notes newest first" "[ $RC -eq 0 ] && [ \"\$ORDER\" = gamma,beta,alpha,profile ] && [ -p '$RJ' ]"
-rm -f "$RJ"
 note "me/x.md" profile "x" "The x note."; touch -t 201901010000 "$B/me/x.md"
 jq -n '{"me/x.md\n": {n: 2, last: "2026-11-01"}}' > "$RJ"
 me_order

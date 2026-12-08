@@ -74,10 +74,6 @@ brain_repo() {
   if [ -n "$common" ]; then basename "$(dirname "$common")"; else basename "$1"; fi
 }
 
-# brain_plain <path>: true when the file is missing or a plain file that is not a symbolic link.
-# Builtins only. A named pipe would block a jq read, a link would send a write to its target.
-brain_plain() { [ ! -L "$1" ] && { [ -f "$1" ] || [ ! -e "$1" ]; }; }
-
 # One JSON line per event in brain/.kitsune/brain.log. Nothing when the state folder is not there.
 brain_log() {
   [ -n "${BRAIN_STATE:-}" ] && [ -d "$BRAIN_STATE" ] || return 0

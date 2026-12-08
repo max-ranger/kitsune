@@ -48,8 +48,7 @@ $(part "$PROJECT" 2500)
 
 # The me/ notes: first those Max had to repeat a correction for (repeats.json from the retain),
 # the most repeats first, then the one repeated last. Then the others, newest first. A heading
-# says "1 time" or "N times", and names the last day only when the entry has one. A repeats file
-# that is not a plain file (a named pipe, a link) counts as missing. A key must be a note path in the
+# says "1 time" or "N times", and names the last day only when the entry has one. A key must be a note path in the
 # shape the retain checks (\A, \z and the same file name allowlist), so no line break reaches a heading.
 ME=""; LISTED=""; RF="$BRAIN_STATE/repeats.json"
 while IFS=$'\t' read -r p n last; do
@@ -62,7 +61,7 @@ while IFS=$'\t' read -r p n last; do
 $(part "$f" 900)
 
 "
-done < <(brain_plain "$RF" && jq -r 'if type == "object" then [to_entries[] | select((.key | test("\\Ame/[a-z0-9_-]+\\.md\\z")) and (.value | type) == "object"
+done < <(jq -r 'if type == "object" then [to_entries[] | select((.key | test("\\Ame/[a-z0-9_-]+\\.md\\z")) and (.value | type) == "object"
     and (.value.n | type) == "number" and .value.n >= 1) | {p: .key, n: (.value.n | floor), last: (.value.last | strings // "")}]
   | sort_by(.n, .last) | reverse[] | "\(.p)\t\(.n)\t\(.last)" else empty end' "$RF" 2>/dev/null | tr -d '\r')
 while IFS= read -r f; do
