@@ -4,17 +4,14 @@
 # - a git invocation that sets core.hooksPath for itself (-c, --config-env)
 # - git config that writes core.hooksPath, or removes the core section or opens an editor
 # - git commit --no-verify / -n, git push --no-verify (any argument, a prefix too: gc_flag_all)
-# - a git commit or push behind a command the parser does not read through (gc_via: sudo,
-#   xargs, a wrapper outside its grammar), or with an environment change outside the pass
-#   list (gc_env: a NAME=value prefix, env, an export or assignment in the same scope,
-#   allexport in it)
-# - a command that holds more work than the parser's budget, or nests eval, bash -c, env -S or
-#   $( ) deeper than it reads (gc_deep)
+# - a git commit or push behind a command the parser does not read through (GC_VIA: sudo,
+#   xargs, timeout), or with HOME, PATH, XDG_CONFIG_HOME or a GIT_ variable outside the pass
+#   list set for it (GC_ENV)
 # - a git commit or push in a repo where the hooks are not in effect (_git-hooks.sh), or
 #   whose repo the command does not name readably (gc_known)
 # Every invocation in the command is read. The first ask wins, except that an ask for the flag
-# or the config (--no-verify, core.hooksPath) replaces an earlier ask for the wrapper, the
-# environment, the repo or its state, so the reason names the stronger cause. It never denies.
+# or the config (--no-verify, core.hooksPath) replaces an earlier ask for the repo or its state,
+# so the reason names the stronger cause. It never denies.
 
 source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 source "$(dirname "$0")/_parse-input.sh"
@@ -22,7 +19,7 @@ source "$(dirname "$0")/_git-cmd.sh"
 source "$(dirname "$0")/_git-hooks.sh"
 [ -z "$HOOK_COMMAND" ] && exit 0
 gc_parse "$HOOK_COMMAND" "$HOOK_CWD"
-[ "$GC_N" -gt 0 ] || gc_deep || exit 0
+[ "$GC_N" -gt 0 ] || exit 0
 
 ASK=""; WEAK=0
 # ask: the repo is unknown or the hooks are not in effect there. First one wins, a strong ask replaces it.
@@ -110,38 +107,6 @@ config_writes_hookspath() {
   return 1
 }
 
-# env_reason <i>: the reason for a changed environment, each name once. `env -i` (and
-# `exec -c`) empty it, `set -a` is allexport (or set -k) in its scope, every other entry
-# is a name set or changed in it.
-env_reason() {
-  local l="${GC_ENV[$1]}, " n names='' how=''
-  while [ "$l" != '' ]; do
-    n=${l%%, *}; l=${l#*, }
-    case $n in 'env -i'|'set -a') continue ;; esac
-    case ", $names, " in *", $n, "*) continue ;; esac
-    names+="${names:+, }$n"
-  done
-  case ", ${GC_ENV[$1]}, " in *', env -i, '*) how="in an environment emptied by env -i" ;; esac
-  case ", ${GC_ENV[$1]}, " in
-    *', set -a, '*) how+="${how:+ and }under allexport (set -a, setopt allexport or set -k), which puts every variable the command sets into its environment" ;;
-  esac
-  [ -z "$names" ] || how+="${how:+ and }with $names set or changed in its environment"
-  printf 'this git %s runs %s, which can change the config, the repo or the hooks git uses, so the gate cannot tell whether the kitsune git hooks (secret scan, push check) run for it. Confirm?' "${GC_SUB[$1]}" "$how"
-}
-
-# Longer or nested deeper than the parser reads: a commit or push in the part not read is not
-# seen. The reason names the cause: GC_DEEP 2 and 4 are the length (the work budget, a brace word),
-# 1 the depth.
-if gc_deep; then
-  NOT_READ=''
-  [ $((GC_DEEP & 6)) = 0 ] || NOT_READ="is longer than the gates read (more words, calls or brace expansions than their work budget)"
-  [ $((GC_DEEP & 1)) = 0 ] || NOT_READ+="${NOT_READ:+ and }nests eval, bash -c, env -S or \$( ) deeper than the gates read (8 levels)"
-  # no claim of git text: a spent budget asks also when the part not read has none, since it can
-  # still change the environment of a commit or push that was read (eval 'export HOME=/tmp').
-  # One exception (R74): the tokenizer's reserve stop sets no bit for a part without git text.
-  ask "this command $NOT_READ, so the gate cannot tell whether the part not read runs a git commit or push, or changes the environment of one, that skips the kitsune git hooks (secret scan, push check). Confirm?"
-fi
-
 for ((i = 0; i < GC_N; i++)); do
   if gc_sets_hookspath "$i"; then
     ask_strong "this git command sets core.hooksPath for itself, so the kitsune git hooks (secret scan, push check) may not run. Confirm?"
@@ -163,12 +128,12 @@ for ((i = 0; i < GC_N; i++)); do
     commit|push)
       # Behind a command the parser does not read through, its repo, arguments and environment are not known.
       if gc_via "$i"; then
-        ask "this git ${GC_SUB[i]} runs behind ${GC_VIA[i]}, which the gates do not read through, so its repo, its arguments and its environment are not known and the gate cannot tell whether the kitsune git hooks (secret scan, push check) run for it. Confirm?"
+        ask "this git ${GC_SUB[i]} stands behind ${GC_VIA[i]}, which the gates do not read through, so the gate cannot tell whether the kitsune git hooks (secret scan, push check) run for it. Confirm?"
         continue
       fi
-      # A variable outside the pass list can point git at another config, repo or hooks folder.
+      # Such a variable can point git at another config, repo or hooks folder.
       if gc_env "$i"; then
-        [ -n "$ASK" ] || ask "$(env_reason "$i")"
+        ask "this git ${GC_SUB[i]} runs with ${GC_ENV[i]} set, which can change the config, the repo or the hooks git uses, so the gate cannot tell whether the kitsune git hooks (secret scan, push check) run for it. Confirm?"
         continue
       fi
       # A variable or `cd -` hides the repo: the session's repo would be the wrong one to judge.

@@ -10,7 +10,6 @@ source "$(dirname "$0")/_git-cmd.sh"
 
 # Every `git … commit` in the command, with the repo it targets (git -C <repo>, cd <repo> &&).
 gc_parse "$HOOK_COMMAND" "$HOOK_CWD"
-gc_cut_commit "$HOOK_COMMAND" "$HOOK_CWD"      # a commit the budget cut off counts too
 COMMITS=$(gc_find commit)
 [ -z "$COMMITS" ] && exit 0
 

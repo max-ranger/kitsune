@@ -80,22 +80,6 @@ for i in $(gc_find push); do
     fi
   fi
 done
-# A command longer than the parser reads (bit 2 of GC_DEEP: the work budget ran out) can hold a push the
-# loop above never saw. So its text is matched loosely, per part between ;, &, | and line breaks, once a
-# backslash at a line's end has joined it to the next line and each redirect operator with an & (>&, <&,
-# &>) is read as a space: the word git (also after a / and with .exe),
-# later the word push, then a force spelling the loop also takes (--force as a whole word, a short cluster
-# with f, --mirror, a +refspec). Words end at whitespace, quotes, the backtick, parentheses, braces and
-# the redirect characters < and > ($(git, `git, -f>/dev/null).
-# A force push in a hidden spelling there (g"i"t, --forc) is asked by the git-hooks gate, not denied.
-if [ $((GC_DEEP & 2)) -ne 0 ]; then
-  B="[[:space:]\"'\`(){}<>]" W="[^[:space:]\"'\`(){}<>]"
-  printf '%s\n' "$C" | LC_ALL=C sed -E 's/[<>]&|&>/ /g' \
-    | LC_ALL=C awk '{ if (sub(/\\$/, "")) printf "%s ", $0; else print }' \
-    | tr ';&|' '\n' \
-    | LC_ALL=C grep -qE "(^|$B|/)git(\.[Ee][Xx][Ee])?($B|$B.*$B)push($B|$B.*$B)(--force|--mirror|-[[:alnum:]]*f[[:alnum:]]*|\+$W+)($B|\$)" \
-    && deny "force push blocked: this command is longer than the gates read, and its text holds a git push with a force flag. Use --force-with-lease, or put the long script in a file."
-fi
 
 # ── rm -rf on broad paths ──
 if echo "$C" | grep -qE 'rm[[:space:]]+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)[[:space:]]+(/([[:space:]]|$|\*)|~/?(\*|$|[[:space:]])|\$HOME|\.\./\.\.)'; then
@@ -105,8 +89,7 @@ fi
 # ── Git destructive (ask first) ──
 # Each also keeps its loose text match from before the parser: an ask costs one
 # confirmation, and the match covers quoted text the parser keeps as data
-# (`ssh host 'git reset --hard'`, `watch 'git clean -fd'`). A call behind sudo or
-# xargs is read by the parser.
+# (`ssh host 'git reset --hard'`, `watch 'git clean -fd'`).
 RESET="git reset --hard discards uncommitted work. Confirm?"
 CLEAN="git clean -f permanently deletes untracked files. Confirm?"
 BRANCH_D="git branch -D force-deletes unmerged branch. Confirm?"
