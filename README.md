@@ -129,7 +129,7 @@ Knowledge rule: knowledge lives in the brain, the knowledge of each repo include
 
 ## Third-party plugins in use
 
-From `claude-plugins-official`: `frontend-design`, `claude-md-management`, `claude-code-setup`, `context7`, `typescript-lsp`. Marketplace `impeccable` ([pbakaus/impeccable](https://github.com/pbakaus/impeccable)). Marketplace `dart-flutter` ([flutter/agent-plugins](https://github.com/flutter/agent-plugins)): the Dart MCP server plus Flutter and Dart skills, whose stack defaults `rules/dart.md` overrides. Marketplace `vue-skills` ([vuejs-ai/skills](https://github.com/vuejs-ai/skills)): `vue-best-practices`, `vue-pinia-best-practices`, `vue-router-best-practices`, `vue-testing-best-practices`, `vue-debug-guides`, `create-adaptable-composable`. Per project, not global: Supabase's `supabase` and `postgres-best-practices` in Pegasus only.
+From `claude-plugins-official`: `frontend-design`, `claude-md-management`, `claude-code-setup`, `context7`. Marketplace `impeccable` ([pbakaus/impeccable](https://github.com/pbakaus/impeccable)). Marketplace `dart-flutter` ([flutter/agent-plugins](https://github.com/flutter/agent-plugins)): the Dart MCP server plus Flutter and Dart skills, whose stack defaults `rules/dart.md` overrides. Marketplace `vue-skills` ([vuejs-ai/skills](https://github.com/vuejs-ai/skills)): `vue-best-practices`, `vue-pinia-best-practices`, `vue-router-best-practices`, `vue-testing-best-practices`, `vue-debug-guides`, `create-adaptable-composable`. Per project, not global: Supabase's `supabase` and `postgres-best-practices` in Pegasus only.
 
 ## Maintaining this repo
 
