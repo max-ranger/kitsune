@@ -43,3 +43,28 @@ Rewritten in our own words, so there is no pin to bump. The commit is the state 
 ## Re-review (2026-11-10)
 
 Every source above was read at the commit it is now pinned to. Taken: the evidence line in `fresh-context-review.md` (agent-skills), the desktop overscroll rule in `rules/web-interface.md` (web-interface-guidelines), the Motion 14.2 hardware-acceleration section and the Base UI variable in `skills/emil-design-eng` (emilkowalski/skill), the empty-operations line in `prompts/retain-triage.md` (hindsight), two lines in `rules/writing.md` (i-have-adhd, humanizer). Not taken, with the reasons in `docs/decisions/0027`: superpowers' brainstorming rewrite and subagent fix-loop references, mattpocock's fresh-context subagent line, emil's new skills. Unchanged upstream in what we took: dotnet/skills, ponytail (band fixes only), expo (frontmatter and feedback command only). No license changed.
+
+## Fifth review round (2026-12-09)
+
+Twelve sources were read. Nothing was installed. The commit is the state read.
+
+Adapted text:
+
+- **heydamir/unslop** (CC BY 4.0, Damir Sokolovsky, https://github.com/heydamir/unslop), commit `8091f22aaf303843caf45528541f746b4767e3de` (2026-12-04): the "Spacing and alignment" section of `claude/rules/web-interface.md`, from the spacing part of `skills/unslop/SKILL.md`, `references/signs.md` and the nested-radius line of `references/tokens.md`. Changed: reworded, cut to what a reviewer can check in a diff, the 4px grid replaced by the project's own scale.
+- **elayadesign/redesign-skill** (MIT), commit `7df13f6a289f4a7f91c5fe3efd70f51fd584ec28` (2026-10-26): the two lines on alignment across side-by-side cards and on optical correction in the same section.
+
+Ideas only, in our own words:
+
+- **google/elephant-goldfish-model** (Apache-2.0), `4b0b3ba3ad539dde881cf311a981bf1716caa2a0` (2026-12-09): the restatement and the empty-check rule in the builder check of `interview-method.md`, the Ranger additions in `fresh-context-review.md`, the contract-line rule in `skills/pipeline`.
+- **github/spec-kit** (MIT), `8a8c831ff2440e807d1fb907b04d9434aec6f9e4` (2026-12-09): the two-way comparison of spec and plan in the builder check, the `Requirements:` line per plan step, the `Unrequested` finding in `agents/reviewer.md`.
+- **GoogleChrome/modern-web-guidance** (Apache-2.0, guide text CC BY 4.0), `583b65a74d801452949eee62242c1e432b804b1e` (2026-12-07): the "Native before hand-built" list in `claude/rules/web-interface.md`.
+- **shanraisshan/claude-code-best-practice** (MIT), `6f30a92617ffb7dbdc1144aa5cebbb5619547dfd` (2026-12-09): the explicit `effort` in every agent file and `disallowedTools` on the operator.
+
+Not taken, with the reason:
+
+- unslop, redesign-skill, landing-page-design and taste-skill as skills: they duplicate or contradict the installed design skills, and three of the four are written for marketing pages.
+- modern-web-guidance as installed: its skill runs an unpinned npm package before every web task, and the package reports search terms to its publisher.
+- spec-kit's constitution, numbered feature folders, per-stage approvals and git extension: the ceremony removed earlier.
+- elephant-goldfish's ten reviewer personas: one controlled measurement in its repo, and no gain in real problems found.
+- best-practice's `maxTurns`: no measured turn counts to set a cap from, and the three fix rounds and the loop guard already bound a run.
+- watermarks-remover and Playwright MCP: no change to the earlier decisions.

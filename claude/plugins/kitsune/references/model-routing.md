@@ -6,16 +6,18 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 |---|---|---|---|
 | Shape (`/feature`, with Max) | the session's own, `fable` | xhigh | judgment, Max's session |
 | Build, including the simplify pass at its end | `opus` | medium | the SWE-Bench Pro gap between Opus and Sonnet is the metric closest to "implement a plan in a real repo" |
-| Bounded fix: one finding names one cause and the files it is in | `sonnet` | default | Anthropic's own use case for Sonnet: a well-defined fix |
+| Bounded fix: one finding names one cause and the files it is in | `sonnet` | medium | Anthropic's own use case for Sonnet: a well-defined fix |
 | Review (`/code-review`, `/security-review`) | `opus` | high | judgment |
-| Verify, boot and smoke | `sonnet` | default | terminal work, where Sonnet leads |
-| Ship (`/pr`) | `sonnet` | default | mechanical |
+| Verify, boot and smoke | `sonnet` | high | terminal work, where Sonnet leads, and the last judgment before the ship |
+| Ship (`/pr`) | `sonnet` | medium | mechanical |
 | Retro after a merge | `opus` | high | judgment, fresh context |
 | Classification inside the mod | `haiku` | default | cheapest |
 | Brain retain (the Stop and PreCompact hook, nested `claude -p`) | `sonnet` | default | judging facts against notes needs care, and it runs in the background |
 | Brain import (`brain-import.sh`) | `sonnet` | default | turns documents into notes of the brain's shape |
 | Brain consolidation (`/kitsune:brain consolidate`) | `sonnet` | default | the same triage as the retain, over one space |
 | Router (the UserPromptSubmit hook) | `haiku` | default | runs on the prompt path, so latency decides |
-| Operator (unattended playbooks) | `sonnet` | default | terminal and connector work, stops before anything outward-facing |
+| Operator (unattended playbooks) | `sonnet` | medium | terminal and connector work, stops before anything outward-facing |
 
 How it is applied: an agent file's frontmatter carries the stage's default. The orchestrator overrides it per call through the Agent tool's `model` parameter, which outranks the file. The bounded-fix rule is decided by the orchestrator from the finding: one cause, named files, a signal that will say whether the fix worked.
+
+Every agent file names its effort. A file that names none runs at the effort of the session that spawned it, so a Sonnet stage started from an `xhigh` shaping session would run at `xhigh`. The engine ignores `permissionMode`, `hooks` and `mcpServers` in a plugin's agent file: the agents run in the permission mode of the session that spawned them, and the gates in `hooks/hooks.json` are what holds them.

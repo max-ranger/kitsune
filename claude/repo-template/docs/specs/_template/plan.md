@@ -11,6 +11,7 @@ Spec: ./spec.md
 
 ## Order
 1. <step, one bounded action, demoable through a real seam>
+   - Requirements: <the R numbers this step builds or tests, or "none" and why>
    - Consumes: <what it uses from earlier steps, exact signatures>
    - Produces: <what later steps rely on, exact names and types>
 2. …

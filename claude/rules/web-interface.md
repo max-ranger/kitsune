@@ -13,6 +13,8 @@ paths:
 Vendored from vercel-labs/web-interface-guidelines (command.md), MIT.
 Pinned @ 434b7f9 (2026-10-05, re-reviewed 2026-11-10). Pruned: Vercel brand-voice copy rules.
 Loaded only while editing UI files (path rule). Re-sync deliberately, never auto-fetch.
+Two sections are not Vercel's and carry their own source note: "Spacing and alignment" and
+"Native before hand-built".
 -->
 
 Mechanical, checkable rules. Apply them while writing UI code; when asked for an audit, report terse `file:line` findings.
@@ -153,6 +155,49 @@ Mechanical, checkable rules. Apply them while writing UI code; when asked for an
 - Numerals for counts: "8 deployments" not "eight"
 - Specific button labels: "Save API Key" not "Continue"
 - Error messages include fix/next step, not just problem
+
+### Spacing and alignment
+
+<!--
+Adapted from heydamir/unslop (CC BY 4.0, Damir Sokolovsky, https://github.com/heydamir/unslop) @ 8091f22
+and elayadesign/redesign-skill (MIT) @ 7df13f6. Reworded, cut to the rules a reviewer can check in a diff,
+and the 4px grid replaced by the project's own scale.
+-->
+
+- Every margin, padding, gap and fixed height is a step of the project's spacing scale (its tokens, or a 4px grid when it has none). A 2px nudge inside a small control is fine
+- No one-off values: `mt-[13px]`, `py-[11px]`, `h-[31px]`, `margin: 7px` become the nearest step
+- Same thing, same size: rows of one list share one height and one gap, sibling cards share one padding, cards in one row share one height
+- The same kind of container has the same padding everywhere: all cards, all panels, all page edges
+- Space shows grouping: the gap inside a group is smaller than the gap between groups, and a section label sits closer to its own items than to the section above it
+- One column per kind: icons in one box width, labels starting on one line, numbers right-aligned in one column
+- Across side-by-side cards, titles, lists and actions start at the same height: give the title block one height and pin the action to the bottom
+- Nothing is moved off its line with a stray `translate`, `top` or margin. The one exception is an optical correction of one or two pixels (an icon beside text, a play triangle in a circle), with a comment that says so
+- Nested radius: the inner radius is the outer radius minus the padding between them, never below 4px
+
+### Native before hand-built
+
+<!--
+Ideas only, from GoogleChrome/modern-web-guidance @ 583b65a (guide text CC BY 4.0): which platform features
+replace hand-built code, in our own words. Its skill and its CLI are not used.
+-->
+
+Rung 4 of the simplicity ladder, for the web. Use these before writing the behaviour by hand or adding a package. A component from the project's own design system still comes first. Check each feature against the browsers the project supports (Baseline) and keep a fallback where one lacks it.
+
+- Modal: `<dialog>` with `showModal()` gives the focus trap, Esc, the backdrop and the top layer. Not a `<div>` with a hand-built trap
+- Menu, popup, toast: the `popover` attribute with `popovertarget`. Not click-outside listeners and `z-index`
+- A popup placed at its trigger: CSS anchor positioning (`anchor-name`, `position-anchor`, `position-try-fallbacks`). Not a positioning library
+- Disclosure and accordion: `<details>` and `<summary>`, with a shared `name` for one open at a time
+- Enter and exit of an element that toggles `display` or the top layer: `@starting-style` and `transition-behavior: allow-discrete`. Not classes swapped on a timer
+- A change between pages or states: the View Transitions API (`document.startViewTransition`, `@view-transition` for page loads)
+- A component that adapts to its own width: container queries. Not a `ResizeObserver`
+- A parent styled by its content or state: `:has()`. Not a class toggled from script
+- Scroll effects: `animation-timeline: scroll()` or `view()`, `scroll-snap` for a carousel, `position: sticky`, `IntersectionObserver` for reveal and lazy work. Never a `scroll` listener that reads layout
+- A field that grows with its text: `field-sizing: content`
+- Validation: `required`, `pattern`, `min`, `max`, and `:user-invalid` so an error shows only after the user typed
+- Suggestions on an input: `<datalist>`. Dates, colours and ranges: the native input types
+- Light and dark values: `light-dark()` with `color-scheme`. A tint of a token: `color-mix()`
+- Copy, share, ids: `navigator.clipboard`, `navigator.share`, `crypto.randomUUID()`
+- Data: `structuredClone`, `Object.groupBy`, `toSorted` and `at`, `AbortSignal.timeout` and `AbortSignal.any`, `URL` and `URLSearchParams`, `Intl.RelativeTimeFormat`, `Intl.ListFormat`, `Intl.PluralRules`, `Intl.Segmenter`
 
 ### Anti-patterns (flag these)
 
