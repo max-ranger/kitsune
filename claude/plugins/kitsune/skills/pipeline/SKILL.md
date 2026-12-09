@@ -43,6 +43,7 @@ A run that stops on a blocking finding left after the last fix round, without a 
 - Nobody asks Max. A stage that needs a decision takes the recommended answer and records a ruling. A stage that cannot proceed records a blocker and continues with what does not depend on it.
 - Three fix rounds for the whole run, not per stage. A blocking finding still open after the third round stops the run with no PR: it is reported, not fixed. A fix round before verify is builder and review. After verify it is builder, review and verify, and it ends with the verify.
 - A denied command is a reason to read, never to retry the same command. Report the ones that stopped work.
+- The two reports that decide the next stage carry a contract line: the reviewer's last line `blocking: N` and the verifier's `VERDICT:` line. A report without its line, or an agent that ended with no report, is a stage that did not run. It is never zero findings and never a pass. Spawn that stage once more with the same brief. If the line is missing again, stop the run with no PR: set `stage` to `stopped` and report which stage it was and what came back. The repeat is not a fix round.
 - Nothing is pushed to `main` or `develop`, nothing is merged, nothing is deployed. Those stay with Max.
 - Every stage's report is kept verbatim for the final report; you summarise, you do not reinterpret.
 

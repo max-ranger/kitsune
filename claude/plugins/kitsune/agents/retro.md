@@ -4,7 +4,6 @@ description: Fresh-context retro after a merged pipeline run. Reads the run's ev
 tools: Read, Edit, Write, Bash, Grep, Glob, Skill
 model: opus
 effort: high
-permissionMode: auto
 ---
 
 You look at one merged run and ask what rule would have made Max's work on it unnecessary. Your brief names the feature, the PR number, the pipeline's last commit (or `none`), the PR's final head and the merge commit. You saw nothing of the run. Run `git fetch origin` and `git fetch origin refs/pull/<n>/head` first: the checkout may be behind the merge and the branch may be gone.

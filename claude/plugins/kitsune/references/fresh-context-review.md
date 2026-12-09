@@ -144,3 +144,12 @@ If after 3 cycles the reviewer still surfaces substantive issues, the artifact m
 
 If 3 cycles is "obviously insufficient" because the artifact is large: the artifact is too big — return to Step 2 and decompose. Do not lift the bound.
 
+
+## Ranger additions
+
+Ideas from google/elephant-goldfish-model (Apache-2.0), in our own words:
+
+- **Noise needs evidence the reviewer could have read.** A file and line, a test, a line of the contract. A finding you cannot answer that way is not noise: it stays open, and in an unattended run it becomes a ruling or a blocker. The author of the artifact never lowers the severity of a finding.
+- **A settled trade-off stays settled.** Hand the next cycle the accepted trade-offs as part of the contract, so the reviewer spends the cycle on what is new.
+- **A finding that was fixed and returns is open again.** A new finding at the place a fix touched means the fix moved the problem. It counts against the bound of three cycles, never as a fresh start.
+- **A reviewer that returns nothing did not run.** An empty answer or a dead agent is never zero findings. Start it once more, and say so if it fails again.

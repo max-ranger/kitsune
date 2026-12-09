@@ -114,6 +114,16 @@ This is a checkable test, not a vibe. It also has a floor: if you've gone severa
 
 After a spec or design exists, a fresh general-purpose subagent gets this prompt, domain and path filled in:
 
-> You are a talented <domain>. You've been handed a design document and asked to plan building what it describes; you cannot talk to its author. Read <path>. Report only the questions you'd still need answered before you could plan this well: places where you'd have to guess and a wrong guess would matter. For each, the question and why the answer changes the plan, ranked by importance. Skip what the document leaves to the builder, what you could decide yourself, and wording nitpicks. If nothing important is left, say "nothing important left".
+> You are a talented <domain>. You've been handed a design document and asked to plan building what it describes; you cannot talk to its author. Read <path>. First restate, in three to five sentences and from the document alone, what will be built and how it works. Then report only the questions you'd still need answered before you could plan this well: places where you'd have to guess and a wrong guess would matter. For each, the question and why the answer changes the plan, ranked by importance. Skip what the document leaves to the builder, what you could decide yourself, and wording nitpicks. If nothing important is left, say "nothing important left".
 
 (adapted from obra/superpowers `skills/brainstorming/builder-check-prompt.md`, MIT)
+
+The restatement is the first check. Compare it with what the author meant. Where it is wrong, or describes something that cannot work, the document let a careful reader get it wrong, and that is a finding to fix in the text.
+
+When a plan exists beside the spec, the subagent gets both paths and this addition to the prompt:
+
+> Then compare the two files and list: each requirement no plan step builds or tests, each plan step no requirement asks for, each thing the two files call by different names, and each requirement whose pass or fail rests on an adjective without a number or an example (fast, simple, secure).
+
+A plan step no requirement asks for is removed, or the requirement is added to the spec. A check that comes back empty, or without the restatement, did not run: start it once more, and if it fails again record that in `rulings.md`. It is never "nothing important left".
+
+(the restatement and the empty-check rule are ideas from google/elephant-goldfish-model, Apache-2.0, and the two-way comparison is an idea from github/spec-kit `templates/commands/analyze.md`, MIT, all in our own words)

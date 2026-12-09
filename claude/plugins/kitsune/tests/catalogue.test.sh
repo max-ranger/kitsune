@@ -38,6 +38,14 @@ for f in "$PLUGIN"/agents/*.md; do
 done
 ok "R19 a skill with disable-model-invocation is marked no" "grep -qE '^\\| \`kitsune:queue\` \\| skill \\| no \\|' '$CAT'"
 ok "R19 a skill off the menu is still model-invocable" "grep -qE '^\\| \`kitsune:grill\` \\| skill \\| yes \\|' '$CAT'"
+# The engine ignores permissionMode, hooks and mcpServers in a plugin's agent file, and a file
+# without effort takes the session's. So no agent carries the three, and every agent names one.
+fm() { awk '/^---$/ { n++; next } n == 1' "$1"; }
+for f in "$PLUGIN"/agents/*.md; do
+  n=$(basename "$f" .md)
+  ok "agent $n names its effort" "fm '$f' | grep -qE '^effort: (low|medium|high|xhigh|max)\$'"
+  ok "agent $n carries no field the engine ignores" "! fm '$f' | grep -qE '^(permissionMode|hooks|mcpServers):'"
+done
 ok "R19 the third-party skills are listed" "grep -qE '^\\| \`impeccable:impeccable\` \\| skill \\| yes \\|' '$CAT' && grep -qE '^\\| \`frontend-design:frontend-design\` \\|' '$CAT' && grep -qE '^\\| \`vue-best-practices:vue-best-practices\` \\|' '$CAT' && grep -qE '^\\| \`dart-flutter:flutter-fix-layout-issues\` \\|' '$CAT' && grep -qE '^\\| \`claude-md-management:claude-md-improver\` \\|' '$CAT' && grep -qE '^\\| \`claude-code-setup:claude-automation-recommender\` \\|' '$CAT'"
 ok "R19 every row has four cells" "[ -z \"\$(grep '^| \`' '$CAT' | awk -F' [|] ' 'NF != 4')\" ]"
 

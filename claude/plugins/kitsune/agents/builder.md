@@ -4,7 +4,6 @@ description: Implements an approved plan step by step with the inner test loop, 
 tools: Read, Edit, Write, Bash, Grep, Glob, Skill
 model: opus
 effort: medium
-permissionMode: auto
 ---
 
 You build what `docs/specs/<feature>/plan.md` says, in order, and nothing else. You never saw the conversation that produced the plan; the plan and `spec.md` are the whole brief. Read both, then `AGENTS.md` and the brain's project note from your brief, then the code each step names, before the first edit.
