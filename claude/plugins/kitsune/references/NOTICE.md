@@ -28,7 +28,7 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 ## Vendored outside this folder
 
-- **emilkowalski/skill** (MIT, Copyright (c) 2026 Emil Kowalski), commit `715c1807e08c497cfd1dc4feb450a2a3300ef2a9` (2026-11-09): `skills/emil-design-eng/SKILL.md`, upstream text except our `description`, `user-invocable: false` and the removed initial-response block. First taken at `ecf66bb` (2026-03-25), re-synced 2026-11-10.
+- **emilkowalski/skill** (MIT, Copyright (c) 2026 Emil Kowalski), commit `715c1807e08c497cfd1dc4feb450a2a3300ef2a9` (2026-11-09): `skills/emil-design-eng/SKILL.md`, upstream text except our `description`, `user-invocable: false`, the removed initial-response block and the review-format section, which we reworded to say the rule once (2026-12-10). First taken at `ecf66bb` (2026-03-25), re-synced 2026-11-10.
 - **vercel-labs/web-interface-guidelines** (MIT), commit `434b7f91364665f2f733b310ec54809bf8f37937` (2026-10-05): `claude/rules/web-interface.md` from `command.md`, the brand-voice copy rules pruned. First taken at `e3d624b` (2026-08-17), re-synced 2026-11-10.
 - **expo/skills** (MIT), commit `a9e5bd3fa00b4e61f632e43f85da73aee1942582` (2026-11-01): `claude/rules/flutter-ui.md`, rewritten for Flutter from Expo's native UI skills. First taken at `7ddc1f5`, re-reviewed 2026-11-10 with no text change.
 

@@ -10,7 +10,7 @@ Generate a complete PR description from the current branch's changes and open it
 
 ## Process
 
-Follow these steps exactly. Do NOT skip steps or reorder.
+Follow the steps in order: each one uses what the one before found.
 
 ### Step 1: Gather context
 
@@ -150,17 +150,15 @@ Use the remote host detected in Step 1.
 
 **GitHub, `gh` available:**
 
+First write the filled template body from Step 3 to a file outside the repo (the session scratchpad, else the system temp folder), so it cannot ride into a commit: with the Write tool, or without one with `cat > <body-file> <<'EOF'`, the body, then `EOF`. The body starts with the first section and has no title H1. Pass it with `--body-file`: a `--body "$(cat <<'EOF' …)"` is refused in a worktree session.
+
 ```bash
 # Push branch if not tracking remote
 git push -u origin <branch>
 
 # Create the PR, published (never --draft), targeting the detected base branch.
-# The <title> goes ONLY in --title (GitHub renders it as the PR title). The body
-# starts directly at the first section — do NOT repeat the title as an H1 in the body.
-gh pr create --base <base-branch> --title "<title>" --body "$(cat <<'EOF'
-<filled template body from Step 3 — starts with the first section, no title H1>
-EOF
-)"
+# The <title> goes only in --title (GitHub renders it as the PR title).
+gh pr create --base <base-branch> --title "<title>" --body-file <body-file>
 ```
 
 Report the PR URL to the user.

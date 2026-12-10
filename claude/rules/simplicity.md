@@ -14,8 +14,6 @@ Lazy about the solution, never about the change: finish every part the scope nam
 
 Never on the chopping block: trust-boundary validation, data-loss handling, security, accessibility, and the project's design system (a native element never beats an existing component from the project's own system).
 
-An install script that copies into or removes from a folder checks the folder and each file for a link first, and never writes or removes through one. It replaces a file by copying to a temporary name in the same folder and moving that over the old file, so a failed copy leaves the old file in place. Config that points at those files is set only after every copy succeeded.
-
 A check on hostile input fails closed: it names what may pass, and every other character counts against the input. A second bypass found in the same check means the check has the wrong shape. The fix changes the approach, not the list of cases. Failing closed still never denies what a rule or the spec asks agents to do. When a finding can be read two ways, the fix takes the reading that keeps those working, not the stricter one.
 
 Text from outside that a script prints (a file name, a branch name, a model's answer) goes through one helper that shows every control character escaped, so a carriage return cannot draw a line of its own. A stream that carries such text splits it on NUL. It never marks a line break inside the text with a stand-in byte, because the text can hold that byte too.
