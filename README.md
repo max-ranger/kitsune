@@ -36,7 +36,7 @@ bash ~/Code/kitsune/bootstrap/install.sh
 It installs the Homebrew packages, `uv` and Basic Memory, adds this checkout as the `ranger` marketplace and installs `kitsune@ranger`, copies `claude/CLAUDE.md`, `claude/rules/` and `claude/docs/` into `~/.claude`, merges `claude/settings.json` into the live settings (the repo's keys win, the allow lists are joined, the live `ranger` marketplace entry stays), installs the kitsune git hooks (see below), and registers `brain/` as the Basic Memory project `brain`. `--only <step>` runs one step. Windows has `bootstrap/install.ps1` with the same steps.
 
 - [`claude/CLAUDE.md`](claude/CLAUDE.md): global instructions, about 30 lines. Everything detailed is a rule.
-- [`claude/rules/`](claude/rules): always-on `output.md`, `simplicity.md`, `git.md`, `docs.md`, `brain.md`, `testing.md`, `writing.md`. Path-scoped, loaded only when matching files are touched: `csharp.md`, `dart.md`, `flutter-ui.md`, `typescript.md`, `vue.md`, `web-interface.md`.
+- [`claude/rules/`](claude/rules): always-on `output.md`, `simplicity.md`, `git.md`, `docs.md`, `brain.md`, `testing.md`, `writing.md`. Path-scoped, loaded only when matching files are touched: `csharp.md`, `dart.md`, `flutter-ui.md`, `shell.md`, `typescript.md`, `vue.md`, `web-interface.md`.
 - [`claude/settings.json`](claude/settings.json): model, output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
 - [`claude/docs/loop-engineering.md`](claude/docs/loop-engineering.md): the rule for unattended loops. [`claude/prompts/`](claude/prompts): paste-in prompt snippets.
 
@@ -145,7 +145,7 @@ Not tracked here, on purpose: the brain's notes and its `brain/.kitsune/` state,
 
 Pinned copies inside the plugin. Re-sync deliberately against a re-reviewed commit, never auto-fetch.
 
-- `skills/emil-design-eng`: [emilkowalski/skill](https://github.com/emilkowalski/skill) (MIT, pinned `715c180`). Local patch: our own `description`, `user-invocable: false` and the initial-response block removed.
+- `skills/emil-design-eng`: [emilkowalski/skill](https://github.com/emilkowalski/skill) (MIT, pinned `715c180`). Local patch: our own `description`, `user-invocable: false`, the initial-response block removed and the review-format section reworded to say the rule once.
 - `claude/rules/web-interface.md`: [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) (`command.md`, MIT, pinned `434b7f9`, brand-voice rules pruned).
 - `references/`: [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, pinned `301b02b`): definition of done, spec and plan skeletons, interview method, fresh-context review.
 - `skills/grill`, `skills/diagnosing-bugs`, `rules/testing.md`, the module tests in `rules/simplicity.md`, the merge-danger section of the PR templates: [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, pinned `4ae2317`), distilled.

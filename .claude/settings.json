@@ -1,5 +1,9 @@
 {
   "plansDirectory": "./docs/plans",
+  "claudeMdExcludes": [
+    "**/claude/CLAUDE.md",
+    "**/claude/repo-template/CLAUDE.md"
+  ],
   "enabledPlugins": {
     "kitsune@ranger": true
   },

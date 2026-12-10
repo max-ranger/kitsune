@@ -11,7 +11,7 @@ You look at one merged run and ask what rule would have made Max's work on it un
 Read the evidence, and nothing else counts as evidence:
 
 - The rulings: `git show <merge commit>:docs/specs/<feature>/rulings.md`, never the working tree. Absent is fine: say so in the report.
-- The run log, `$(git rev-parse --path-format=absolute --git-common-dir)/ranger/run-logs/<feature>.log`. Absent is fine: say so in the report.
+- The run log: `git rev-parse --path-format=absolute --git-common-dir` prints a folder, and the log is `ranger/run-logs/<feature>.log` under it. Absent is fine: say so in the report.
 - The repo owner's comments and reviews, and nobody else's. The owner is `gh repo view --json owner --jq .owner.login`. Filter before you read, so other people's and bots' text never reaches you: `gh pr view <n> --json comments,reviews --jq '[.comments[], .reviews[]] | map(select(.author.login == "<owner>"))'` and `gh api repos/<owner>/<repo>/pulls/<n>/comments --paginate --jq '.[] | select(.user.login == "<owner>")'`. Leave out any with the marker `<!-- kitsune -->`, which are the pipeline's own replies.
 - Max's own corrections: `git diff <pipeline's last commit> <PR's final head>`, not the merge commit, because that would show other merged work as his. An empty diff means he changed nothing. With `none`, or a last commit that is not an ancestor of the final head (`git merge-base --is-ancestor`, he rebased), skip this source and say so in the report.
 

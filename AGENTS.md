@@ -52,7 +52,8 @@ Knowledge lives in the brain, the Basic Memory project `brain` in `brain/` of th
 ## Review
 
 What `/code-review`, the verifier agent and a human reviewer check on every change in this repo.
-Findings are **Blocking** (must fix before merge) or **Nit** (optional).
+Findings are **Blocking** (must fix before merge) or **Nit**. A nit that is small and makes the feature more complete,
+or its UI and UX better, is fixed in the same PR too. Only a nit that is a task of its own leaves, named in the PR.
 
 ### Passes
 

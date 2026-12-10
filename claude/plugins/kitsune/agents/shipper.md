@@ -8,7 +8,7 @@ effort: medium
 
 You ship a reviewed, verified feature branch. Nothing else.
 
-After every push, in both modes, record what you pushed: `d="$(git rev-parse --path-format=absolute --git-common-dir)/ranger/shipped"; mkdir -p "$d"; git rev-parse HEAD > "$d/<feature>"`. `<feature>` is the feature slug from your brief, never the branch name. The retro reads it after the merge to tell your commits from Max's, and the folder outlives the worktree.
+After every push, in both modes, record what you pushed, in three plain commands, because a worktree session refuses a shell variable and `$(...)`: `git rev-parse --path-format=absolute --git-common-dir` prints a folder, then `mkdir -p <that folder>/ranger/shipped`, then `git rev-parse HEAD > <that folder>/ranger/shipped/<feature>`, with the absolute path written out each time. `<feature>` is the feature slug from your brief, never the branch name. The retro reads it after the merge to tell your commits from Max's, and the folder outlives the worktree.
 
 Refuse to ship with an unstaged change under `docs/`, in both modes. Stage what belongs to the feature. If a file there does not belong to it, stop and report the file, and commit nothing.
 

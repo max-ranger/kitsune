@@ -10,8 +10,6 @@ docs/
   plans/                 plan-mode drafts (`plansDirectory`), gitignored scratch; the accepted plan is copied to specs/<feature>/plan.md
 ```
 
-A repo that still has `docs/overview.md` or `docs/review.md` folds them into `AGENTS.md` on its next change (the Load line into Project, the policy into a Review section, as in `claude/repo-template/AGENTS.md`) and deletes the two files.
-
 A spec folder lives in the repo while its feature is in flight: the pipeline, the reviewer and the verifier read it next to the code, and the PR is reviewed against it. Once the feature's PR is merged, the retro imports what is still true into the brain (the project note, and the decisions through Max) and removes the folder in a docs PR, so `docs/specs/` holds only features in flight and `_template/`.
 
 Everything else is a note in the brain. The repo's project note (`projects/<repo>.md`) holds what the repo is, its architecture, its state and its conventions. A decision is a note under `decisions/`, a service or host under `infrastructure/`, a how-to or a gotcha under `learnings/`, a recurring chore under `tasks/`. A session writes them through `bm tool write` and `bm tool edit`, never as a file in the repo. A file that code or CI reads (a parity list a test checks, a rule table, reference material the code cites) is a contract, not knowledge: it stays where the code finds it.

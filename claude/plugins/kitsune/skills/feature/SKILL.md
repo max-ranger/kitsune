@@ -34,6 +34,6 @@ The failure this skill exists to remove is five stops before the first line of c
 
 - A question whose answer is in the repo is a bug in this skill, not a question.
 - Facts are looked up. Only decisions are asked.
-- Every file follows `claude/rules/writing.md`: plain words, no semicolons, no em dashes, no arrows.
+- Every file follows the writing rule (`~/.claude/rules/writing.md`): plain words, no semicolons, no em dashes, no arrows.
 - `<feature>` is a short slug, no date, no number.
 - When the implementation later departs from the spec or the plan, the file is updated in the same commit.
