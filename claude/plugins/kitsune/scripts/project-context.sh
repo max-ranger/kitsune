@@ -1,8 +1,8 @@
 #!/bin/bash
 # SessionStart: say where knowledge lives (the brain) and what the repo keeps in git (AGENTS.md
-# with the load and the review policy, the specs). A repo that still has docs/overview.md or
-# docs/review.md is asked to fold them into AGENTS.md. A repo where the kitsune git hooks are not
-# in effect is named. The brain's own content arrives through the brain brief (brain-brief.sh).
+# with the load and the review policy, the specs). A repo whose AGENTS.md has no Review section
+# is asked to add one. A repo where the kitsune git hooks are not in effect is named. The brain's
+# own content arrives through the brain brief (brain-brief.sh).
 source "${BASH_SOURCE[0]%/*}/_ran.sh" 2>/dev/null
 INPUT=$(cat)
 source "$(dirname "$0")/_markers.sh"
@@ -17,7 +17,7 @@ if [ ! -f "$ROOT/AGENTS.md" ]; then
 elif grep -q '^## Review' "$ROOT/AGENTS.md"; then
   MSG+="The repo keeps AGENTS.md (what it is, the load, the commands, the review policy under ## Review) and docs/specs/<feature>/{intent,spec,plan,rulings}.md. Feature-sized work starts with /kitsune:feature (one conversation, one approval); fixes and chores need no artifacts."
 else
-  MSG+="AGENTS.md has no Review section yet. With the next change here, fold docs/review.md into a ## Review section and the Load line of docs/overview.md into ## Project, as in kitsune/claude/repo-template/AGENTS.md, then delete the two files."
+  MSG+="AGENTS.md has no Review section yet. With the next change here, add a ## Review section (what a review checks and what blocks a merge) and, if ## Project has none, a Load line, as in kitsune/claude/repo-template/AGENTS.md."
 fi
 
 # A repo where the kitsune git hooks are not in effect gets the same sentence the git-hooks gate asks with.
