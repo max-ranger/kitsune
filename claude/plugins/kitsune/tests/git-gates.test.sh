@@ -443,6 +443,11 @@ no_hooks_sentence "session start, outside a repo" "$(GIT_CONFIG_GLOBAL=/dev/null
 CTX=$(GIT_CONFIG_GLOBAL=/dev/null context "$S")
 reason_holds "session start, hooks not installed" "$CTX" "kitsune git hooks (secret scan, push check) are missing in $SP"
 reason_holds "session start, same wording as the gate" "$CTX" "$(GIT_CONFIG_GLOBAL=/dev/null gate_reason "$S" "git commit -m x" | sed 's/^GitHooks: //')"
+# a guide with no Review section is asked for one, and for no file that no repo has any more
+mkdir -p "$T/guide"; printf '# AGENTS.md\n\n## Project\n\nA thing.\n' > "$T/guide/AGENTS.md"
+CTX=$(context "$T/guide")
+reason_holds "session start, guide without a Review section" "$CTX" "add a ## Review section"
+case $CTX in *docs/review.md*|*docs/overview.md*) FAIL=$((FAIL + 1)); printf 'FAIL  session start names a docs file that is gone: %s\n' "$CTX" ;; *) PASS=$((PASS + 1)) ;; esac
 
 # ── git add … && git commit: judged on what the add stages, not the index before it ──
 expect "A: nothing staged"                  "$A" "git commit -m x"                         allow allow allow allow allow
