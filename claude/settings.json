@@ -2,6 +2,10 @@
   "model": "fable[1m]",
   "outputStyle": "Concise",
   "effortLevel": "xhigh",
+  "env": {
+    "IMPECCABLE_HOOK_QUIET": "1",
+    "IMPECCABLE_NO_TELEMETRY": "1"
+  },
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": true,
     "claude-md-management@claude-plugins-official": true,
