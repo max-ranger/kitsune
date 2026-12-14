@@ -32,6 +32,12 @@ const STATE = JSON.stringify({
   blockers: 0,
 })
 
+// On Windows the engine resolves a path before a hook sees it, so the mod's `/repo/.git` reaches a fake as
+// `C:\repo\.git`. The fakes compare paths in the form the mod wrote, and read every path through this first.
+// Only that resolved form is rewritten, a drive letter followed by a backslash: the test sandbox has no `process` to
+// ask for the platform, and any other path is left as it came, so a stray backslash the mod wrote still fails a test.
+const posix = (path: string): string => (/^[A-Za-z]:\\/.test(path) ? path.slice(2).replace(/\\/g, '/') : path)
+
 const gitDir = (_: unknown, e: { argv: readonly string[] }) => ({
   value: {
     exitCode: 0,
@@ -91,7 +97,7 @@ test('a denied tool call during a run lands in the pane and the run log', async 
   on('fs.exists', (_, e) => ({ value: e.path.endsWith('pipeline.json') }))
   on('fs.read', () => ({ value: STATE }))
   on('fs.write', (_, e) => {
-    written.push({ path: e.path, text: e.text })
+    written.push({ path: posix(e.path), text: e.text })
     return { value: undefined }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -293,30 +299,35 @@ function setup(on: On, world: World) {
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   // Read at each call, so a test can put another folder in place.
   const disk = (): Record<string, string> => (world.disk ??= {})
-  on('fs.exists', (_, e) => ({
-    value:
-      e.path in disk() ||
-      (e.path.endsWith('pipeline.json')
-        ? !!world.file && (!world.filePath || e.path === world.filePath)
-        : (e.path === WORKTREE && !world.vanished) || e.path === '/repo' || e.path === BM_CONFIG || (e.path === BRAIN_FILE && world.brain !== undefined)),
-  }))
+  on('fs.exists', (_, e) => {
+    const path = posix(e.path)
+    return {
+      value:
+        path in disk() ||
+        (path.endsWith('pipeline.json')
+          ? !!world.file && (!world.filePath || path === world.filePath)
+          : (path === WORKTREE && !world.vanished) || path === '/repo' || path === BM_CONFIG || (path === BRAIN_FILE && world.brain !== undefined)),
+    }
+  })
   on('fs.read', async (_, e) => {
-    await world.beforeRead?.(e.path)
-    if (e.path in disk()) return { value: disk()[e.path]! }
-    if (e.path === BM_CONFIG) return { value: JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` }, brain: { path: '/home/max/notes/brain/' } } }) }
-    if (e.path === BRAIN_FILE) return { value: world.brain ?? '' }
-    if (e.path.endsWith('/.claude-plugin/icon-64.png')) {
-      if (world.noIcon || e.as !== 'bytes') throw new Error(`ENOENT: ${e.path}`)
+    const path = posix(e.path)
+    await world.beforeRead?.(path)
+    if (path in disk()) return { value: disk()[path]! }
+    if (path === BM_CONFIG) return { value: JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` }, brain: { path: '/home/max/notes/brain/' } } }) }
+    if (path === BRAIN_FILE) return { value: world.brain ?? '' }
+    if (path.endsWith('/.claude-plugin/icon-64.png')) {
+      if (world.noIcon || e.as !== 'bytes') throw new Error(`ENOENT: ${path}`)
       return { value: { base64: ICON } }
     }
-    return e.path.endsWith('builder.md')
+    return path.endsWith('builder.md')
       ? { value: '---\nname: builder\nmodel: opus\n---\nbody' }
       : { value: world.garbled ? '{"feature":"al' : JSON.stringify(world.file ?? {}) }
   })
   on('fs.write', async (_, e) => {
-    await world.beforeWrite?.(e.path)
-    seen.writes.push(e.path)
-    if (e.path.endsWith('.json')) disk()[e.path] = e.text
+    const path = posix(e.path)
+    await world.beforeWrite?.(path)
+    seen.writes.push(path)
+    if (path.endsWith('.json')) disk()[path] = e.text
     return { value: undefined }
   })
   if (world.panes) on('ui.panes', () => ({ value: world.panes ?? [] }))
@@ -2249,10 +2260,10 @@ test('with no brain project in Basic Memory\'s config the state file is read fro
   on('ui.status', () => ({ value: undefined }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('process.run', (_, e) => (e.argv.join(' ') === 'printenv HOME' ? run(`${HOME}\n`) : gitDir(_, e)))
-  on('fs.exists', (_, e) => ({ value: e.path === BM_CONFIG || e.path.endsWith('/brain/.kitsune/state.json') }))
+  on('fs.exists', (_, e) => ({ value: posix(e.path) === BM_CONFIG || posix(e.path).endsWith('/brain/.kitsune/state.json') }))
   on('fs.read', (_, e) => {
-    read.push(e.path)
-    return { value: e.path === BM_CONFIG ? JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` } } }) : JSON.stringify(BRAIN) }
+    read.push(posix(e.path))
+    return { value: posix(e.path) === BM_CONFIG ? JSON.stringify({ projects: { main: { path: `${HOME}/basic-memory` } } }) : JSON.stringify(BRAIN) }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
