@@ -37,7 +37,7 @@ It installs the Homebrew packages, `uv` and Basic Memory, adds this checkout as 
 
 - [`claude/CLAUDE.md`](claude/CLAUDE.md): global instructions, about 30 lines. Everything detailed is a rule.
 - [`claude/rules/`](claude/rules): always-on `output.md`, `simplicity.md`, `git.md`, `docs.md`, `brain.md`, `testing.md`, `writing.md`. Path-scoped, loaded only when matching files are touched: `csharp.md`, `dart.md`, `flutter-ui.md`, `shell.md`, `typescript.md`, `vue.md`, `web-interface.md`.
-- [`claude/settings.json`](claude/settings.json): model, output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
+- [`claude/settings.json`](claude/settings.json): model, advisor model (the model the session asks for a second opinion at decision points), output style, `enabledPlugins`, `extraKnownMarketplaces` (this repo as marketplace `ranger`), and the `permissions.allow` list for unattended runs. No hooks: they live in the plugin.
 - [`claude/docs/loop-engineering.md`](claude/docs/loop-engineering.md): the rule for unattended loops. [`claude/prompts/`](claude/prompts): paste-in prompt snippets.
 
 ## Setup
