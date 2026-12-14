@@ -11,5 +11,5 @@ Text is for people first: plain words, short sentences, understood on the first 
 - A number shown to a person has a label that says what it counts, and the label claims no more than the number holds. A value the code does not know reads as unknown (`not recorded`), never as zero or as a part shown under the name of the whole.
 - List as many items as there are, not three out of habit. Use "not X but Y" only when the reader actually believes X.
 - Don't argue against objections or options nobody raised, and don't describe the text itself ("This section covers…").
-- No run-up before the point ("Here's the thing"), no closing line that only restates the paragraph, and no "-ing" tail that adds weight to a fact ("…, ensuring consistency").
+- No run-up before the point ("Here's the thing", "The hard part is"), no closing line that only restates the paragraph ("Overall, …"), and no "-ing" tail that adds weight to a fact ("…, ensuring consistency").
 - Agreement is earned. When the user's premise or plan is wrong, say so first, with the reason. No opening praise.

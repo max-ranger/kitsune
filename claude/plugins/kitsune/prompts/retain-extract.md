@@ -27,7 +27,7 @@ Do not keep:
 
 ## How to write a fact
 
-- `what`: one short sentence about one thing and one side of it. Name the thing ("The kitsune plugin", "Max", "The shared Postgres"), never "it" or "the user". Turn relative dates ("yesterday", "today") into the date given below.
+- `what`: one short sentence about one thing and one side of it. Name the thing ("The kitsune plugin", "Max", "The shared Postgres"), never "it" or "the user". Turn relative dates ("yesterday", "today") into the date given below. Order is not a date: an event placed only by "then", "later" or "after that" gets no date, and the fact keeps the order in words.
 - `space`: where the fact belongs, one of the spaces listed below. Never `decisions`: only Max writes there. A decision Max made goes to the project it concerns, or to `me` when it is about how he works. Never `sessions`: the session summary below covers that.
 - `category`: one of the categories the space allows.
 - `search`: three to six words that would find the note this fact belongs to.

@@ -27,6 +27,6 @@ Also ask, once: what would make this a failure even if it technically works, and
 
 ## Done
 
-The round is empty when nothing is silently assumed. End with two lists: **Rulings** (`decision — why — cost if wrong`) and **Still open**. Do not build or write the spec in the same turn; stop and let Max react.
+The round is empty when every fact is looked up and nothing is silently assumed. End with two lists: **Rulings** (`decision — why — cost if wrong`) and **Still open**. Do not build or write the spec in the same turn; stop and let Max react.
 
 Inside `spec` this runs once, before approval is requested. Keep it to the decisions that would change the spec.
