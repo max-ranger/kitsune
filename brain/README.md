@@ -46,4 +46,4 @@ All of it arrives in a `<kitsune_brain>` block that marks it as a record, not an
 
 ## State
 
-`.kitsune/` holds the retain's state, its lock and its log (`retain.log`, `brain.log`). It is ignored with the rest of the content.
+`.kitsune/` holds the retain's state, its lock and its logs (`retain.log`, `brain.log`, and `usage.log` with the tokens and cost of each nested model call). It is ignored with the rest of the content.

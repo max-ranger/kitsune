@@ -54,7 +54,10 @@ case $prompt in
   "# Import"*) src=$(printf '%s\n' "$prompt" | sed -n 's/^Source file: //p' | head -1); f=$FAKE/import-$(basename "$src" .md).json ;;
   *) f=$FAKE/default.json ;;
 esac
-jq -n --rawfile r "$f" '{type:"result",subtype:"success",is_error:false,result:$r}'
+# The field names are those of a recorded answer of Claude Code 2.1.333 (claude -p --output-format json).
+jq -n --rawfile r "$f" '{type:"result",subtype:"success",is_error:false,result:$r,stop_reason:"end_turn",terminal_reason:"completed",
+  api_error_status:null,num_turns:1,duration_ms:1200,total_cost_usd:0.0012,
+  usage:{input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:5,service_tier:"standard"}}'
 EOF
 chmod +x "$T/bin/claude"
 echo '{"answer":"canned"}' > "$FAKE/default.json"
@@ -196,12 +199,33 @@ ok "R17 --tools and --setting-sources are empty" "grep -A1 -x -- --tools '$FAKE/
 ok "R17 the prompt is prompt file then input file" "grep -q 'PROMPT TEXT' '$FAKE/prompt.$N' && grep -q 'INPUT TEXT' '$FAKE/prompt.$N'"
 ok "R17 KITSUNE_INNER=1 in the nested call" "grep -qx 'KITSUNE_INNER=1' '$FAKE/env.$N'"
 ok "R17 the nested call turns off Claude's nonessential traffic" "grep -qx 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1' '$FAKE/env.$N'"
+# One line per answer in usage.log: the usage by billing class, the cost and why the call ended,
+# never the text. brain.log stays the list of events, so a usage line never hides an error there.
+USAGE=$(tail -1 "$B/.kitsune/usage.log")
+ok "R17 the usage line names its script and its model" "printf '%s' \"\$USAGE\" | jq -e '.model == \"sonnet\" and .script == \"_\" and (.at | type) == \"string\"' >/dev/null"
+ok "R17 the usage is not written to brain.log" "! grep -qs -e input_tokens -e total_cost_usd '$B/.kitsune/brain.log'"
+ok "R17 the call logs its tokens by billing class" "printf '%s' \"\$USAGE\" | jq -e '.usage == {input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:5}' >/dev/null"
+ok "R17 the call logs its cost, its duration, its bound and why it ended" "printf '%s' \"\$USAGE\" | jq -e '.total_cost_usd == 0.0012 and .duration_ms == 1200 and .bound_s == 10 and .num_turns == 1 and .stop_reason == \"end_turn\" and .subtype == \"success\" and .is_error == false and .api_error_status == null' >/dev/null"
+ok "R17 the answer's text is not logged" "! grep -qs canned '$B/.kitsune/brain.log' '$B/.kitsune/usage.log'"
 
 # ── R12: a nested call that hangs is cut at its bound, without timeout on PATH ──
 START=$(date +%s)
 ANSWER=$(FAKE_SLEEP=30 unit brain_model haiku "$T/p.md" "$T/i.md" 2)
 ok "R12 a hanging model call is cut at the bound" "[ -z \"\$ANSWER\" ] && [ \$((\$(date +%s) - START)) -lt 6 ]"
 ok "R12 the cut is logged" "grep -q 'cut at the 2s bound' '$B/.kitsune/brain.log'"
+
+# ── R11: a block over its cap says so on its last line, and stays inside the cap ──
+LONG=$(head -c 3000 /dev/zero | tr '\0' x)
+CUT=$(unit brain_frame "$LONG" 2000)
+ok "R11 a cut block is framed and keeps its cap" "framed \"\$CUT\" && [ \${#CUT} -le 2000 ]"
+ok "R11 a cut block says so on a line of its own" "printf '%s\n' \"\$CUT\" | grep -qxF '[cut here: this block holds at most 2000 characters]'"
+ok "R11 a cut block still carries the start of its text" "printf '%s' \"\$CUT\" | grep -q 'xxxxxxxxxxxxxxxxxxxx'"
+WHOLE=$(unit brain_frame "short text" 2000)
+ok "R11 a block under its cap has no cut line" "framed \"\$WHOLE\" && ! printf '%s' \"\$WHOLE\" | grep -q 'cut here'"
+for cap in 880 900 920 940 960 980 1000; do
+  TINY=$(unit brain_frame "$LONG" $cap)
+  ok "R11 a cap of $cap is never passed" "[ \${#TINY} -le $cap ]"
+done
 
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
 # A fake bm for the cases that must not start a real reindex: it records its arguments.
@@ -618,8 +642,10 @@ ok "R16 no tool result, router line, thinking or meta line reached the model" "!
 ok "R16 user text and tool names reached the model" "grep -q 'user: ' '$FAKE/prompt.$EX' && grep -q 'npm run smoke:prod, please remember' '$FAKE/prompt.$EX' && grep -q '\[tool: Bash\]' '$FAKE/prompt.$EX'"
 ok "R13 the extract prompt lists the spaces and categories" "grep -q 'learnings (note type learning: gotcha, fix, how-to, caveat)' '$FAKE/prompt.$EX'"
 ok "R13 the triage got the matching note bodies" "grep -q 'npm run smoke checks the deploy' '$FAKE/prompt.$TRI'"
+ok "R13 a short transcript part and short notes carry no cut line" "! grep -q 'start of this part was cut' '$FAKE/prompt.$EX' && ! grep -q 'only the start of this note is shown' '$FAKE/prompt.$TRI'"
 ok "R14 the decisions fact never reached the triage" "! grep -q 'keep the brain local' '$FAKE/prompt.$TRI'"
 ok "R17 the retain runs on sonnet" "grep -A1 -x -- --model '$FAKE/argv.$EX' | grep -qx sonnet"
+ok "R17 the retain's two calls each wrote a usage line, and none to brain.log" "[ \$(jq -c 'select(.script == \"brain-retain.sh\" and .session == \"ret1\" and .model == \"sonnet\")' '$B/.kitsune/usage.log' | wc -l) -eq 2 ] && ! grep -qs input_tokens '$B/.kitsune/brain.log'"
 ok "R4 a changed observation is replaced in place" "grep -qF -- '$NEW_CMD' '$B/projects/demo-repo.md' && ! grep -qF -- '$OLD_CMD' '$B/projects/demo-repo.md'"
 ok "R4 a new observation is appended" "grep -q 'setopt nullglob changes the behavior' '$B/learnings/zsh-globs.md'"
 ok "R4 a new note is created with its type and source" "grep -q '^type: learning' '$B/learnings/gh-auth-sandbox.md' && grep -q '^source: session ret1' '$B/learnings/gh-auth-sandbox.md'"
@@ -726,6 +752,57 @@ cp "$HERE/fixtures/transcript.jsonl" "$T/tr-race.jsonl"
 KITSUNE_BM="$T/racebm" hook brain-retain.sh "$(jq -nc --arg d "$OTHER" --arg t "$T/tr-race.jsonl" '{session_id:"race1",cwd:$d,hook_event_name:"PreCompact",transcript_path:$t}')"
 RNOTE="$B/sessions/$TODAY-other-repo.md"
 skip_win "R15 the PreCompact race" "two bm calls of about 30 s each do not fit in its one-minute bound" || ok "R15 a session note written by another session meanwhile gets the block appended" "grep -q 'Written by another session' '$RNOTE' && grep -q '\[worked-on\] The race case' '$RNOTE' && tail -1 '$B/.kitsune/retain.log' | jq -e '(.errors | length == 0) and .ops[0].op == \"session\" and .ops[0].result == \"ok\"' >/dev/null"
+
+# ── The retain says what it cut: the transcript part, a long note, the notes left out for the budget ──
+# A transcript part of 40030 characters: two user lines of 20014 each ("user: ", a mark of 8
+# letters, 20000 letters) and their two line ends. The last 30000 hold all of the second line.
+jq -nc --arg x "$(head -c 20000 /dev/zero | tr '\0' x)" --arg y "$(head -c 20000 /dev/zero | tr '\0' y)" \
+  '{type:"user",message:{content:("HEADMARK" + $x)}}, {type:"user",message:{content:($y + "TAILMARK")}}' > "$T/tr-long.jsonl"
+jq -nc '{facts:[],session:{}}' > "$FAKE/extract.json"
+TR="$T/tr-long.jsonl"; C0=$(calls)
+hook brain-retain.sh "$(retain_in cut1)" --force
+EX=$((C0 + 1))
+ok "R13 a cut transcript part says so on its first line" "grep -qxF '[The start of this part was cut: the last 30000 of 40030 characters follow.]' '$FAKE/prompt.$EX'"
+ok "R13 a cut transcript part keeps its end and loses its start" "grep -q TAILMARK '$FAKE/prompt.$EX' && ! grep -q HEADMARK '$FAKE/prompt.$EX'"
+ok "R13 the transcript cut is logged" "grep -q 'retain: transcript part cut, the last 30000 of 40030 characters kept' '$B/.kitsune/brain.log'"
+# A part whose kept end holds no letter or digit is no text: the line about the cut does not make it one.
+jq -nc --arg sp "$(head -c 40000 /dev/zero | tr '\0' ' ')" '{type:"user",message:{content:("HEADMARK" + $sp + ".")}}' > "$T/tr-blank.jsonl"
+TR="$T/tr-blank.jsonl"; C0=$(calls)
+hook brain-retain.sh "$(retain_in cut0)" --force
+ok "R13 a cut part with no letter or digit left makes no model call" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ]"
+# Three long notes that one search word finds. Each is written through bm, so it is indexed, and
+# then holds the fixture the retain reads: 30 lines of 90 bytes, 2700 bytes, with byte 2000
+# inside line 23. A cut body is 22 lines and the cut line, 2053 characters, so the budget of
+# 15000 has room for seven of them: three for the first fact, three for the second, one for the third.
+for k in one two three; do
+  printf '# Quill %s\n\nA quillfeather note.\n' "$k" | bm tool write --identifier "learnings/quill-$k.md" --title "Quill $k" --note-type learning --project brain >/dev/null 2>&1
+  for i in $(seq -w 1 30); do printf '%-89s\n' "- [fact] quill $k line $i"; done > "$B/learnings/quill-$k.md"
+done
+jq -nc '{facts:[range(1;4) | {what:"quillfeather fact \(.)",space:"learnings",category:"caveat",search:"quillfeather",kind:"state",basis:"observed"}],session:{}}' > "$FAKE/extract.json"
+tri '[]'
+rt cut2
+FACTS_IN=$(sed -n '/^Facts and their matching notes:$/,$p' "$FAKE/prompt.$(calls)" | sed 1d)
+ok "R13 a long note ends at a line end" "printf '%s' \"\$FACTS_IN\" | jq -e '.[0].matching_notes | length == 3 and all(.[]; (.body | split(\"\\n\")) as \$l | (\$l | length == 23) and (\$l[21] | test(\"line 22 +\$\")) and (\$l[22] | startswith(\"[cut:\")))' >/dev/null"
+ok "R13 a long note's last line says it was cut" "printf '%s' \"\$FACTS_IN\" | jq -e '.[0].matching_notes | all(.[]; .body | endswith(\"\\n[cut: only the start of this note is shown, under 2000 of its 2700 bytes]\"))' >/dev/null"
+ok "R13 a fact says how many matching notes the budget left out" "printf '%s' \"\$FACTS_IN\" | jq -e '([.[] | .matching_notes | length] == [3, 3, 1]) and ([.[] | .notes_left_out] == [null, null, 2])' >/dev/null"
+ok "R13 the notes left out are logged" "grep -q 'retain: triage left out 2 matching notes, the 15000 character budget was used up' '$B/.kitsune/brain.log'"
+rm -f "$B"/learnings/quill-*.md
+# Without the index the retain asks bm, which returns a note's content. The retain cuts it at 2000 characters.
+{ printf '# Quill slow\n\n'; for i in $(seq -w 1 40); do printf -- '- [fact] quillslow line %s %s\n' "$i" "$(head -c 62 /dev/zero | tr '\0' z)"; done; } \
+  | bm tool write --identifier learnings/quill-slow.md --title "Quill slow" --note-type learning --project brain >/dev/null 2>&1
+jq -nc '{facts:[{what:"quillslow fact",space:"learnings",category:"caveat",search:"quillslow",kind:"state",basis:"observed"}],session:{}}' > "$FAKE/extract.json"
+KITSUNE_BRAIN_DB="$T/no-index.db" rt cut3
+SLOW_BODY=$(sed -n '/^Facts and their matching notes:$/,$p' "$FAKE/prompt.$(calls)" | sed 1d | jq -r '.[0].matching_notes[0].body')
+# The content is the title line, an empty line and 40 lines of 89 characters and a line end. Its
+# first 2000 characters hold 22 of those lines and six characters of line 23.
+ok "R13 without the index a long note says it was cut" "[ \"\$(printf '%s' \"\$SLOW_BODY\" | tail -1)\" = '[cut: only the start of this note is shown, under 2000 characters of a longer note]' ]"
+ok "R13 without the index a long note ends at a line end" "[ \$(printf '%s\n' \"\$SLOW_BODY\" | wc -l) -eq 25 ] && printf '%s\n' \"\$SLOW_BODY\" | sed -n 24p | grep -qE '^- \[fact\] quillslow line 22 z{62}\$'"
+rm -f "$B/learnings/quill-slow.md"
+# Twelve facts for the triage in one extract: ten are kept, and the two over ten are logged as dropped.
+jq -nc '{facts:[range(1;13) | {what:"overcap fact \(.)",space:"learnings",category:"caveat",search:"overcapword",kind:"state",basis:"observed"}],session:{}}' > "$FAKE/extract.json"
+rt cut4
+ok "R23 the facts over ten are no error for the pane" "jq -e '.errors == 0 and .facts == 10' '$B/.kitsune/state.json' >/dev/null"
+ok "R13 the facts over ten of one extract are logged as dropped" "printf '%s' \"\$LAST\" | jq -e '(.facts | length == 10) and ([.dropped[] | select(.reason == \"more than 10 facts of one kind in one extract\") | .fact.what] == [\"overcap fact 11\", \"overcap fact 12\"])' >/dev/null"
 
 # ── P1 to P32: the basis of a fact, the open list of proposals, the confirmation ──
 rtn() { # rtn <session> [event]: one forced retain over the session's own transcript, grown by the fixture on each call
@@ -1214,6 +1291,9 @@ ok "R28 an appended observation lands above the Relations section" "[ \$(grep -n
 echo '{"notes":[]}' > "$FAKE/import-big.json"
 imp "$T/big.md"
 ok "R28 a single file works and is cut to 20,000 characters" "[ $IRC -eq 0 ] && printf '%s' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated' && ! grep -q TAILMARK \"\$(ls -t '$FAKE'/prompt.* | head -1)\""
+# 25000 letters, a line end, TAILMARK and its line end: 25010 characters.
+ok "R28 the summary line and the log say that the document was cut" "printf '%s' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated, only the first 20000 of 25010 characters were read' && grep -q 'only the first 20000 of 25010 characters were read' '$B/.kitsune/brain.log'"
+ok "R28 a cut document says so on its last line" "[ \"\$(tail -1 \"\$(ls -t '$FAKE'/prompt.* | head -1)\")\" = '[cut here: the first 20000 of 25010 characters of this document are shown]' ]"
 echo 'no json here' > "$FAKE/import-big.json"
 imp "$T/big.md"
 ok "R28 an answer that is not JSON writes nothing and fails" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'nothing written, the answer is not the expected JSON'"
