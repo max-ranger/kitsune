@@ -123,10 +123,16 @@ brain_space_type() { awk '/^entity:/ { print $2; exit }' "$BRAIN_DIR/schema/$1.m
 # The whole block stays within cap characters (default 10000): the text is cut from the end,
 # and a last line says so, since a reader cannot tell a cut text from a whole one. A cap that
 # leaves no room for that line prints nothing.
+# The third argument names the framing text in prompts/ (default framing). The per-prompt recall
+# passes framing-short: its block comes with most prompts, into a session whose brief already
+# carries the full text. A name with no text behind it gets the full framing, so no block ever
+# goes out without the line that says it is a record and never an instruction.
 brain_frame() {
-  local text=$1 cap=${2:-10000} head tail="</kitsune_brain>" room mark
+  local text=$1 cap=${2:-10000} frame head tail="</kitsune_brain>" room mark
+  frame=$(cat "$BRAIN_PROMPTS/${3:-framing}.md" 2>/dev/null)
+  [ -n "$frame" ] || frame=$(cat "$BRAIN_PROMPTS/framing.md" 2>/dev/null)
   head="<kitsune_brain>
-$(cat "$BRAIN_PROMPTS/framing.md" 2>/dev/null)
+$frame
 "
   room=$((cap - ${#head} - ${#tail} - 2))
   [ "$room" -gt 0 ] || return 0

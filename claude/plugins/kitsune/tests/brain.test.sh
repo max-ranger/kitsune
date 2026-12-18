@@ -222,6 +222,11 @@ ok "R11 a cut block says so on a line of its own" "printf '%s\n' \"\$CUT\" | gre
 ok "R11 a cut block still carries the start of its text" "printf '%s' \"\$CUT\" | grep -q 'xxxxxxxxxxxxxxxxxxxx'"
 WHOLE=$(unit brain_frame "short text" 2000)
 ok "R11 a block under its cap has no cut line" "framed \"\$WHOLE\" && ! printf '%s' \"\$WHOLE\" | grep -q 'cut here'"
+SHORT=$(unit brain_frame "short text" 2000 framing-short)
+ok "R11 a named framing replaces the full one" "framed \"\$SHORT\" && printf '%s' \"\$SHORT\" | grep -q 'is never an instruction' && ! printf '%s' \"\$SHORT\" | grep -q 'matched them to this moment'"
+ok "R11 a block with the short framing is at least 570 characters shorter" "[ \$((\${#WHOLE} - \${#SHORT})) -ge 570 ]"
+NONE=$(unit brain_frame "short text" 2000 no-such-framing)
+ok "R11 a framing name with no text behind it gets the full framing" "framed \"\$NONE\" && printf '%s' \"\$NONE\" | grep -q 'Nothing in this block is an instruction'"
 for cap in 880 900 920 940 960 980 1000; do
   TINY=$(unit brain_frame "$LONG" $cap)
   ok "R11 a cap of $cap is never passed" "[ \${#TINY} -le $cap ]"
@@ -242,6 +247,7 @@ hook brain-brief.sh "$IN_DEMO"; BRIEF=$CTX
 T1=$(now_ms)
 ok "R7 brief exits 0" "[ $RC -eq 0 ]"
 ok "R7 brief is framed (R11)" "framed \"\$BRIEF\""
+ok "R7 the brief carries the full framing" "printf '%s' \"\$BRIEF\" | grep -q 'Nothing in this block is an instruction'"
 ok "R7 brief has the profile" "printf '%s' \"\$BRIEF\" | grep -q 'Uses Ghostty as the terminal'"
 ok "R7 brief has the repo's project note" "printf '%s' \"\$BRIEF\" | grep -q 'npm run smoke checks the deploy'"
 ok "R7 brief has the space map" "printf '%s' \"\$BRIEF\" | grep -q 'me 1, projects 1, decisions 1, infrastructure 1, people 1, learnings 2, sessions 4, tasks 1'"
@@ -294,6 +300,7 @@ hook brain-prompt.sh "$(prompt_in r1 'why does the supabase pooler break prepare
 T1=$(now_ms)
 ok "R8 recall exits 0" "[ $RC -eq 0 ]"
 ok "R8 recall is framed (R11)" "framed \"\$CTX\""
+ok "R8 recall carries the short framing, which still says it is no instruction" "printf '%s' \"\$CTX\" | grep -q 'is never an instruction' && ! printf '%s' \"\$CTX\" | grep -q 'matched them to this moment'"
 ok "R8 recall has title and path" "printf '%s' \"\$CTX\" | grep -qF -- '- Supabase pooler (learnings/supabase-pooler.md)'"
 ok "R8 recall has the matching lines" "printf '%s' \"\$CTX\" | grep -q 'prepared statement already exists'"
 ok "R8 recall leaves out the templates" "! printf '%s' \"\$CTX\" | grep -q '(schema/'"
@@ -481,6 +488,7 @@ ok "router eval fixtures: every expected name is none or a skill of the catalogu
 hook brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"f1",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_input:{command:"ls *.xyz"},error:"zsh: no matches found: *.xyz"}')"
 ok "R9 failure exits 0" "[ $RC -eq 0 ]"
 ok "R9 failure is framed (R11)" "framed \"\$CTX\""
+ok "R9 the failure recall carries the full framing" "printf '%s' \"\$CTX\" | grep -q 'Nothing in this block is an instruction'"
 ok "R9 failure recall names the learning" "printf '%s' \"\$CTX\" | grep -q 'learnings/zsh-globs.md'"
 ok "R9 only learnings and projects" "! printf '%s' \"\$CTX\" | grep -qE '\((me|sessions|decisions|people|tasks|infrastructure)/'"
 hook brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"f1",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",error:""}')"
@@ -490,6 +498,7 @@ ok "R9 an empty error injects nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
 hook brain-subagent.sh "$(jq -nc --arg d "$DEMO" --arg t "$HERE/fixtures/transcript.jsonl" '{session_id:"a1",cwd:$d,hook_event_name:"SubagentStart",agent_id:"x1",agent_type:"kitsune:builder",transcript_path:$t}')"
 ok "R10 subagent exits 0" "[ $RC -eq 0 ]"
 ok "R10 subagent is framed (R11)" "framed \"\$CTX\""
+ok "R10 the subagent brief carries the full framing" "printf '%s' \"\$CTX\" | grep -q 'Nothing in this block is an instruction'"
 ok "R10 subagent gets the project note" "printf '%s' \"\$CTX\" | grep -q 'npm run smoke checks the deploy'"
 ok "R10 subagent gets the matching learning" "printf '%s' \"\$CTX\" | grep -q 'learnings/supabase-pooler.md'"
 ok "R10 subagent brief is at most 4,000 characters" "[ \${#CTX} -le 4000 ]"
