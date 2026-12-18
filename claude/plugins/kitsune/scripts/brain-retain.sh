@@ -100,7 +100,7 @@ write_pane_state() {
   done
   old=$(jq -c '.recent // [] | if type == "array" then . else [] end' "$BRAIN_STATE/state.json" 2>/dev/null); [ -n "$old" ] || old='[]'
   jq -nc --arg s "$BRAIN_SESSION" --arg ev "$BRAIN_EVENT" --argjson f "$(jq length <<< "$FACTS")" --argjson o "$OPS_LOG" \
-    --argjson e "$(jq length <<< "$ERRORS")" --argjson d "$(jq '[.[] | select((.reason // "") | IN("id not in the open list", "confirmed is not a list", "rejected is not a list", "open list over 20 proposals, oldest dropped", "repeats verdict without a note path") | not)] | length' <<< "$DROPPED")" --argjson n "$notes" --argjson old "$old" '
+    --argjson e "$(jq length <<< "$ERRORS")" --argjson d "$(jq '[.[] | select((.reason // "") | IN("id not in the open list", "confirmed is not a list", "rejected is not a list", "open list over 20 proposals, oldest dropped", "repeats verdict without a note path", "more than 10 facts of one kind in one extract") | not)] | length' <<< "$DROPPED")" --argjson n "$notes" --argjson old "$old" '
     (now | todate) as $at
     | {at: $at, session: $s, event: $ev, facts: $f, ops: ($o | map(select(.result == "ok")) | length), errors: ($e + $d), notes: $n,
        recent: (([$o[] | select(.result == "ok") | {at: $at, op, path}] | reverse) + $old | .[:5])}' \
@@ -144,12 +144,22 @@ if [ "$NEW" -gt 0 ]; then
        else [] end) as $parts
     | select($parts | length > 0)
     | "\($who): \($parts | join("\n"))"' < "$WORK/lines" 2>/dev/null \
-    | brain_strip | perl -CSD -0777 -ne 'print length($_) > 30000 ? substr($_, -30000) : $_' > "$WORK/delta"
+    | brain_strip > "$WORK/delta-all"
+  # A part over 30000 characters keeps its end. The cut is logged, and a line above the part says
+  # so in the extract's input. The line is not part of delta, which decides whether there is text.
+  CHARS=$(perl -CSD -0777 -ne 'print length($_)' < "$WORK/delta-all"); CUT_LINE=""
+  if [ "${CHARS:-0}" -gt 30000 ]; then
+    brain_log "retain: transcript part cut, the last 30000 of $CHARS characters kept"
+    CUT_LINE="[The start of this part was cut: the last 30000 of $CHARS characters follow.]"
+    perl -CSD -0777 -ne 'print substr($_, -30000)' < "$WORK/delta-all" > "$WORK/delta"
+  else
+    mv "$WORK/delta-all" "$WORK/delta"
+  fi
 
   if [ -s "$WORK/delta" ] && grep -q '[[:alnum:]]' "$WORK/delta"; then
     { echo "Date: $DATE"; echo "Repo: $BRAIN_REPO"; echo; echo "Spaces:"; printf '%s' "$SPACES"
       if [ "$PROPOSALS" != '[]' ]; then echo; echo "Open proposals:"; jq -r '.[] | "\(.id): \(.what)"' <<< "$PROPOSALS"; fi
-      echo; echo "Transcript:"; cat "$WORK/delta"; } > "$WORK/extract-input"
+      echo; echo "Transcript:"; if [ -n "$CUT_LINE" ]; then echo "$CUT_LINE"; fi; cat "$WORK/delta"; } > "$WORK/extract-input"
     BOUND=120; [ "$SHORT" = 1 ] && BOUND=40
     ANSWER=$(brain_model sonnet "$BRAIN_PROMPTS/retain-extract.md" "$WORK/extract-input" "$BOUND")
     if [ -z "$ANSWER" ]; then
@@ -162,10 +172,11 @@ if [ "$NEW" -gt 0 ]; then
     else
       # The split by basis, the one place it happens. For the triage: `max`, or `observed` for any
       # category but `next`. Everything else is held back and never joins NEWFACTS, PENDING or FACTS.
-      # Each group is cut to ten on its own (P29), then the basis is removed. A fact for the triage
+      # Each group is cut to ten on its own (P29), then the basis is removed. The facts over ten
+      # are logged as dropped. A fact for the triage
       # keeps its correction mark, true only for the boolean true with the basis max, and the
       # mark travels with it through the queue. A held-back fact drops it.
-      { IFS= read -r FORTRIAGE; IFS= read -r HELD; } < <(printf '%s' "$EXTRACT" | jq -c '
+      { IFS= read -r FORTRIAGE; IFS= read -r HELD; IFS= read -r OVER; } < <(printf '%s' "$EXTRACT" | jq -c '
         [.facts[] | select(type == "object" and (.what | type) == "string" and (.space | type) == "string")
           | {what, space, category: (.category // "context"), search: (.search // .what), kind: (.kind // "state"), basis,
              correction: (.correction == true and .basis == "max")}]
@@ -173,7 +184,11 @@ if [ "$NEW" -gt 0 ]; then
           # a held-back text is one line wherever it is written (P33)
           def one: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
           (map(select(ok)) | .[:10] | map(del(.basis))),
-          (map(select(ok | not) | .what |= one | select(.what != "")) | .[:10] | map(del(.basis, .correction)))')
+          (map(select(ok | not) | .what |= one | select(.what != "")) | .[:10] | map(del(.basis, .correction))),
+          ((map(select(ok)) | .[10:]) + (map(select(ok | not) | .what |= one | select(.what != "")) | .[10:]))')
+      if [ -n "$OVER" ] && [ "$OVER" != '[]' ]; then
+        DROPPED=$(jq -c --argjson o "$OVER" '. + [$o[] | {reason: "more than 10 facts of one kind in one extract", fact: .}]' <<< "$DROPPED")
+      fi
       # confirmed and rejected: only an id of the open list counts, anything else is logged. An id
       # in both lists is rejected (P19).
       IDS=$(printf '%s' "$EXTRACT" | jq -c --argjson open "$PROPOSALS" '
@@ -270,6 +285,16 @@ if [ "$FACTS" = "[]" ]; then save_state "$TOTAL" '[]'; log_run; exit 0; fi
 BUDGET=15000
 FALLBACK_LEFT=60   # seconds of slow bm searches for the whole triage
 TRIAGE_FACTS='[]'
+LEFT_OUT=0
+# note_head <file>: the note's first 2000 bytes for the triage. A longer note ends at the last
+# line end inside them, and a last line says how much of it is shown, so the model knows it has
+# not read all of it.
+note_head() {
+  local size; size=$(wc -c < "$1" | tr -d ' ')
+  if [ "${size:-0}" -le 2000 ]; then cat "$1"; return; fi
+  head -c 2000 "$1" | perl -0777 -pe 's/[^\n]*\z//'
+  printf '[cut: only the start of this note is shown, under 2000 of its %s bytes]\n' "$size"
+}
 while IFS= read -r fact; do
   q=$(jq -r '.search' <<< "$fact")
   # The full-text index first (about 10 ms), Basic Memory's own search only when it finds nothing.
@@ -281,14 +306,18 @@ while IFS= read -r fact; do
     cand=$(jq -r '.[].file_path' <<< "$fast" | while IFS= read -r fp; do
       [[ $fp == *..* || $fp == /* ]] && continue
       [ -f "$BRAIN_DIR/$fp" ] || continue
-      jq -nc --arg p "$fp" --arg b "$(head -c 2000 "$BRAIN_DIR/$fp")" '{path: $p, body: $b}'
+      jq -nc --arg p "$fp" --arg b "$(note_head "$BRAIN_DIR/$fp")" '{path: $p, body: $b}'
     done | jq -sc 'map(select(.path | test("^schema/|^sessions/|^README\\.md$") | not)) | .[:3]' 2>/dev/null)
     [ -n "$cand" ] || cand='[]'
   fi
   if [ "$cand" = '[]' ] && [ "$FALLBACK_LEFT" -gt 0 ]; then
     fb=$(( FALLBACK_LEFT < 10 ? FALLBACK_LEFT : 10 )); t0=$(date +%s)
     cand=$(brain_search "$q" 8 "$fb" | jq -c '[.results[]? | select((.file_path // "") | test("^schema/|^sessions/|^README\\.md$") | not)
-      | {path: .file_path, body: ((.content // "")[:2000])}] | .[:3]' 2>/dev/null)
+      | (.content // "") as $c
+      # A long note ends at the last line end inside its first 2000 characters. bm cuts the content
+      # itself at 4000, so the whole length is not known here and the line does not name one.
+      | {path: .file_path, body: (if ($c | length) > 2000
+          then ($c[:2000] | sub("[^\n]*\\z"; "")) + "[cut: only the start of this note is shown, under 2000 characters of a longer note]" else $c end)}] | .[:3]' 2>/dev/null)
     FALLBACK_LEFT=$(( FALLBACK_LEFT - ($(date +%s) - t0) ))
   fi
   matches=$(jq -c --argjson b "$BUDGET" '
@@ -296,8 +325,14 @@ while IFS= read -r fact; do
   [ -n "$matches" ] || matches='[]'
   BUDGET=$((BUDGET - $(jq '[.[].body | length] | add // 0' <<< "$matches")))
   [ "$BUDGET" -lt 0 ] && BUDGET=0
-  TRIAGE_FACTS=$(jq -c --argjson f "$fact" --argjson m "$matches" '. + [$f + {matching_notes: $m}]' <<< "$TRIAGE_FACTS")
+  # Notes that matched but did not fit the budget: the fact says how many, and the run logs the sum.
+  left=$(( $(jq length <<< "${cand:-[]}" 2>/dev/null || echo 0) - $(jq length <<< "$matches") ))
+  [ "$left" -gt 0 ] 2>/dev/null || left=0
+  LEFT_OUT=$((LEFT_OUT + left))
+  TRIAGE_FACTS=$(jq -c --argjson f "$fact" --argjson m "$matches" --argjson n "$left" \
+    '. + [$f + {matching_notes: $m} + (if $n > 0 then {notes_left_out: $n} else {} end)]' <<< "$TRIAGE_FACTS")
 done < <(jq -c '.[]' <<< "$FACTS")
+[ "$LEFT_OUT" -gt 0 ] && brain_log "retain: triage left out $LEFT_OUT matching notes, the 15000 character budget was used up"
 { echo "Date: $DATE"; echo "Source for each observation: $SOURCE"; echo; echo "Spaces:"; printf '%s' "$SPACES"
   echo; echo "Facts and their matching notes:"; jq . <<< "$TRIAGE_FACTS"; } > "$WORK/triage-input"
 ANSWER=$(brain_model sonnet "$BRAIN_PROMPTS/retain-triage.md" "$WORK/triage-input" 180)

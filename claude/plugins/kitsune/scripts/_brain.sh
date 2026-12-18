@@ -120,15 +120,23 @@ brain_bm() {
 brain_space_type() { awk '/^entity:/ { print $2; exit }' "$BRAIN_DIR/schema/$1.md" 2>/dev/null; }
 
 # brain_frame <text> [cap]: wraps brain content in the <kitsune_brain> block (R11).
-# The whole block stays within cap characters (default 10000): the text is cut from the end.
+# The whole block stays within cap characters (default 10000): the text is cut from the end,
+# and a last line says so, since a reader cannot tell a cut text from a whole one. A cap that
+# leaves no room for that line prints nothing.
 brain_frame() {
-  local text=$1 cap=${2:-10000} head tail="</kitsune_brain>" room
+  local text=$1 cap=${2:-10000} head tail="</kitsune_brain>" room mark
   head="<kitsune_brain>
 $(cat "$BRAIN_PROMPTS/framing.md" 2>/dev/null)
 "
   room=$((cap - ${#head} - ${#tail} - 2))
   [ "$room" -gt 0 ] || return 0
-  [ "${#text}" -gt "$room" ] && text=${text:0:$room}
+  if [ "${#text}" -gt "$room" ]; then
+    mark="
+[cut here: this block holds at most $cap characters]"
+    room=$((room - ${#mark}))
+    [ "$room" -gt 0 ] || return 0
+    text=${text:0:$room}$mark
+  fi
   printf '%s\n%s\n%s' "$head" "$text" "$tail"
 }
 
@@ -146,13 +154,27 @@ brain_strip() {
   perl -0777 -pe 's{<kitsune_brain>.*?</kitsune_brain>}{}gs; s{<kitsune_router>.*?</kitsune_router>}{}gs; s{<system-reminder>.*?</system-reminder>}{}gs; s{<(bash-input|bash-stdout|bash-stderr|local-command-stdout)>.*?</\1>}{}gs'
 }
 
+# brain_usage <alias> <bound>: reads a claude -p JSON answer on stdin and appends one JSON line to
+# brain/.kitsune/usage.log: the call's tokens by billing class, its cost and why it ended, never
+# its text. A file of its own, so brain.log stays the list of events and errors. A field this
+# Claude Code version does not print reads as null. Nothing when the answer is not a JSON object.
+brain_usage() {
+  [ -n "${BRAIN_STATE:-}" ] && [ -d "$BRAIN_STATE" ] || return 0
+  jq -c --arg s "$(basename "$0")" --arg id "${BRAIN_SESSION:-}" --arg m "$1" --argjson b "$2" 'if type == "object" then
+    {at: (now | todate), script: $s, session: $id, model: $m, bound_s: $b,
+     is_error, subtype, stop_reason, terminal_reason, api_error_status, num_turns, duration_ms, total_cost_usd,
+     usage: (.usage | if type == "object" then {input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens} else null end)}
+    else empty end' >> "$BRAIN_STATE/usage.log" 2>/dev/null
+  return 0
+}
+
 # brain_model <alias> <prompt-file> <input-file> <seconds>: one nested claude -p call on the
 # session's login. No tools, no settings sources (so no plugin hook fires inside it), no
 # session persistence, one turn, KITSUNE_INNER=1 as a second guard. Runs from the temp
 # folder so no project's CLAUDE.md is read. CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 keeps
 # the update check and the telemetry out of the call: measured on Claude Code 2.1.312, they held
 # a Haiku call for 3 to 5 s before the request went out, past the router's 6 s bound every time.
-# Prints the answer text, nothing on error or timeout.
+# Prints the answer text, nothing on error or timeout. Each answer adds one line to usage.log.
 brain_model() {
   local alias=$1 pf=$2 inf=$3 secs=$4 cl prompt out rc
   cl=$(command -v claude 2>/dev/null)
@@ -165,6 +187,7 @@ $(cat "$inf")"
     --model "$alias" --output-format json --max-turns 1 --no-session-persistence \
     --tools "" --setting-sources "" --disable-slash-commands </dev/null 2>/dev/null)
   rc=$?
+  printf '%s' "$out" | brain_usage "$alias" "$secs"
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 124 ]; then brain_log "model $alias: cut at the ${secs}s bound"; else brain_log "model $alias: exit $rc"; fi
     return 0

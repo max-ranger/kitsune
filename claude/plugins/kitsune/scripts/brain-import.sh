@@ -63,14 +63,19 @@ existing() {
 }
 
 import_one() {
-  local file=$1 abs answer notes written=0 updated=0 refused=0 errors=0 op p why title tags meta msg rc body lines
+  local file=$1 abs answer notes written=0 updated=0 refused=0 errors=0 op p why title tags meta msg rc body lines chars cut=""
   abs="$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")"
   # Windows: name the source as C:/... on purpose. Git Bash would rewrite /c/... that way anyway
   # on its way into bm, and only for some arguments.
   command -v cygpath >/dev/null 2>&1 && abs=$(cygpath -m "$abs")
   { echo "Date: $DATE"; echo "Source file: $abs"; echo; echo "## Templates"; printf '%s' "$TEMPLATES"
     echo; echo "## Existing notes"; echo; existing; echo; echo "## The document"; echo
-    perl -CSD -0777 -ne 'print length($_) > 20000 ? substr($_, 0, 20000) : $_' "$file"; } > "$WORK/input"
+    # A document over 20000 characters is read up to there. A last line says so to the model,
+    # and the summary line and the log say so to the person.
+    perl -CSD -0777 -ne 'my $n = length($_); print $n > 20000
+      ? substr($_, 0, 20000) . "\n[cut here: the first 20000 of $n characters of this document are shown]\n" : $_' "$file"; } > "$WORK/input"
+  chars=$(perl -CSD -0777 -ne 'print length($_)' "$file")
+  [ "${chars:-0}" -gt 20000 ] && cut=", only the first 20000 of $chars characters were read"
   answer=$(brain_model sonnet "$BRAIN_PROMPTS/import.md" "$WORK/input" 120)
   notes=$(printf '%s' "$answer" | brain_json | jq -c '.notes | select(type == "array") | map(select(type == "object"))' 2>/dev/null)
   if [ -z "$notes" ]; then
@@ -122,6 +127,7 @@ $lines"); rc=$?
   [ "$refused" -gt 0 ] && msg+=", $refused refused"
   [ "$errors" -gt 0 ] && { msg+=", $errors failed"; RC=1; }
   [ "$DRY" = 1 ] && msg="dry run, $msg"
+  msg+=$cut
   echo "$abs: $msg"
   brain_log "import $abs: $msg"
 }
