@@ -11,7 +11,6 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 | Verify, boot and smoke | `sonnet` | high | terminal work, where Sonnet leads, and the last judgment before the ship |
 | Ship (`/pr`) | `sonnet` | medium | mechanical |
 | Retro after a merge | `opus` | high | judgment, fresh context |
-| Classification inside the mod | `haiku` | default | cheapest |
 | Brain retain (the Stop and PreCompact hook, nested `claude -p`) | `sonnet` | default | judging facts against notes needs care, and it runs in the background |
 | Brain import (`brain-import.sh`) | `sonnet` | default | turns documents into notes of the brain's shape |
 | Brain consolidation (`/kitsune:brain consolidate`) | `sonnet` | default | the same triage as the retain, over one space |
