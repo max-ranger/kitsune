@@ -24,7 +24,7 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 ## Also ported (2026-11-09)
 
-- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `fe2a6ddba4b05af7a0acced50cc207bcc97ec001` (after v1.3.2, 2026-12-11, ported at `c58c4bb`, re-reviewed 2026-12-13): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`.
+- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `fe2a6ddba4b05af7a0acced50cc207bcc97ec001` (after v1.3.2, 2026-12-11, ported at `c58c4bb`, re-reviewed 2026-12-13): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`. `prompts/framing-short.md` is that wrapper shortened for the per-prompt recall.
 
 ## Vendored outside this folder
 

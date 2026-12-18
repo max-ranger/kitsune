@@ -3,6 +3,8 @@
 # Recall: a prompt of five words or more that is not a slash command brings up to six
 # notes found by search on the prompt, each as title, path and up to three matching
 # lines. A note injected in this session is not injected again for ten prompts. No model call.
+# The block carries the short framing (prompts/framing-short.md), since the session's brief
+# already carries the full one.
 # The fast index answers first. Basic Memory's own search runs only when the index finds
 # nothing or fails, and it is bounded at four seconds so the hook stays under five (R8).
 # The fast index applies the floor here only (F1 to F13): a note that holds too little of the
@@ -32,7 +34,7 @@ case $PROMPT in
             | select(.file_path as $p | $seen | index($p) | not)) | .[:6]' 2>/dev/null)
       if [ -n "$HITS" ] && [ "$HITS" != "[]" ]; then
         RECALL=$(brain_frame "Notes that match the prompt:
-$(brain_hits "$HITS")" 5000)
+$(brain_hits "$HITS")" 5000 framing-short)
         printf '%s' "$HITS" | jq -r --arg n "$N" '.[] | "\($n)\t\(.file_path)"' >> "$SEEN"
       fi
     fi
