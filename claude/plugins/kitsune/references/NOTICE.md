@@ -1,8 +1,8 @@
 # Vendored references
 
 Cherry-picked from **addyosmani/agent-skills** (MIT, Copyright (c) 2025 Addy Osmani),
-pinned at commit `57d90c8b288b6d87787e6451f24af6e095ef4488` (v0.6.19, 2026-12-02). First reviewed
-2026-10-08 at `1401c8b`, re-reviewed 2026-12-13. Re-sync deliberately against a re-reviewed commit; never auto-fetch.
+pinned at commit `6d9652ef3c1d10676d2bd61284e66c86cd3c6b41` (v0.6.20, 2026-12-19). First reviewed
+2026-10-08 at `1401c8b`, re-reviewed 2026-12-20. Re-sync deliberately against a re-reviewed commit; never auto-fetch.
 
 - `definition-of-done.md` — the standing bar every change clears (verbatim).
 - `spec-template.md` — the SPEC skeleton distilled from `skills/spec-driven-development`.
@@ -14,31 +14,31 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 ## Also cherry-picked (2026-10-12)
 
-- **obra/superpowers** (MIT, Jesse Vincent), commit `522986dabe61efd8bee711a6ffe30df679cf6195` (v7.1.0, 2026-12-11, taken at v7.0.0 `bb92a77`, re-reviewed 2026-12-13): `writing-good-tests.md` (distilled), the claims-and-evidence table in `definition-of-done.md`, the plan additions in `plan-template.md`, the builder check in `interview-method.md`, two clauses in `agents/verifier.md`, the three-failed-fixes bound, the ruling format.
-- **dotnet/skills** (MIT, Copyright (c) .NET Foundation and Contributors), commit `11b7f5ffa8d773555ec100c3a615a33aed62af3c` (2026-12-11, added 2026-10-18 at `10d85e2`, re-reviewed 2026-12-13): `writing-for-baseline-delta.md` (verbatim from `.agents/skills/improve-skill-quality/references/`; the PR numbers it cites are dotnet/skills PRs). The rules for writing a skill that beats the same model without it.
-- **mattpocock/skills** (MIT, Matt Pocock), commit `8497ce434abe59d36dc159ef47d46b4f84912c4f` (2026-12-12, taken at v1.3.1 `49dd158`, re-reviewed 2026-12-13): `skills/grill` (the rounds format of `grilling`), `skills/diagnosing-bugs` (distilled from `diagnosing-bugs`), the three module tests in `rules/simplicity.md`, the test anti-patterns, the boundary-mocking rule and the mock-drift line in `rules/testing.md`, the merge-danger section of the PR templates, the ADR offer test, the no-paths-in-specs rule.
+- **obra/superpowers** (MIT, Jesse Vincent), commit `522986dabe61efd8bee711a6ffe30df679cf6195` (v7.1.0, 2026-12-11, taken at v7.0.0 `bb92a77`, re-reviewed 2026-12-13, upstream unchanged on 2026-12-20): `writing-good-tests.md` (distilled), the claims-and-evidence table in `definition-of-done.md`, the plan additions in `plan-template.md`, the builder check in `interview-method.md`, two clauses in `agents/verifier.md`, the three-failed-fixes bound, the ruling format.
+- **dotnet/skills** (MIT, Copyright (c) .NET Foundation and Contributors), commit `33c0c744b09ba5c8c0f73b0ec12cbedbc8806412` (2026-12-18, added 2026-10-18 at `10d85e2`, re-reviewed 2026-12-20): `writing-for-baseline-delta.md` (verbatim from `.agents/skills/improve-skill-quality/references/`; the PR numbers it cites are dotnet/skills PRs). The rules for writing a skill that beats the same model without it.
+- **mattpocock/skills** (MIT, Matt Pocock), commit `6634aff3416b6cd9cc6ac825ab68349096ff35eb` (2026-12-19, taken at v1.3.1 `49dd158`, re-reviewed 2026-12-20): `skills/grill` (the rounds format of `grilling`), `skills/diagnosing-bugs` (distilled from `diagnosing-bugs`), the three module tests in `rules/simplicity.md`, the test anti-patterns, the boundary-mocking rule and the mock-drift line in `rules/testing.md`, the merge-danger section of the PR templates, the ADR offer test, the no-paths-in-specs rule.
 
 ## Also cherry-picked (2026-10-28)
 
-- **DietrichGebert/ponytail** (MIT, Dietrich Gebert), commit `5cc61361772831d090f2f4c37129580d3be692ff` (three commits after v5.4.0, 2026-12-13, taken at v5.3.2 `09c434a`, re-reviewed 2026-12-13), re-reviewed after Ponytail 5: the scope paragraph, the finish-the-change and moved-code lines and the marker form (the limit and when to upgrade) in `rules/simplicity.md`; the not-checked line in `rules/output.md`; the load pass and the marker ruling in the repo template's `docs/review.md`; the marker ruling in `agents/verifier.md`; the limits pass in `agents/reviewer.md`. Not taken: the codebase map, the band, the levels, the review output format (`docs/decisions/0021`).
+- **DietrichGebert/ponytail** (MIT, Dietrich Gebert), commit `c01848810e995f356b91dfcf5d1d24fa8c5dda67` (four commits after v5.4.0, 2026-12-14, taken at v5.3.2 `09c434a`, re-reviewed 2026-12-20), re-reviewed after Ponytail 5: the scope paragraph, the finish-the-change and moved-code lines and the marker form (the limit and when to upgrade) in `rules/simplicity.md`; the not-checked line in `rules/output.md`; the load pass and the marker ruling in the repo template's `docs/review.md`; the marker ruling in `agents/verifier.md`; the limits pass in `agents/reviewer.md`. Not taken: the codebase map, the band, the levels, the review output format (`docs/decisions/0021`).
 
 ## Also ported (2026-11-09)
 
-- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `fe2a6ddba4b05af7a0acced50cc207bcc97ec001` (after v1.3.2, 2026-12-11, ported at `c58c4bb`, re-reviewed 2026-12-13): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`. `prompts/framing-short.md` is that wrapper shortened for the per-prompt recall.
+- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `8fab6bae82c5f10056434c5b014df2dbd7fc7b5c` (four commits after v1.3.3, 2026-12-18, ported at `c58c4bb`, re-reviewed 2026-12-20): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`. `prompts/framing-short.md` is that wrapper shortened for the per-prompt recall.
 
 ## Vendored outside this folder
 
-- **emilkowalski/skill** (MIT, Copyright (c) 2026 Emil Kowalski), commit `8191efe18fc813cc77854c0b7dc10960d18130fa` (2026-12-10): `skills/emil-design-eng/SKILL.md`, upstream text except our `description`, `user-invocable: false`, the removed initial-response block, the review-format section, which we reworded to say the rule once (2026-12-10), and the two pointers to upstream's `choreograph` skill, which we replaced by its rule in words since that skill is not vendored. First taken at `ecf66bb` (2026-03-25), re-synced 2026-12-13.
-- **vercel-labs/web-interface-guidelines** (MIT), commit `434b7f91364665f2f733b310ec54809bf8f37937` (2026-10-05): `claude/rules/web-interface.md` from `command.md`, the brand-voice copy rules pruned. First taken at `e3d624b` (2026-08-17), re-synced 2026-11-10. Upstream unchanged on 2026-12-13.
-- **expo/skills** (MIT), commit `6ec5639dbb9c75b2e5ee89ff7f0b2c1c0bae9f1f` (2026-12-11): `claude/rules/flutter-ui.md`, rewritten for Flutter from Expo's native UI skills. First taken at `7ddc1f5`, re-reviewed 2026-12-13 with no text change.
+- **emilkowalski/skill** (MIT, Copyright (c) 2026 Emil Kowalski), commit `8191efe18fc813cc77854c0b7dc10960d18130fa` (2026-12-10): `skills/emil-design-eng/SKILL.md`, upstream text except our `description`, `user-invocable: false`, the removed initial-response block, the review-format section, which we reworded to say the rule once (2026-12-10), and the two pointers to upstream's `choreograph` skill, which we replaced by its rule in words since that skill is not vendored. First taken at `ecf66bb` (2026-03-25), re-synced 2026-12-13. Read to `82d613b20ae1ef6e8c1951232d8f8edabf784f95` on 2026-12-20: upstream added only a closing link to the skill's page on aiforui.dev, which we leave out, so the pin stays.
+- **vercel-labs/web-interface-guidelines** (MIT), commit `434b7f91364665f2f733b310ec54809bf8f37937` (2026-10-05): `claude/rules/web-interface.md` from `command.md`, the brand-voice copy rules pruned. First taken at `e3d624b` (2026-08-17), re-synced 2026-11-10. Upstream unchanged on 2026-12-13 and on 2026-12-20.
+- **expo/skills** (MIT), commit `759923e0f388dbdab41d014a47fbf87a74bf6621` (2026-12-17): `claude/rules/flutter-ui.md`, rewritten for Flutter from Expo's native UI skills. First taken at `7ddc1f5`, re-reviewed 2026-12-20 with no text change.
 
 ## Ideas only, no vendored text
 
 Rewritten in our own words, so there is no pin to bump. The commit is the state last read, for the next review.
 
-- **ayghri/i-have-adhd** (MIT), `658a9d0ff51e087300d864d8fa3569426337f997` (v0.5.0, 2026-12-10): `rules/output.md`, and the no-idioms clause in `rules/writing.md` (2026-11-10).
-- **blader/humanizer** (MIT), `5b35b0f0d205cdfc36fc3f07930ca5ed1751a2e3` (v4.1.0, 2026-12-12): `rules/writing.md`, including the run-up, restating-closer and "-ing" tail line (2026-11-10).
-- **affaan-m/ECC** (MIT), `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` (2026-11-19): `scripts/config-protection.sh`.
+- **ayghri/i-have-adhd** (MIT), `658a9d0ff51e087300d864d8fa3569426337f997` (v0.5.0, 2026-12-10, unchanged on 2026-12-20): `rules/output.md`, and the no-idioms clause in `rules/writing.md` (2026-11-10).
+- **blader/humanizer** (MIT), `772ddef05eaca885ea74a24eb3ff56c96a200a3b` (v5.0.2, 2026-12-20): `rules/writing.md`, including the run-up, restating-closer, staged-fragments and "-ing" tail line (2026-11-10).
+- **affaan-m/ECC** (MIT), `794513ac4b188d2bca645a9e44e258c89c8ba92e` (2026-12-19): `scripts/config-protection.sh`.
 
 ## Re-review (2026-11-10)
 
@@ -106,3 +106,39 @@ Tools and plugins that are not pinned, checked on the same day:
 
 - **Basic Memory**: the bootstrap installs the latest release, 1.1.0 on PyPI, the version the brain scripts were last fixed for. PyPI and OSV list no advisory for it.
 - **impeccable, dart-flutter, vue-skills**: installed from their marketplaces at head, so there is no pin to bump. dart-flutter and vue-skills had no commit since the fifth round. impeccable is at 4.13.8 and still reads both variables `claude/settings.json` sets, `IMPECCABLE_HOOK_QUIET` and `IMPECCABLE_NO_TELEMETRY`. Since its change of 2026-12-07 the telemetry opt-out stops only the choice ping: the roll request to `impeccable.style/api` and the update check at boot stay on, and only `IMPECCABLE_OFFLINE` stops those two. Not set here, since it also turns off the feature the roll serves. Open for Max.
+
+## Seventh review round (2026-12-20)
+
+Every source above was read again, from the commit of its last review to its head. Seventeen of twenty-two had moved. The pins above and the list below name the state read, for the next round. No license changed. Nothing was installed.
+
+State read of the sources that have no pin line above:
+
+- **heydamir/unslop**, `7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd` (2026-12-18): proof slots on a marketing page are never filled with made-up numbers, image generation is asked first, and the story video starts from the real screen. The spacing text we adapted is unchanged.
+- **elayadesign/redesign-skill**, `7df13f6a289f4a7f91c5fe3efd70f51fd584ec28`: unchanged.
+- **GoogleChrome/modern-web-guidance**, `f86bda736bdb4cf7391e097b74adb0c2c8b700d0` (v1.0.5, 2026-12-14): new guides for a rating input and for element shape, and reworked security guides. Nothing for the "Native before hand-built" list.
+- **google/elephant-goldfish-model**, `3eeb6e990fce6b160e68811fb7534247c6a26a80` (2026-12-20, after v0.2.0): an evaluation harness, OpenCode and Windsurf support, hash-pinned dependencies. Nothing for us.
+- **github/spec-kit**, `ef49c03881f773da55019f50bc41156a6334ec43` (2026-12-17, after 1.5.1): catalog entries and script fixes. Nothing taken.
+- **shanraisshan/claude-code-best-practice**, `499903aebbc163e215d9ee9fe9342afb5f10c9a3` (2026-12-20, tracks Claude Code v2.1.353): reports that the advisor is deprecated, see below. No agent or skill field we lack a decision on.
+
+Taken:
+
+- **blader/humanizer** (v5.0.0 to v5.0.2): the row of short fragments that stages a result ("No hacks. No workarounds."), as one more example in the run-up line of `rules/writing.md`.
+- **vectorize-io/hindsight** (v1.3.3): a thread stays whole, in `prompts/retain-extract.md`. Upstream found that an attempt without its result is useless later and that the model wrote its own guess at a cause. Our prompt asked for a gotcha with its cause and fix and, in the same file, for one short sentence about one side of a thing. A gotcha is now one fact of up to three sentences, and a cause is given only when the transcript states it.
+
+Not taken, with the reason:
+
+- emil's closing link to aiforui.dev in every skill: a link to a web page is no rule, and a skill should not point the model at a site to fetch. Its new `ui-research` skill: the earlier decision stands, one skill is vendored. Its removal of hidden characters touched two files we do not vendor, and our copy holds none.
+- humanizer 5's protection rules (quotes, voice, writing samples), its return formats and its file mode: they belong to a rewriting skill. Its "sayings that sound deep" pattern is covered by the no-idioms clause.
+- hindsight's change that lets the code compare the times instead of the model: our triage has no time marks. Its scan chunking and its brace fix are in code we did not port.
+- mattpocock's `code-review` without a word cap, `implement` reviewing every commit of the session, and "only cite URLs you have opened this session" in `teach`: skills we did not take from. Its `setup-pre-commit` skill was removed and its `chief-of-staff` skill renamed, neither of which we use.
+- agent-skills v0.6.20: fixes in hooks, evals and the security and performance skills. The four skills we distilled and `definition-of-done.md` are unchanged.
+- ponytail: one commit in the band's usage import. dotnet/skills: evaluation runs and new .NET skills, `writing-for-baseline-delta.md` unchanged. expo: only `expo-migrate-module`. ECC: `config-protection` unchanged.
+- unslop's proof-slot rule: we took its spacing section only, and `rules/writing.md` already forbids filling a gap with a guess.
+
+Tools and plugins that are not pinned, checked on the same day:
+
+- **Claude Code's advisor**: `claude/settings.json` sets `advisorModel` to `fable`. The Claude Code docs now say the advisor is deprecated and turns off on 2027-01-05 for Claude subscriptions. They recommend one strong main model instead, and `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` keeps it on from v2.1.353. The setting is left as it is. Open for Max.
+- **Basic Memory**: still 1.1.0 on PyPI. PyPI and OSV list no advisory for it. Its `main` has unreleased fixes (a note's vector writes are serialized, `insert_after_section` inserts after the section body).
+- **impeccable**: 4.13.16, still reads `IMPECCABLE_HOOK_QUIET` and `IMPECCABLE_NO_TELEMETRY`. The quiet switch is now called a legacy override next to `hook.quiet` in `.impeccable/config.json`, and it still wins when set. New since 2026-12-19: after a login impeccable writes lines into the agents' rule files outside the project only after the person says yes. The open point of the last round stands: only `IMPECCABLE_OFFLINE` stops the roll request and the update check. OSV lists no advisory for the npm package.
+- **dart-flutter**: head `4525385` (2026-12-18). Its skills now steer away from the deprecated `material` and `cupertino` libraries and drop the synthetic-package option for localization. Installed at head, so it arrives by itself.
+- **vue-skills**: no commit since 2026-10-23.
