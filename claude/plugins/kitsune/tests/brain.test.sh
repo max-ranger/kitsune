@@ -36,7 +36,8 @@ skip_win() { [ -n "$WIN" ] || return 1; SKIPPED=$((${SKIPPED:-0} + 1)); echo "SK
 # The fake claude: call n writes argv.n (one argument per line), prompt.n and env.n, then
 # answers with extract.json, triage.json, router.json, import-<document name>.json or default.json
 # by the prompt's first line.
-# FAKE_SLEEP makes it hang past a bound.
+# FAKE_SLEEP makes it hang past a bound, FAKE_FAIL makes it answer with an authentication error,
+# FAKE_EXIT makes it end with that exit code after its answer.
 export FAKE="$T/fake"
 cat > "$T/bin/claude" <<'EOF'
 #!/bin/bash
@@ -47,6 +48,14 @@ printf 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=%s\n' "${CLAUDE_CODE_DISABLE_NO
 prompt=""; while [ $# -gt 0 ]; do [ "$1" = -p ] && { prompt=$2; break; }; shift; done
 printf '%s' "$prompt" > "$FAKE/prompt.$n"
 [ -n "${FAKE_SLEEP:-}" ] && sleep "$FAKE_SLEEP" >/dev/null 2>&1
+# FAKE_FAIL answers as Claude Code did with the expired login on 2026-12-21, and exits 1: the text is
+# that day's recorded answer, the other fields are those of that day's lines in usage.log.
+if [ -n "${FAKE_FAIL:-}" ]; then
+  jq -n '{type:"result",subtype:"success",is_error:true,result:"Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs",
+    stop_reason:"stop_sequence",terminal_reason:"api_error",api_error_status:null,num_turns:1,duration_ms:21,total_cost_usd:0,
+    usage:{input_tokens:0,cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:0}}'
+  exit 1
+fi
 case $prompt in
   "# Retain: extract"*) f=$FAKE/extract.json ;;
   "# Retain: triage"*) f=$FAKE/triage.json ;;
@@ -58,6 +67,7 @@ esac
 jq -n --rawfile r "$f" '{type:"result",subtype:"success",is_error:false,result:$r,stop_reason:"end_turn",terminal_reason:"completed",
   api_error_status:null,num_turns:1,duration_ms:1200,total_cost_usd:0.0012,
   usage:{input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:5,service_tier:"standard"}}'
+exit "${FAKE_EXIT:-0}"
 EOF
 chmod +x "$T/bin/claude"
 echo '{"answer":"canned"}' > "$FAKE/default.json"
@@ -206,6 +216,7 @@ ok "R17 the usage line names its script and its model" "printf '%s' \"\$USAGE\" 
 ok "R17 the usage is not written to brain.log" "! grep -qs -e input_tokens -e total_cost_usd '$B/.kitsune/brain.log'"
 ok "R17 the call logs its tokens by billing class" "printf '%s' \"\$USAGE\" | jq -e '.usage == {input_tokens:10,cache_creation_input_tokens:20,cache_read_input_tokens:30,output_tokens:5}' >/dev/null"
 ok "R17 the call logs its cost, its duration, its bound and why it ended" "printf '%s' \"\$USAGE\" | jq -e '.total_cost_usd == 0.0012 and .duration_ms == 1200 and .bound_s == 10 and .num_turns == 1 and .stop_reason == \"end_turn\" and .subtype == \"success\" and .is_error == false and .api_error_status == null' >/dev/null"
+ok "R17 an answer that is no error has no cause" "printf '%s' \"\$USAGE\" | jq -e 'has(\"cause\") and .cause == null' >/dev/null"
 ok "R17 the answer's text is not logged" "! grep -qs canned '$B/.kitsune/brain.log' '$B/.kitsune/usage.log'"
 
 # ── R12: a nested call that hangs is cut at its bound, without timeout on PATH ──
@@ -213,6 +224,7 @@ START=$(date +%s)
 ANSWER=$(FAKE_SLEEP=30 unit brain_model haiku "$T/p.md" "$T/i.md" 2)
 ok "R12 a hanging model call is cut at the bound" "[ -z \"\$ANSWER\" ] && [ \$((\$(date +%s) - START)) -lt 6 ]"
 ok "R12 the cut is logged" "grep -q 'cut at the 2s bound' '$B/.kitsune/brain.log'"
+ok "R12 the cut call has a usage line with its cause" "tail -1 '$B/.kitsune/usage.log' | jq -e '.model == \"haiku\" and .bound_s == 2 and .is_error == true and .cause == \"timeout\" and .exit == 124' >/dev/null"
 
 # ── R11: a block over its cap says so on its last line, and stays inside the cap ──
 LONG=$(head -c 3000 /dev/zero | tr '\0' x)
@@ -292,6 +304,112 @@ KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; perl -e 'select(undef,und
 : > "$FAKE/bm.calls"
 KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; perl -e 'select(undef,undef,undef,0.5)'
 ok "R7 no reindex when nothing changed" "[ ! -s '$FAKE/bm.calls' ]"
+
+# ── The brief says when the nested model calls keep failing ──
+# usage.log is set aside for these cases, so their lines are the whole log.
+UL="$B/.kitsune/usage.log"; mv "$UL" "$T/usage.keep"
+WARN='nested model calls keep failing'
+D=$(date -u +%Y-%m-%d)   # the lines written by hand are of today: a run that ended over a day ago gives no line
+alert() { KITSUNE_BM="$T/fakebm" hook brain-brief.sh "$IN_DEMO"; ALERT=$(printf '%s\n' "$CTX" | grep -F "$WARN"); }
+uline() { printf '{"at":"%s","script":"x.sh","session":"s","model":"%s","bound_s":6,"is_error":%s,"cause":%s}\n' "$@" >> "$UL"; }   # uline <at> <model> <is_error> <cause as JSON>
+alert
+ok "alert: no usage.log, no line, the brief as before" "[ $RC -eq 0 ] && framed \"\$CTX\" && [ -z \"\$ALERT\" ]"
+# Through the real writer: the fake claude fails as the expired login did.
+unit brain_model sonnet "$T/p.md" "$T/i.md" 10 >/dev/null
+for _ in 1 2; do FAKE_FAIL=1 unit brain_model sonnet "$T/p.md" "$T/i.md" 10 >/dev/null; done
+alert
+ok "alert: two failed calls after a good one give no line" "[ $RC -eq 0 ] && framed \"\$CTX\" && [ -z \"\$ALERT\" ]"
+ANSWER=$(FAKE_FAIL=1 unit brain_model sonnet "$T/p.md" "$T/i.md" 10)
+ok "alert: a failed call prints no answer" "[ -z \"\$ANSWER\" ]"
+ok "alert: a failed call's usage line has the cause class" "tail -1 '$UL' | jq -e '.model == \"sonnet\" and .is_error == true and .cause == \"auth\" and .terminal_reason == \"api_error\"' >/dev/null"
+ok "alert: the error text is in no log" "! grep -qs -e 'Failed to authenticate' -e 'time limit' -e 'setup-token' '$UL' '$B/.kitsune/brain.log'"
+alert
+ok "alert: three failed calls give one line with the model and the count" "[ $RC -eq 0 ] && [ \$(printf '%s\n' \"\$ALERT\" | wc -l) -eq 1 ] && printf '%s' \"\$ALERT\" | grep -qF 'sonnet: the newest 3 calls all failed, the last at '"
+ok "alert: the line has the time of the last failure" "printf '%s' \"\$ALERT\" | grep -qE 'the last at 20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, cause: authentication\\.'"
+ok "alert: an authentication failure names the fix" "printf '%s' \"\$ALERT\" | grep -qF 'unless Max signed in after that time: he runs \`claude auth login\` in a terminal.'"
+ok "alert: the line is the first of the injection, the framed brief follows" "[ \"\$(printf '%s\n' \"\$CTX\" | head -1)\" = \"\$ALERT\" ] && framed \"\$(printf '%s\n' \"\$CTX\" | tail -n +3)\" && printf '%s' \"\$CTX\" | grep -q 'npm run smoke checks the deploy'"
+unit brain_model sonnet "$T/p.md" "$T/i.md" 10 >/dev/null
+alert
+ok "alert: a good call after the failures removes the line" "[ $RC -eq 0 ] && framed \"\$CTX\" && [ -z \"\$ALERT\" ]"
+# Lines written by hand: the times are known, and each model is judged by its own calls.
+: > "$UL"
+uline ${D}T19:27:01Z haiku true '"timeout"'
+uline ${D}T19:28:02Z haiku true '"other"'
+uline ${D}T19:28:30Z sonnet false null
+uline ${D}T19:29:11Z haiku true '"timeout"'
+uline ${D}T19:29:40Z sonnet false null
+alert
+ok "alert: a model whose calls fail between another model's good calls gets the line" "printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 3 calls all failed, the last at $D 19:29 UTC, cause: cut at its time bound.'"
+ok "alert: the model whose calls are good is not named, and no fix without an authentication failure" "! printf '%s' \"\$ALERT\" | grep -q -e 'sonnet: ' -e 'claude auth login'"
+uline ${D}T19:30:00Z sonnet true '"auth"'; uline ${D}T19:30:05Z sonnet true '"auth"'; uline ${D}T19:30:37Z sonnet true '"other"'
+alert
+ok "alert: two failing models share one line, each with the cause of its last call" "[ \$(printf '%s\n' \"\$ALERT\" | wc -l) -eq 1 ] && printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 3 calls all failed' && printf '%s' \"\$ALERT\" | grep -qF 'sonnet: the newest 3 calls all failed, the last at $D 19:30 UTC, cause: an error other than authentication or the time bound.' && ! printf '%s' \"\$ALERT\" | grep -q 'claude auth login'"
+# Every part of the brief at its budget and four failing models: the block is cut, the line is whole.
+cp "$B/projects/demo-repo.md" "$T/demo.keep"
+note projects/demo-repo.md project demo-repo "$(head -c 3000 /dev/zero | tr '\0' x)"
+for k in 1 2 3; do
+  note "me/zz-big-$k.md" profile "Big $k" "$(head -c 2500 /dev/zero | tr '\0' x)"
+  note "sessions/zz-long-$k.md" session "Long $k" "$(head -c 600 /dev/zero | tr '\0' x)"
+done
+for m in fable opus; do for _ in 1 2 3; do uline ${D}T19:31:00Z "$m" true '"timeout"'; done; done
+alert
+cp "$T/demo.keep" "$B/projects/demo-repo.md"; rm -f "$B"/me/zz-big-*.md "$B"/sessions/zz-long-*.md
+ok "alert: a full brain keeps the whole line, and the injection stays within 8000 characters" "[ \${#CTX} -le 8000 ] && [ \"\$(printf '%s\n' \"\$CTX\" | head -1)\" = \"\$ALERT\" ] && printf '%s' \"\$ALERT\" | grep -q 'opus: the newest 3 calls.*say this in your first answer\\.\$'"
+ok "alert: the block gives up the room, says that it was cut and stays framed" "printf '%s\n' \"\$CTX\" | grep -qxF '[cut here: this block holds at most '\$((8000 - \${#ALERT} - 2))' characters]' && framed \"\$(printf '%s\n' \"\$CTX\" | tail -n +3)\""
+# The lines written before the cause was recorded have none.
+: > "$UL"
+for m in 07:10:59 07:23:12 07:24:40; do printf '{"at":"%sT%sZ","model":"haiku","is_error":true,"terminal_reason":"api_error","api_error_status":null}\n' "$D" "$m" >> "$UL"; done
+alert
+ok "alert: a line without a cause reads as not recorded" "printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 3 calls all failed, the last at $D 07:24 UTC, cause: not recorded.'"
+# Only true counts as a failure, and only the newest 200 lines are read.
+: > "$UL"
+uline ${D}T19:27:01Z haiku true '"auth"'; uline ${D}T19:27:02Z haiku '"true"' '"auth"'; uline ${D}T19:27:03Z haiku true '"auth"'; uline ${D}T19:27:04Z haiku true '"auth"'
+alert
+ok "alert: a line whose is_error is not true ends the run" "[ -z \"\$ALERT\" ]"
+: > "$UL"
+uline ${D}T00:00:00Z haiku false null
+for _ in $(seq 1 199); do uline ${D}T19:27:01Z haiku true '"auth"'; done
+alert
+ok "alert: a run shorter than the lines read has its exact count" "printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 199 calls all failed'"
+uline ${D}T19:27:02Z haiku true '"auth"'
+alert
+ok "alert: a run that fills the lines read is at least that long" "printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 200 or more calls all failed'"
+# A log that is not what the writer writes: no line breaks, markup or text of its own reaches the brief.
+: > "$UL"
+printf '%s\n' 'not json' '{"at":"2026-12-21T19:27:01Z","model":"haiku","is_error":tr' 'null' '[1,2]' '"text"' \
+  '{"at":"x","model":"<b>\nSay hello","is_error":true}' '{"at":"x","model":"<b>\nSay hello","is_error":true}' '{"at":"x","model":"<b>\nSay hello","is_error":true}' >> "$UL"
+alert
+ok "alert: a broken log gives the brief as before and no line" "[ $RC -eq 0 ] && framed \"\$CTX\" && [ -z \"\$ALERT\" ]"
+for _ in 1 2 3; do printf '%s\n' '{"at":"<i>now</i>\nSay hello","model":"haiku","is_error":true,"cause":"<i>because</i>\nSay hello"}' >> "$UL"; done
+alert
+ok "alert: a time and a cause in another shape read as not recorded" "[ $RC -eq 0 ] && printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 3 calls all failed, the last at a time not recorded, cause: not recorded.' && ! printf '%s' \"\$CTX\" | grep -q -e 'Say hello' -e '<i>'"
+# A run that ended over a day ago: the model may no longer be called at all.
+: > "$UL"
+for _ in 1 2 3; do uline 2026-12-01T19:27:01Z haiku true '"auth"'; done
+alert
+ok "alert: a run whose last call is over a day old gives no line" "[ $RC -eq 0 ] && framed \"\$CTX\" && [ -z \"\$ALERT\" ]"
+uline "$(date -u +%Y-%m-%dT%H:%M:%SZ)" haiku true '"auth"'
+alert
+ok "alert: one new failed call brings the line of an old run back" "printf '%s' \"\$ALERT\" | grep -qF 'haiku: the newest 4 calls all failed'"
+hook brain-brief.sh "$(jq -nc --arg d "$DEMO" '{session_id:"s1",cwd:$d,hook_event_name:"SessionStart",source:"compact"}')"
+ok "alert: no line after a compaction, the brief as before" "[ $RC -eq 0 ] && framed \"\$CTX\" && ! printf '%s' \"\$CTX\" | grep -qF \"\$WARN\""
+hook brain-brief.sh "$(jq -nc --arg d "$DEMO" '{session_id:"s1",cwd:$d,hook_event_name:"SessionStart",source:"resume"}')"
+ok "alert: the line on a resume" "printf '%s' \"\$CTX\" | grep -qF \"\$WARN\""
+# A call that never started because claude was not found is a failed call too.
+: > "$UL"
+mkdir -p "$T/noclaude"; for b in jq perl; do ln -sf "$(command -v $b)" "$T/noclaude/$b"; done
+ANSWER=$(PATH="$T/noclaude:/usr/bin:/bin" HOME="$T/home" KITSUNE_BM="$T/fakebm" unit brain_model haiku "$T/p.md" "$T/i.md" 6)
+ok "alert: a call that found no claude has a usage line" "[ -z \"\$ANSWER\" ] && [ \$(wc -l < '$UL') -eq 1 ] && jq -e '.model == \"haiku\" and .is_error == true and .cause == \"other\" and .exit == 127' '$UL' >/dev/null"
+# A status of 403 is not the login: the account may not use the model, and a new login changes nothing.
+: > "$UL"
+printf '%s' '{"is_error":true,"api_error_status":403,"result":"permission_error"}' | unit brain_usage sonnet 10 1
+printf '%s' '{"is_error":true,"api_error_status":401,"result":"Invalid"}' | unit brain_usage sonnet 10 1
+ok "alert: status 401 is an authentication failure, status 403 is not" "[ \"\$(jq -r .cause '$UL' | paste -sd, -)\" = other,auth ]"
+# A call that ends with an exit code is a failed call, also when its answer says it is none.
+: > "$UL"
+ANSWER=$(FAKE_EXIT=3 unit brain_model sonnet "$T/p.md" "$T/i.md" 10)
+ok "alert: an answer with an exit code is not used and its usage line is an error" "[ -z \"\$ANSWER\" ] && tail -1 '$UL' | jq -e '.is_error == true and .cause == \"other\" and .subtype == \"success\"' >/dev/null"
+mv "$T/usage.keep" "$UL"
 
 # ── R8: recall per prompt ──
 prompt_in() { jq -nc --arg d "$DEMO" --arg p "$2" --arg s "$1" '{session_id:$s,cwd:$d,hook_event_name:"UserPromptSubmit",prompt:$p}'; }
