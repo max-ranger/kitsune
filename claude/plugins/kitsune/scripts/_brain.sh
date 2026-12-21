@@ -160,17 +160,37 @@ brain_strip() {
   perl -0777 -pe 's{<kitsune_brain>.*?</kitsune_brain>}{}gs; s{<kitsune_router>.*?</kitsune_router>}{}gs; s{<system-reminder>.*?</system-reminder>}{}gs; s{<(bash-input|bash-stdout|bash-stderr|local-command-stdout)>.*?</\1>}{}gs'
 }
 
-# brain_usage <alias> <bound>: reads a claude -p JSON answer on stdin and appends one JSON line to
-# brain/.kitsune/usage.log: the call's tokens by billing class, its cost and why it ended, never
-# its text. A file of its own, so brain.log stays the list of events and errors. A field this
-# Claude Code version does not print reads as null. Nothing when the answer is not a JSON object.
+# brain_usage <alias> <bound> [exit code]: reads a claude -p JSON answer on stdin and appends one
+# JSON line to brain/.kitsune/usage.log: the call's tokens by billing class, its cost and why it
+# ended, never its text. A file of its own, so brain.log stays the list of events and errors. A
+# field this Claude Code version does not print reads as null.
+# `cause` is the class of a failure, null for an answer that is no error: auth (status 401, or an
+# error text that names the login, as in "Failed to authenticate: this login reached its
+# time limit"), timeout (cut at the bound), other. The brief reads it (brain-brief.sh).
+# An exit code other than 0 makes the line an error whatever the answer says, since brain_model
+# gives its caller nothing then. A call that failed without a JSON object (cut at its bound, or a
+# crash) still gets a line, with its exit code, so a run of them shows. So does a call that never
+# started because claude was not found (exit code 127). Nothing for such an answer with exit code 0.
 brain_usage() {
   [ -n "${BRAIN_STATE:-}" ] && [ -d "$BRAIN_STATE" ] || return 0
-  jq -c --arg s "$(basename "$0")" --arg id "${BRAIN_SESSION:-}" --arg m "$1" --argjson b "$2" 'if type == "object" then
+  local rc=${3:-0} line
+  line=$(jq -c --arg s "$(basename "$0")" --arg id "${BRAIN_SESSION:-}" --arg m "$1" --argjson b "$2" --arg rc "$rc" 'if type == "object" then
     {at: (now | todate), script: $s, session: $id, model: $m, bound_s: $b,
-     is_error, subtype, stop_reason, terminal_reason, api_error_status, num_turns, duration_ms, total_cost_usd,
+     is_error: (if $rc != "0" then true else .is_error end),
+     cause: (if $rc == "124" then "timeout"
+       elif .is_error != true then (if $rc != "0" then "other" else null end)
+       elif .api_error_status == 401
+         or ((.result | strings | test("authenticat|log ?in\\b|logged in|api key|oauth"; "i")) // false) then "auth"
+       else "other" end),
+     subtype, stop_reason, terminal_reason, api_error_status, num_turns, duration_ms, total_cost_usd,
      usage: (.usage | if type == "object" then {input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens} else null end)}
-    else empty end' >> "$BRAIN_STATE/usage.log" 2>/dev/null
+    else empty end' 2>/dev/null)
+  if [ -z "$line" ] && [ "$rc" != 0 ]; then
+    line=$(jq -nc --arg s "$(basename "$0")" --arg id "${BRAIN_SESSION:-}" --arg m "$1" --argjson b "$2" --arg rc "$rc" \
+      '{at: (now | todate), script: $s, session: $id, model: $m, bound_s: $b, is_error: true,
+        cause: (if $rc == "124" then "timeout" else "other" end), exit: ($rc | tonumber? // null)}' 2>/dev/null)
+  fi
+  [ -n "$line" ] && printf '%s\n' "$line" >> "$BRAIN_STATE/usage.log" 2>/dev/null
   return 0
 }
 
@@ -180,12 +200,13 @@ brain_usage() {
 # folder so no project's CLAUDE.md is read. CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 keeps
 # the update check and the telemetry out of the call: measured on Claude Code 2.1.312, they held
 # a Haiku call for 3 to 5 s before the request went out, past the router's 6 s bound every time.
-# Prints the answer text, nothing on error or timeout. Each answer adds one line to usage.log.
+# Prints the answer text, nothing on error or timeout. Each call adds one line to usage.log, a
+# failed one and one that found no claude too.
 brain_model() {
   local alias=$1 pf=$2 inf=$3 secs=$4 cl prompt out rc
   cl=$(command -v claude 2>/dev/null)
   [ -z "$cl" ] && [ -x "$HOME/.local/bin/claude" ] && cl="$HOME/.local/bin/claude"
-  if [ -z "$cl" ]; then brain_log "claude not found"; return 0; fi
+  if [ -z "$cl" ]; then brain_log "claude not found"; brain_usage "$alias" "$secs" 127 </dev/null; return 0; fi
   prompt="$(cat "$pf")
 
 $(cat "$inf")"
@@ -193,7 +214,7 @@ $(cat "$inf")"
     --model "$alias" --output-format json --max-turns 1 --no-session-persistence \
     --tools "" --setting-sources "" --disable-slash-commands </dev/null 2>/dev/null)
   rc=$?
-  printf '%s' "$out" | brain_usage "$alias" "$secs"
+  printf '%s' "$out" | brain_usage "$alias" "$secs" "$rc"
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 124 ]; then brain_log "model $alias: cut at the ${secs}s bound"; else brain_log "model $alias: exit $rc"; fi
     return 0

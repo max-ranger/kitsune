@@ -46,4 +46,6 @@ All of it arrives in a `<kitsune_brain>` block that marks it as a record, not an
 
 ## State
 
-`.kitsune/` holds the retain's state, its lock and its logs (`retain.log`, `brain.log`, and `usage.log` with the tokens and cost of each nested model call). It is ignored with the rest of the content.
+`.kitsune/` holds the retain's state, its lock and its logs (`retain.log`, `brain.log`, and `usage.log` with the tokens and cost of each nested model call, and for a failed call the class of its cause). It is ignored with the rest of the content.
+
+The router and the retain fail open: a nested model call that fails stops nothing. So the brief at the start of a session says when the newest three or more calls of a model all failed and the last one is under a day old, with the time of the last one and its cause. For an expired login the fix is `claude auth login` in a terminal.
