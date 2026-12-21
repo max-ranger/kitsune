@@ -10,7 +10,7 @@ Keep, in this order of value:
 
 - Max's preferences and corrections: how he wants something done, what he told the assistant to stop doing, and his reasons.
 - Decisions and their reasons. Name the decision, not the discussion that led to it.
-- Gotchas with their fix: an error, what caused it, what fixed it. Copy the error text exactly.
+- Gotchas with their fix: an error, what caused it, what fixed it. Copy the error text exactly. A gotcha stays one fact, in up to three sentences: a fix without its error, or an error without what came of it, is useless later. Give a cause only when the transcript states it.
 - State changes of projects and services: something released, moved, renamed, retired, set up, paused.
 - Literal values that are hard to find again: hosts, ports, paths, account names, commands. Copy them exactly. Never copy a password, token or key.
 - People: who someone is to Max and how they like to work.
@@ -27,7 +27,7 @@ Do not keep:
 
 ## How to write a fact
 
-- `what`: one short sentence about one thing and one side of it. Name the thing ("The kitsune plugin", "Max", "The shared Postgres"), never "it" or "the user". Turn relative dates ("yesterday", "today") into the date given below. Order is not a date: an event placed only by "then", "later" or "after that" gets no date, and the fact keeps the order in words.
+- `what`: one short sentence about one thing and one side of it, or up to three for a gotcha. Name the thing ("The kitsune plugin", "Max", "The shared Postgres"), never "it" or "the user". Turn relative dates ("yesterday", "today") into the date given below. Order is not a date: an event placed only by "then", "later" or "after that" gets no date, and the fact keeps the order in words.
 - `space`: where the fact belongs, one of the spaces listed below. Never `decisions`: only Max writes there. A decision Max made goes to the project it concerns, or to `me` when it is about how he works. Never `sessions`: the session summary below covers that.
 - `category`: one of the categories the space allows.
 - `search`: three to six words that would find the note this fact belongs to.
