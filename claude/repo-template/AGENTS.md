@@ -38,7 +38,7 @@ or its UI and UX better, is fixed in the same PR too. Only a nit that is a task 
 4. **Simplicity**: the simplicity ladder was climbed. No speculative abstraction, no drive-by refactor, no new dependency for one call. A `ranger: shortcut` marker that names its limit is a decision, not a finding, unless the expected load already crosses it.
 5. **Load**: judged against the Load line above: check-then-write races, work every process repeats, lists that only grow, a query per item. The review says which load it assumed.
 6. **Tests**: new behavior has tests that fail without the change, and existing tests pass.
-7. **Docs**: `spec.md` and `plan.md` reflect the change. A change to the architecture or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`.
+7. **Docs**: `spec.md` and `plan.md` reflect the change. A change to the architecture or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. In a pipeline run the retro writes the project note after the merge, so that run's review does not check it.
 
 ### Exclusions
 
