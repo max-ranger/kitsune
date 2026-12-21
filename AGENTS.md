@@ -21,6 +21,7 @@ bash claude/plugins/kitsune/tests/loop-guard.test.sh     # a subagent's repeated
 bash claude/plugins/kitsune/tests/config-protection.test.sh
 bash claude/plugins/kitsune/tests/run-records.test.sh     # the run records and the warning for a muted hook event
 bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
+bash claude/plugins/kitsune/tests/install-dotnet.test.sh # the .NET SDK install against a stub curl and a throwaway HOME
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
 bash claude/plugins/kitsune/tests/catalogue.test.sh
