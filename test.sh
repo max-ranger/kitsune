@@ -12,6 +12,7 @@ run bash $P/tests/loop-guard.test.sh
 run bash $P/tests/config-protection.test.sh
 run bash $P/tests/run-records.test.sh
 run bash $P/tests/cleanup-containers.test.sh
+run bash $P/tests/install-dotnet.test.sh
 run bash $P/tests/catalogue.test.sh
 run bash $P/scripts/catalogue.sh --check
 if command -v bm >/dev/null 2>&1 || [ -x "$HOME/.local/bin/bm" ]; then run bash $P/tests/brain.test.sh; else echo "== skip brain (Basic Memory's bm not installed)"; fi
