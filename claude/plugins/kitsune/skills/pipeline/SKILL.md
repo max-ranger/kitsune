@@ -1,6 +1,6 @@
 ---
 name: pipeline
-description: Use when an approved spec and plan exist and Max says to build it without him. "/kitsune:pipeline <feature>", "run the pipeline", "build it unattended", "take it to a PR", "ship <feature>", "run the kitsune pipeline send-back for the feature <feature>". Runs build, review, fix, verify and ship as subagents with bounds, and ends in a published PR or a report. On a branch with an open PR it runs the send-back instead: the PR's new comments are the brief. Not for shaping (feature) and not for a fix or chore (just do it).
+description: Use when an approved spec and plan exist and Max says to build it without him. "/kitsune:pipeline <feature>", "run the pipeline", "build it unattended", "take it to a PR", "ship <feature>", "run the kitsune pipeline send-back for the feature <feature>". Runs build, review, fix, verify and ship as subagents with bounds, and ends in a published PR or a report. On a branch with an open PR it runs the send-back instead: the PR's new comments are the brief. Not for shaping (feature), not for a fix or chore (just do it), and not for the first build of visual work the shaping session designed (feature builds that in the session).
 ---
 
 # Pipeline
