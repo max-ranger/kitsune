@@ -10,6 +10,8 @@ import type { AgentRun, BrainState, EndedAgent, LogLine, MainTurn, ModWork, Pass
 const PANE = 'kitsune'
 const POLL_MS = 5000
 const ACTIVE = new Set(['build', 'review', 'fix', 'verify', 'ship'])
+// The most fix rounds a run has, as the pipeline skill sets it.
+const FIX_LIMIT = 2
 // A run the file still calls active after this long was interrupted: it no longer blocks the queue.
 const STALE_MS = 6 * 60 * 60 * 1000
 const WATCH_MS = 2 * 60 * 1000
@@ -318,8 +320,30 @@ const partsOf = (run: Timed, now: number): Array<{ name: string; ms: number; n: 
   return parts
 }
 
-// A run's time: its shaping and the stage entries of every pass, from the same parts as the split, so the two agree.
-const runTime = (run: Timed, now: number): number => partsOf(run, now).reduce((sum, part) => sum + part.ms, 0)
+// The time a pass's entries cover. Entries that ran side by side, as the review and the verify of a first pass do,
+// count once. An entry the parts leave out adds nothing here either.
+const coveredMs = (stages: Stage[], live: boolean, now: number): number => {
+  const spans = stages
+    .filter(stage => stage.name !== 'shape' && PARTS.includes(stage.name))
+    .map(stage => ({ from: Date.parse(stage.started ?? ''), ms: entryMs(stage, live, now) }))
+    .filter(one => one.ms > 0)
+    .sort((a, b) => a.from - b.from)
+  let total = 0
+  let end = -Infinity
+  for (const { from, ms } of spans) {
+    const to = from + ms
+    if (to > end) total += to - Math.max(from, end)
+    end = Math.max(end, to)
+  }
+  return total
+}
+
+// A run's time: its shaping and what the stage entries of every pass cover. Without entries that ran side by side it
+// is the sum of the split's parts. With them the parts add up to more, since each part keeps its own time.
+const runTime = (run: Timed, now: number): number => {
+  const live = isActive(run, now)
+  return shapingMs(run) + passesOf(run).reduce((sum, pass) => sum + coveredMs(pass.stages, live && pass.started === run.started, now), 0)
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const two = (n: number): string => String(n).padStart(2, '0')
@@ -1010,7 +1034,11 @@ async function addTurn($: EngineInterface, target: Target, agentId: string | und
   }
   const run = (await read($, runs)).find(one => one.feature === feature && one.writes && one.repo === commonDir && one.record)
   if (!run?.record) return
-  const part = 'shape' in target ? 'shape' : (run.stages.find(stage => stage.status === 'running')?.name ?? run.stage)
+  // The stage of the entry the agent was recorded under, since two entries can run at once. An agent without one,
+  // and the main session, count for the first running stage.
+  const own = agentId ? run.agents.find(agent => agent.agentId === agentId) : undefined
+  const part =
+    'shape' in target ? 'shape' : (own && run.stages[own.entry]?.name) || (run.stages.find(stage => stage.status === 'running')?.name ?? run.stage)
   const next = (record: RunRecord): RunRecord => withAgent({ ...record, usage: plus(record.usage, usage) }, agentId, part)
   if (JSON.stringify(next(run.record)) === JSON.stringify(run.record)) return
   await update($, runs, list => list.map(one => (one.feature === run.feature && one.writes && one.record ? { ...one, record: next(one.record) } : one)))
@@ -1018,14 +1046,31 @@ async function addTurn($: EngineInterface, target: Target, agentId: string | und
   $.ui.invalidate('ui.render')
 }
 
-// The active run records the agent under the entry the file names as running when the call starts,
+// The stage entries an agent type works in. A first pass and a fix check run a review entry and a verify entry at the
+// same time, so the first running entry is not always the agent's own.
+// A Map, since the type is text a model wrote: a type named as a property every object has finds nothing here.
+const STAGES_OF = new Map([
+  ['builder', ['build', 'fix']],
+  ['reviewer', ['review']],
+  ['verifier', ['verify']],
+  ['shipper', ['ship']],
+])
+
+// The running entry an agent of this type belongs to: the one of its kind, else the first running one.
+const entryOf = (stages: Stage[], type: string): number => {
+  const names = STAGES_OF.get(type.slice(type.lastIndexOf(':') + 1)) ?? []
+  const own = stages.findIndex(stage => stage.status === 'running' && names.includes(stage.name))
+  return own >= 0 ? own : stages.findIndex(stage => stage.status === 'running')
+}
+
+// The active run records the agent under the running entry of its kind when the call starts,
 // but only when this session owns the run. Nothing to add writes nothing.
 async function addAgent($: EngineInterface, agent: Pick<AgentRun, 'type' | 'model' | 'description' | 'startedAt' | 'callId'>): Promise<void> {
   if (!activeRun(await read($, runs), agent.startedAt)?.owned) return
   await update($, runs, list => {
     const active = activeRun(list, agent.startedAt)
     if (!active?.owned) return list
-    const entry = active.stages.findIndex(stage => stage.status === 'running')
+    const entry = entryOf(active.stages, agent.type)
     const added: AgentRun = { ...agent, entry, lastTool: '', status: 'running' }
     return list.map(run => (run.feature === active.feature ? { ...run, agents: [...run.agents, added] } : run))
   })
@@ -1517,7 +1562,7 @@ function drawing({ Box, Text }: Pick<Elements[RenderSurface], 'Box' | 'Text'>, n
             <Box key={step.name} flexDirection="column" width={width}>
               {line('label', label, width, step.status === 'todo')}
               {bar('bar', step.status === 'todo' ? 0 : 1, tone)}
-              {fixRow && step.name === 'review' && run.fixRounds > 0 && line('fix', [`fix ${run.fixRounds}/3`], width)}
+              {fixRow && step.name === 'review' && run.fixRounds > 0 && line('fix', [`fix ${run.fixRounds}/${FIX_LIMIT}`], width)}
             </Box>
           )
         })}
@@ -2127,7 +2172,7 @@ export const register: Register = on => {
     const tokens = run.record ? total(run.record.usage) : 0
     // A live run shows no token text until the record counts some. An ended run without a record says so.
     const counted = !run.record ? !live && 'tokens not recorded' : (tokens > 0 || !live) && `${short(tokens)} tokens`
-    const meta = joined([agentMins(runTime(run, now)), counted, run.fixRounds > 0 && `fix ${run.fixRounds}/3`, run.blockers > 0 && plural(run.blockers, 'blocker')])
+    const meta = joined([agentMins(runTime(run, now)), counted, run.fixRounds > 0 && `fix ${run.fixRounds}/${FIX_LIMIT}`, run.blockers > 0 && plural(run.blockers, 'blocker')])
     // This session's agents work for the run only when the session owns it: a run of another session names none of them.
     const { works, waits } = live && run.owned ? agentWords(lastWorking, now) : { works: '', waits: '' }
     const title: Row = [
@@ -2207,9 +2252,8 @@ export const register: Register = on => {
     )
     // After a run: what it took, as tiles, and for a finished one where the time went.
     const totals = (run: Run, kind: RunKind) => {
-      const parts = partsOf(run, now)
-      const time = parts.reduce((sum, part) => sum + part.ms, 0)
-      const shaped = parts[0]!.ms
+      const time = runTime(run, now)
+      const shaped = shapingMs(run)
       const split = splitBar(run, kind)
       const { record } = run
       const fresh = record ? record.usage.input + record.usage.output : 0
@@ -2222,7 +2266,7 @@ export const register: Register = on => {
           {tile('time', label, span(time), shaped > 0 && `pipeline ${span(time - shaped)}`)}
           {tile('tokens', 'Tokens', record ? short(total(record.usage)) : 'not recorded', cached > 0 && `${short(fresh)} new, rest cached`)}
           {tile('agents', 'Agents', record ? String(record.agents.length) : 'not recorded', shapers > 0 && workers > 0 && `${shapers} shaping, ${workers} pipeline`)}
-          {tile('fix', 'Fix rounds', String(run.fixRounds), 'the limit is 3')}
+          {tile('fix', 'Fix rounds', String(run.fixRounds), `the limit is ${FIX_LIMIT}`)}
         </Box>,
         split && line('split/title', ['Where the time went'], inner),
         split,
@@ -2239,7 +2283,7 @@ export const register: Register = on => {
       const live = kind === 'running'
       const tokens = run.record ? total(run.record.usage) : 0
       const meta = live
-        ? joined([span(runTime(run, now)), tokens > 0 && `${short(tokens)} tokens`, run.fixRounds > 0 && `fix ${run.fixRounds}/3`, run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
+        ? joined([span(runTime(run, now)), tokens > 0 && `${short(tokens)} tokens`, run.fixRounds > 0 && `fix ${run.fixRounds}/${FIX_LIMIT}`, run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
         : joined([run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
       const ran = live ? '' : whenRan(run)
       const title: Row = [{ text: flat(run.feature), bold: true }, ' ', { text: ` ${kind} `, bg: KIND_TONE[kind], color: 'inverseText' }, meta && `  ${meta}`, ran && `  ${ran}`]

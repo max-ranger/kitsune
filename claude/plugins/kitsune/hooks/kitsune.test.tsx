@@ -82,7 +82,7 @@ test('a pipeline file becomes a row with feature and stage', async ($, on) => {
     const ui = await $.ui.mount({ ...PANE, surface })
     const row = await runTitle(ui)
     expect(row).toMatch(/^client-update-nudges  running  /)
-    expect(row).toContain('fix 1/3')
+    expect(row).toContain('fix 1/2')
     expect(await segments(ui)).toContain('shape ✔')
     await ui.unmount()
   }
@@ -1635,7 +1635,7 @@ test('the running step carries a spinner that moves once a second, the denials b
     expect(await ui.find({ type: 'Text', text: /orchestrator/ })).toBeUndefined()
     expect(await ui.find({ key: 'denials' })).toBeUndefined()
     await ui.unmount()
-    expect(review).toMatch(new RegExp(`^${GLYPH} review 4m \\| fix 1/3$`))
+    expect(review).toMatch(new RegExp(`^${GLYPH} review 4m \\| fix 1/2$`))
     return review[0]!
   }
   const first = await glyphs()
@@ -1710,6 +1710,102 @@ test('agents are recorded under the entry running at their call, the review step
     // The history takes the last tool when the agent ends.
     'reviewer · sonnet · review · running',
   ])
+})
+
+// --- fix-loop: a first pass and a fix check run a review entry and a verify entry at the same time
+
+const FIRST_PASS = {
+  feature: 'alpha',
+  stage: 'review',
+  started: '2026-10-30T11:40:00.000Z',
+  stages: [BUILD_DONE, { name: 'review', status: 'running', started: '2026-10-30T11:52:00.000Z' }, { name: 'verify', status: 'running', started: '2026-10-30T11:52:00.000Z' }],
+}
+
+test('an agent that starts while two entries run goes under the entry of its kind', async ($, on) => {
+  const world: World = { file: FIRST_PASS, agentIds: ['a1', 'a2', 'a3'] }
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'code part', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'opus' })
+  await $.tool.call({ tool: 'Agent', description: 'verify', prompt: 'p', subagent_type: 'kitsune:verifier', model: 'sonnet' })
+  await $.tool.call({ tool: 'Agent', description: 'spec part', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'opus' })
+  expect(history()).toEqual(['reviewer · opus · review · running', 'verifier · sonnet · verify · running', 'reviewer · opus · review · running'])
+})
+
+test('an agent with no running entry of its kind goes under the first running entry', async ($, on) => {
+  const world: World = { file: FIRST_PASS, agentIds: ['a1', 'a2', 'a3', 'a4'] }
+  setup(on, world)
+  await start($)
+  // No build or fix entry runs, and the shipper's entry does not exist yet.
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder', model: 'sonnet' })
+  await $.tool.call({ tool: 'Agent', description: 'ship', prompt: 'p', subagent_type: 'kitsune:shipper', model: 'sonnet' })
+  // A type that is no agent of the pipeline, also one named as a property every object has.
+  await $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'Explore', model: 'haiku' })
+  await $.tool.call({ tool: 'Agent', description: 'odd', prompt: 'p', subagent_type: 'x:constructor', model: 'haiku' })
+  expect(history()).toEqual([
+    'builder · sonnet · review · running',
+    'shipper · sonnet · review · running',
+    'Explore · haiku · review · running',
+    'x:constructor · haiku · review · running',
+  ])
+})
+
+test('an agent\'s tokens go to the stage it was recorded under', async ($, on) => {
+  const world: World = { file: FIRST_PASS, agentIds: ['a1', 'a2', 'a3'] }
+  setup(on, world)
+  await start($)
+  // The three Agent calls of a first pass go out before any of the agents does a thing.
+  await $.tool.call({ tool: 'Agent', description: 'code part', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'opus' })
+  await $.tool.call({ tool: 'Agent', description: 'spec part', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'opus' })
+  await $.tool.call({ tool: 'Agent', description: 'verify', prompt: 'p', subagent_type: 'kitsune:verifier', model: 'sonnet' })
+  // The verifier is the first to call a tool and the first to end, while the review entry is still the first one running.
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a3' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'a3', usage: { input_tokens: 300, output_tokens: 0 } } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'a1', usage: { input_tokens: 500, output_tokens: 0 } } as never)
+  await $.turn.complete({ ...TURN_END, agentId: 'a2', usage: { input_tokens: 70, output_tokens: 0 } } as never)
+  expect((await recordOf(world))).toMatchObject({
+    usage: { input: 870 },
+    agents: [{ id: 'a3', part: 'verify' }, { id: 'a1', part: 'review' }, { id: 'a2', part: 'review' }],
+  })
+})
+
+test('the tokens of an agent with no entry go to the first running stage', async ($, on) => {
+  const world: World = { file: FIRST_PASS, agentIds: ['a1'] }
+  setup(on, world)
+  await start($)
+  await $.tool.call({ tool: 'Agent', description: 'code part', prompt: 'p', subagent_type: 'kitsune:reviewer', model: 'opus' })
+  // An agent the run never recorded, as one a reviewer started itself.
+  await $.turn.complete({ ...TURN_END, agentId: 'z9', usage: { input_tokens: 40, output_tokens: 0 } } as never)
+  expect((await recordOf(world))).toMatchObject({ usage: { input: 40 }, agents: [{ id: 'z9', part: 'review' }] })
+})
+
+test('a run\'s time counts entries that ran side by side once, and the split keeps each part\'s own time', async ($, on) => {
+  // Review and verify both start at 11:30. Together they cover 20 minutes, not 35.
+  const stages = [entry('build', '11:00', '11:30'), entry('review', '11:30', '11:45'), entry('verify', '11:30', '11:50'), entry('ship', '11:50', '11:55')]
+  const world: World = { file: { ...DONE, stages } }
+  setup(on, world)
+  await start($)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await tiles(ui)).toEqual(['Pipeline | 55m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 2'])
+    expect(await legendOf(ui)).toBe('build 30m   review 15m   verify 20m   ship 5m')
+    // 30, 15, 20 and 5 of the 70 minutes the parts worked, in whole percent.
+    expect((((await ui.find({ key: 'split' }))?.children ?? []) as Node[]).map(part => part.props?.width)).toEqual(['42%', '21%', '28%', '7%'])
+    await ui.unmount()
+  }
+})
+
+test('a live run whose review and verify run side by side counts their shared time once in its title', async ($, on) => {
+  const world: World = { file: { ...FIRST_PASS, started: at('11:40'), stages: [entry('build', '11:40', '11:52'), entry('review', '11:52'), entry('verify', '11:52')] } }
+  const { clock } = setup(on, world)
+  await start($)
+  // Eight minutes into the first pass: 12 of build and 8 of the pass, not 12 and 16.
+  await clock.advance(Date.parse(at('12:00')) - NOW)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await runTitle(ui)).toBe('alpha  running   20m')
+  // Both steps of the pass are drawn as running, each with its own eight minutes.
+  expect(await segments(ui)).toEqual(['shape ✔', 'build ✔ 12m', expect.stringMatching(new RegExp(`^${GLYPH} review 8m$`)), expect.stringMatching(new RegExp(`^${GLYPH} verify 8m$`)), 'ship'])
+  await ui.unmount()
 })
 
 test('a send-back is a new run and records only its own agents', async ($, on) => {
@@ -1798,7 +1894,7 @@ test('the stage bar shows the five steps, fix rounds fill review, and the agent 
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: surface === 'terminal' ? 'Image' : 'Svg' })).toBeDefined()
     // Review is 15 + 15 + 15 minutes of done entries and 21 of the running fix.
-    expect(await segments(ui)).toEqual(['shape ✔', 'build ✔ 40m', expect.stringMatching(new RegExp(`^${GLYPH} review 1h06m \\| fix 2/3$`)), 'verify', 'ship'])
+    expect(await segments(ui)).toEqual(['shape ✔', 'build ✔ 40m', expect.stringMatching(new RegExp(`^${GLYPH} review 1h06m \\| fix 2/2$`)), 'verify', 'ship'])
     expect(await rows(ui, 'card:a1')).toEqual([expect.stringMatching(new RegExp(`^${GLYPH} builder · review · opus · 1m$`)), 'Bash ls'])
     expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['agent:a1'])
     expect(await ui.find({ key: 'denials' })).toBeUndefined()
@@ -1831,7 +1927,7 @@ test('a send-back\'s stage bar is fix, review, verify and ship, and an entry of 
   const { clock } = setup(on, world)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await segments(ui)).toEqual(['fix ✔ 10m', expect.stringMatching(new RegExp(`^${GLYPH} review 15m \\| fix 1/3$`)), 'verify', 'ship'])
+  expect(await segments(ui)).toEqual(['fix ✔ 10m', expect.stringMatching(new RegExp(`^${GLYPH} review 15m \\| fix 1/2$`)), 'verify', 'ship'])
   await ui.unmount()
 
   // Between two entries nothing runs: an entry still to come and one of another name fill no step.
@@ -1850,10 +1946,10 @@ test('a finished run shows its totals and where the time went instead of the sta
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ key: 'stages' })).toBeUndefined()
-    expect(await tiles(ui)).toEqual(['Pipeline | 55m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 3'])
+    expect(await tiles(ui)).toEqual(['Pipeline | 55m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 2'])
     expect(await rows(ui, 'run')).toEqual([
       `alpha  done   PR 7  ${ran(at('11:00'), at('11:55'))}`,
-      'Pipeline', '55m', 'Tokens', 'not recorded', 'Agents', 'not recorded', 'Fix rounds', '0', 'the limit is 3',
+      'Pipeline', '55m', 'Tokens', 'not recorded', 'Agents', 'not recorded', 'Fix rounds', '0', 'the limit is 2',
       'Where the time went',
       'build 30m', 'review 10m', 'verify 10m', 'ship 5m',
     ])
@@ -1875,7 +1971,7 @@ test('a finished run shows its totals and where the time went instead of the sta
   for (const surface of SURFACES) {
     const stopped = await $.ui.mount({ ...PANE, surface })
     expect(await segments(stopped)).toEqual(['shape ✔', 'build ✔ 30m', '■ review', 'verify', 'ship'])
-    expect(await tiles(stopped)).toEqual(['Pipeline | 30m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 3'])
+    expect(await tiles(stopped)).toEqual(['Pipeline | 30m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 0 | the limit is 2'])
     expect(await stopped.find({ key: 'split' })).toBeUndefined()
     expect(await stopped.find({ key: 'denials' })).toBeUndefined()
     await stopped.unmount()
@@ -3464,7 +3560,7 @@ test('an active run\'s title row has the feature with emphasis, a running badge 
   await $.turn.complete({ ...TURN_END, usage: { input_tokens: 600000, output_tokens: 10000 } } as never)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await runTitle(ui)).toBe('alpha  running   1h00m · 610K tokens · fix 2/3 · 1 blocker · PR 12')
+    expect(await runTitle(ui)).toBe('alpha  running   1h00m · 610K tokens · fix 2/2 · 1 blocker · PR 12')
     expect(((await firstText(ui, 'run'))!.children![0] as Node)).toMatchObject({ props: { weight: 'bold' }, children: ['alpha'] })
     expect(await badge(ui)).toMatchObject({ props: { backgroundColor: 'success', color: 'inverseText' }, children: [' running '] })
     expect(await ui.find({ key: 'tiles' })).toBeUndefined()
@@ -3500,7 +3596,7 @@ for (const [stage, tone] of [['done', 'success'], ['merged', 'merged'], ['stoppe
       const ui = await $.ui.mount({ ...PANE, surface })
       expect(await runTitle(ui)).toBe(`alpha  ${stage}   3 blockers · PR 7  ${ran(at('11:00'), at('11:30'))}`)
       expect(await badge(ui)).toMatchObject({ props: { backgroundColor: tone }, children: [` ${stage} `] })
-      expect(await tiles(ui)).toEqual(['Pipeline | 30m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 2 | the limit is 3'])
+      expect(await tiles(ui)).toEqual(['Pipeline | 30m', 'Tokens | not recorded', 'Agents | not recorded', 'Fix rounds | 2 | the limit is 2'])
       await ui.unmount()
     }
   })
@@ -3606,7 +3702,7 @@ test('a finished run\'s tiles show its time, tokens, agents and fix rounds, wrap
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
     // No cached tokens and no shaping: neither the tokens tile nor the agents tile has a second line.
-    expect(await tiles(ui)).toEqual(['Pipeline | 10m', 'Tokens | 15K', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+    expect(await tiles(ui)).toEqual(['Pipeline | 10m', 'Tokens | 15K', 'Agents | 1', 'Fix rounds | 0 | the limit is 2'])
     expect((await ui.find({ key: 'tiles' }))?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' })
     expect(((await ui.find({ key: 'split' }))?.children as Node[]).map(part => [part.props?.key, part.props?.width])).toEqual([['build', '100%']])
     expect(await legendOf(ui)).toBe('build 10m')
@@ -4257,7 +4353,7 @@ const shapeAndRun = async ($: Engine, world: World, clock: { advance: (ms: numbe
 }
 
 // 30 minutes of shaping and 35 of stages. Input and output 47,300, cache 60.5M.
-const SHAPED_TILES = ['Start to PR | 1h05m | pipeline 35m', 'Tokens | 60M | 47K new, rest cached', 'Agents | 3 | 1 shaping, 2 pipeline', 'Fix rounds | 0 | the limit is 3']
+const SHAPED_TILES = ['Start to PR | 1h05m | pipeline 35m', 'Tokens | 60M | 47K new, rest cached', 'Agents | 3 | 1 shaping, 2 pipeline', 'Fix rounds | 0 | the limit is 2']
 
 test('a shaping and a run in one session show the time from the start of shaping, every token kind and every agent, and a second session shows the same', async ($, on) => {
   const world: World = {}
@@ -4367,7 +4463,7 @@ test('a pipeline without the feature skill has no shaping time, and its main tur
   await $.turn.complete({ ...TURN_END, turnId: 'm', usage: usage(500, 500, 0, 0) } as never)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   // No second line on the time tile, the tokens tile or the agents tile.
-  expect(await tiles(ui)).toEqual(['Pipeline | 10m', 'Tokens | 2K', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+  expect(await tiles(ui)).toEqual(['Pipeline | 10m', 'Tokens | 2K', 'Agents | 1', 'Fix rounds | 0 | the limit is 2'])
   expect(await runTitle(ui)).toBe(`alpha  done   PR 7  ${ran(at('12:00'), at('12:10'))}`)
   await ui.unmount()
 })
@@ -4408,7 +4504,7 @@ test('a send-back of a run from before the record counts the send-back alone and
   world.file = { ...world.file, stage: 'done', stages: [entry('fix', '11:00', '11:10'), entry('review', '11:10', '11:15')] }
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await tiles(ui)).toEqual(['Send-back | 15m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 1 | the limit is 3'])
+  expect(await tiles(ui)).toEqual(['Send-back | 15m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 1 | the limit is 2'])
   expect((await recordOf(world)).passes.map((pass: { started: string }) => pass.started)).toEqual([at('11:00')])
   await ui.unmount()
 })
@@ -4747,13 +4843,13 @@ test('a send-back of a run without a record takes none of a shaping, and the sha
     await ui.unmount()
     return shown
   }
-  expect(await read()).toEqual(['Send-back | 15m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 1 | the limit is 3'])
+  expect(await read()).toEqual(['Send-back | 15m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 1 | the limit is 2'])
   // The shaping is still there for beta's first run. It began at 12:00 and the pass at 12:30.
   world.file = { feature: 'beta', stage: 'build', started: at('12:30'), stages: [entry('build', '12:30')] }
   await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.file = { feature: 'beta', stage: 'done', started: at('12:30'), prNumber: 8, stages: [entry('build', '12:30', '12:40')] }
   await clock.advance(5000)
-  expect(await read()).toEqual(['Start to PR | 40m | pipeline 10m', 'Tokens | 100', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+  expect(await read()).toEqual(['Start to PR | 40m | pipeline 10m', 'Tokens | 100', 'Agents | 1', 'Fix rounds | 0 | the limit is 2'])
 })
 
 test('a feature the queue starts takes no shaping of another feature, and the queue\'s run of the feature the shaping is for takes it', async ($, on) => {
@@ -4776,7 +4872,7 @@ test('a feature the queue starts takes no shaping of another feature, and the qu
     await ui.unmount()
     return shown
   }
-  expect(await read()).toEqual(['Pipeline | 10m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 0 | the limit is 3'])
+  expect(await read()).toEqual(['Pipeline | 10m', 'Tokens | 0', 'Agents | 0', 'Fix rounds | 0 | the limit is 2'])
   // The queue starts alpha too: its first run takes the shaping that is for it.
   await $.command.run({ ...QUEUE, args: 'alpha' })
   await clock.advance(10)
@@ -4785,7 +4881,7 @@ test('a feature the queue starts takes no shaping of another feature, and the qu
   await $.tool.call({ tool: 'Agent', description: 'build', prompt: 'p', subagent_type: 'kitsune:builder' })
   world.file = { feature: 'alpha', stage: 'done', started: at('12:40'), prNumber: 7, stages: [entry('build', '12:40', '12:50')] }
   await clock.advance(5000)
-  expect(await read()).toEqual(['Start to PR | 50m | pipeline 10m', 'Tokens | 100', 'Agents | 1', 'Fix rounds | 0 | the limit is 3'])
+  expect(await read()).toEqual(['Start to PR | 50m | pipeline 10m', 'Tokens | 100', 'Agents | 1', 'Fix rounds | 0 | the limit is 2'])
 })
 
 test('a turn that ends while the run takes the shaping keeps its tokens in the run', async ($, on) => {
@@ -5899,7 +5995,7 @@ test('agents that work outside a pipeline run draw no band', async ($, on) => {
   await ui.unmount()
 })
 
-test('row one holds the tokens once the record counts some, fix n/3 after a fix round and the blockers above zero', async ($, on) => {
+test('row one holds the tokens once the record counts some, fix n/2 after a fix round and the blockers above zero', async ($, on) => {
   const world: World = { file: { ...REVIEW_RUN, fixRounds: 0, blockers: 0 } }
   const { clock } = setup(on, world)
   await start($)
@@ -5916,7 +6012,7 @@ test('row one holds the tokens once the record counts some, fix n/3 after a fix 
   world.file = { ...REVIEW_RUN, fixRounds: 1, blockers: 2 }
   await clock.advance(5000)
   const after = await mountBand($)
-  expect((await bandRows(after))[0]).toBe('alpha  running   20m · 640K tokens · fix 1/3 · 2 blockers')
+  expect((await bandRows(after))[0]).toBe('alpha  running   20m · 640K tokens · fix 1/2 · 2 blockers')
   await after.unmount()
 })
 
@@ -6171,7 +6267,7 @@ test('a done run\'s totals: tokens from its record, fix rounds and blockers, the
   world.disk = { [RECORD]: JSON.stringify({ feature: 'alpha', passes: [{ started: at('11:00'), stages: [] }], usage: { input: 98000000 }, agents: [] }) }
   await endRun(world, clock, { feature: 'alpha', stage: 'done', started: at('11:00'), fixRounds: 1, blockers: 1, stages: FINISHED_STAGES })
   const ui = await mountBand($)
-  expect(await bandRows(ui)).toEqual(['alpha  done   55m · 98M tokens · fix 1/3 · 1 blocker', 'build 30m   review 10m   verify 10m   ship 5m'])
+  expect(await bandRows(ui)).toEqual(['alpha  done   55m · 98M tokens · fix 1/2 · 1 blocker', 'build 30m   review 10m   verify 10m   ship 5m'])
   expect(await bandHeight(ui)).toBe(3)
   const split = await ui.find({ key: 'split' })
   expect(((split?.children ?? []) as Node[]).map(part => [part.props?.width, part.props?.backgroundColor])).toEqual([
@@ -6412,12 +6508,12 @@ test('band, pane and status line agree on one state: tokens, fix rounds, blocker
   const band = await mountBand($)
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const [title, ...labels] = await bandRows(band)
-  expect(title).toBe('alpha  running   2h00m · 2.5M tokens · fix 2/3 · 1 blocker · builder 4m')
-  expect(await runTitle(pane)).toBe('alpha  running   2h00m · 2.5M tokens · fix 2/3 · 1 blocker')
+  expect(title).toBe('alpha  running   2h00m · 2.5M tokens · fix 2/2 · 1 blocker · builder 4m')
+  expect(await runTitle(pane)).toBe('alpha  running   2h00m · 2.5M tokens · fix 2/2 · 1 blocker')
   expect(seen.status.at(-1)).toBe('kitsune alpha · fix · builder 4m')
   // The pane's labels carry a spinner on the running step and the fix row under review: the rest is the same.
   expect(labels).toEqual(['shape ✔', 'build ✔ 40m', 'review 1h05m', 'verify', 'ship'])
-  expect(await segments(pane)).toEqual(['shape ✔', 'build ✔ 40m', expect.stringMatching(new RegExp(`^${GLYPH} review 1h05m \\| fix 2/3$`)), 'verify', 'ship'])
+  expect(await segments(pane)).toEqual(['shape ✔', 'build ✔ 40m', expect.stringMatching(new RegExp(`^${GLYPH} review 1h05m \\| fix 2/2$`)), 'verify', 'ship'])
   await band.unmount()
   await pane.unmount()
 })

@@ -15,6 +15,8 @@ You verify; you never fix. You start with no memory of how the change was built,
 5. Judge the tests, not only their result: run the gates and the mutation check in `${CLAUDE_PLUGIN_ROOT}/references/writing-good-tests.md`. A green suite of tautological tests is a gap, not evidence.
 6. Boot and smoke. If `AGENTS.md` names a command that starts the app, start it in the background, wait for it to answer (the URL or health endpoint it names, `curl -sf`) inside one command with a bound, never with separate calls, for example `curl -sf -m 2 --retry 30 --retry-delay 1 --retry-all-errors <url>` (it fails loudly when the app never answered, and it has no `$(...)`, which a worktree session refuses), walk the spec's acceptance path with the tools the stack gives you (the project's e2e or integration runner, `curl` against the API, `npx playwright screenshot` for a web page, `xcrun simctl io booted screenshot` for an iOS simulator), then stop it: kill the process you started and anything it spawned (note its PID when you start it, `pkill -P <pid>` then `kill <pid>`), and check the port is free again. Write what you saw as files: screenshots as PNG under 300 KB each (viewport, not full page), command output as text, one `README.md` that says what each file proves. Where they go depends on who can read the repo, `gh repo view --json visibility -q .visibility`. `PRIVATE`: `docs/specs/<feature>/evidence/`, emptied first so nothing from an earlier verify run survives, which rides in the feature's commit. Anything else, `PUBLIC` or no answer (no remote, no `gh`): the scratchpad directory your environment names, under `<feature>-evidence/` (`$TMPDIR/<feature>-evidence/` when none is named), and nothing under `docs/`, because screenshots of a half-built feature, local URLs and local data do not belong in a public repository. Either way the `Smoke` section of your report says in words what each file proves, so the PR can carry the text without the files. That folder and `rulings.md` are the only places you write. Without run instructions, or when the app does not come up, record it as a blocker in `docs/specs/<feature>/rulings.md` under `## Blockers` and verify what you can without it.
 
+A brief that starts with `Fix check` names the items of one fix round. The change was verified in full before that round, so do this and no more. Run the project's full test, lint and type-check commands from `AGENTS.md` as they are written. Prove each item of the brief that a run can prove: the test that covers it, or the command that showed the fault. Judge each test the round added or changed as step 5 says. Then do step 6 again as it is written, the evidence folder emptied first: the state that ships must have booted, and the evidence must show that state and not the one before the fix. Skip steps 3 and 4. The report has the shape below, with one `Evidence` line per item of the brief.
+
 A `ranger: shortcut` comment that names its limit and its upgrade trigger is a ruling already made; it is a gap only when the load `AGENTS.md` declares crosses the limit.
 
 The spec is a vision document: it says what the software must do, not every input or condition it will meet. Where it is silent, a reasonable user's expectation is the requirement; silence is not permission. Grade such findings by their effect on that user.
@@ -25,6 +27,7 @@ Report, verdict first:
 
 ```
 VERDICT: pass | fail | partial
+COMMANDS: pass | fail <the first command that failed> | pass, not run: <a command that could not run here>
 Evidence:
 - R1: <command> → <relevant output lines>
 - …
@@ -35,5 +38,7 @@ Gaps: <claims with no evidence, untested paths>
 Blocking: <what must change before merge>
 Rulings: <finding you judged acceptable — why — cost if wrong>
 ```
+
+`COMMANDS:` says whether the project's test, lint and type-check commands from `AGENTS.md` all passed in this run. Write `pass` only after you ran them here and read each exit status. `fail` is for a command that ran and failed. A command that could not run in this environment, such as one whose tool is not installed, is no fail: write `pass, not run:` and its name, and say under `Gaps` why it could not run. A project that names no such command gets `pass`, and `Gaps` says that none exists. The line stands apart from the verdict: a verdict of `fail` with `COMMANDS: pass` means the commands are green and something else is wrong.
 
 Do not edit code. If something cannot be verified in this environment, say so instead of guessing.
