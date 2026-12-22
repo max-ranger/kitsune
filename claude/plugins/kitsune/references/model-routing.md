@@ -1,6 +1,6 @@
 # Model routing
 
-One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generation lands without an edit. When a generation changes, rerun the pipeline on the reference feature and re-check this table.
+One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generation lands without an edit. When a generation changes, rerun the pipeline on the reference feature, named at the end of this file, and re-check this table.
 
 | Stage | Model | Effort | Why |
 |---|---|---|---|
@@ -22,3 +22,5 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 How it is applied: an agent file's frontmatter carries the stage's default. The orchestrator overrides it per call through the Agent tool's `model` parameter, which outranks the file. The bounded-fix rule is decided by the orchestrator from the finding: one cause, named files, a signal that will say whether the fix worked.
 
 Every agent file names its effort. A file that names none takes the level of the session that spawned it only when it runs on that session's own model. On another model the session's level does not apply. Naming the effort makes each stage's level the one in this table, whatever the session runs at. The engine ignores `permissionMode`, `hooks` and `mcpServers` in a plugin's agent file: the agents run in the permission mode of the session that spawned them, and the gates in `hooks/hooks.json` are what holds them.
+
+The reference feature is `loop-guard`, the loop guard for subagents. Its intent, spec and plan are in git at `e33ccb6:docs/specs/loop-guard/`, the merge that brought the feature in, and `0cf225d` is the commit before it. To rerun it, make a worktree on a new branch `feat/loop-guard-reference` at `0cf225d`, run `git cherry-pick 33c3af6` there (the base suite needs it from Basic Memory 1.1.0 on), copy the three files to `docs/specs/loop-guard-reference/`, and say in a session in that worktree: "Run the kitsune pipeline for loop-guard-reference from build through verify. The base is this branch, not `main`. Do not ship." The check is the merged test file, `e33ccb6:claude/plugins/kitsune/tests/loop-guard.test.sh`, saved under another name next to the build's own tests: all 106 of its tests pass. A run covers the build, bounded fix, review and verify rows, and it is one sample, so a proposal to move a stage needs a second run with only that stage changed. Remove the worktree and the branch once the results are read.
