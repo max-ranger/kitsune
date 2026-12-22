@@ -20,9 +20,7 @@ objective. No signal → it isn't a loop, it's vibes with extra steps.
 
 1. **Inner loop (the craft loop)** — inside a single task.
    TDD is the canonical form: failing test (red) → make it pass (green) →
-   refactor. The superpowers `test-driven-development`, `systematic-debugging`,
-   and `verification-before-completion` skills *are* this loop, packaged. Use
-   them. Tighten it with small diffs, run the signal after every change, and
+   refactor. Tighten it with small diffs, run the signal after every change, and
    never claim "done" without showing the green output.
 
 2. **Recurring / self-paced loop (`/loop`)** — run a prompt or slash command on
@@ -34,9 +32,9 @@ objective. No signal → it isn't a loop, it's vibes with extra steps.
 
 3. **Fan-out loop (Workflow / parallel agents)** — decompose into N independent
    subtasks, run concurrently, verify each, synthesize. For audits, migrations,
-   multi-file reviews. The superpowers `dispatching-parallel-agents` skill and
-   the Workflow tool cover this. Note: Workflow can spawn many agents and spend a
-   lot of tokens — it's opt-in, so ask for it explicitly ("use a workflow").
+   multi-file reviews. The Workflow tool covers this. Note: Workflow can spawn
+   many agents and spend a lot of tokens — it's opt-in, so ask for it explicitly
+   ("use a workflow").
 
 ## Setting up a good loop (checklist)
 
