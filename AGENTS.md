@@ -65,7 +65,7 @@ or its UI and UX better, is fixed in the same PR too. Only a nit that is a task 
 5. **Simplicity**: the ladder was climbed. No speculative abstraction, no drive-by refactor, no new dependency for one call.
 6. **Agents and skills**: a new or changed skill was checked against `references/writing-for-baseline-delta.md`. The description decides whether it ever loads.
 7. **Git hooks** (`git-hooks/`): a hook fails only on a finding, prints the reason and the `--no-verify` line, and passes with a "not checked" line when it cannot do its check, unless it already made a finding, which still fails. It never prints the matched secret. It runs the repo's own hook of the same name after its own check passed. A changed hook changes `tests/git-hooks.test.sh`.
-8. **Docs**: `spec.md` and `plan.md` reflect the change. A change to a boundary or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. The README reflects an install or usage change.
+8. **Docs**: `spec.md` and `plan.md` reflect the change. A change to a boundary or a decision reaches the brain (the project note or a decision note), never a new file under `docs/`. In a pipeline run the retro writes the project note after the merge, so that run's review does not check it. The README reflects an install or usage change.
 
 ### Exclusions
 

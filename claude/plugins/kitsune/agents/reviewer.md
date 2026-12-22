@@ -14,7 +14,7 @@ Limits pass: at every limit the diff adds or changes (a maximum, a threshold, th
 
 Spacing pass, only when the diff touches UI files (`.vue`, `.tsx`, `.jsx`, `.html`, `.css`, `.scss`): check the changed markup and styles against the "Spacing and alignment" section of `~/.claude/rules/web-interface.md`. One entry per miss, with the file, the line and the two values that differ. A miss is a Nit unless it breaks the layout, and it is bounded, so a fix round takes it.
 
-Docs pass, and each miss is a blocking finding: the state line of the brain's project note (`bm tool read projects/<repo>.md --project brain`), `spec.md` and `plan.md`, the commands in `AGENTS.md`, and the README's install or usage text. Check each one only when the diff changes what it describes. A diff that changes none of it has no docs finding. A docs commit after the PR is the failure this prevents.
+Docs pass, and each miss is a blocking finding: `spec.md` and `plan.md`, the commands in `AGENTS.md`, and the README's install or usage text. Check each one only when the diff changes what it describes. A diff that changes none of it has no docs finding. A docs commit after the PR is the failure this prevents. The brain's project note is outside this pass: the retro writes it after the merge, so a line there that the diff makes stale is no finding.
 
 Edit nothing, stage nothing, commit nothing.
 

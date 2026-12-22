@@ -14,6 +14,8 @@ A command that is denied carries a reason: read it, do what it says if it is you
 
 When the plan does not match the code, follow the code and change the plan in the same edit, then say so.
 
+Docs check, the last thing before the full test run of every brief, a build and a fix alike. Take each behaviour your edits changed and search `spec.md`, `plan.md`, `rulings.md`, the README and `AGENTS.md` for the sentences that state it: `grep` for its names, its values and its requirement number, then read each hit against the code as it is now. Correct a sentence your change made false. Read each sentence you wrote in this brief the same way: "every", "never" and "only" hold for every case you can name, or the sentence names the exception. Write no number that the next edit changes (lines added, parts of a command, tests in a suite): name the rule, or the command that prints the number. A requirement in `spec.md` never changes to fit code that a finding calls wrong: the code changes. It changes only when the brief says so or the requirement itself was wrong, and then a row in `rulings.md` says why. Edits that change no behaviour these files state need no docs edit: say so in the report.
+
 Every decision you made that the plan or spec did not make for you goes into `docs/specs/<feature>/rulings.md` as a row: date, decision, why, cost if wrong. A blocker goes under a `## Blockers` heading in the same file: what you could not do, why, what you did instead.
 
-Report, in this order: steps done and not done, the last lines of the test, lint and type-check output, rulings added, blockers, files changed.
+Report, in this order: steps done and not done, the last lines of the test, lint and type-check output, the docs check (each file you searched and each sentence you corrected, or that no stated behaviour changed), rulings added, blockers, files changed.
