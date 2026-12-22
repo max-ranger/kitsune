@@ -39,6 +39,8 @@ Rewritten in our own words, so there is no pin to bump. The commit is the state 
 - **ayghri/i-have-adhd** (MIT), `658a9d0ff51e087300d864d8fa3569426337f997` (v0.5.0, 2026-12-10, unchanged on 2026-12-20): `rules/output.md`, and the no-idioms clause in `rules/writing.md` (2026-11-10).
 - **blader/humanizer** (MIT), `772ddef05eaca885ea74a24eb3ff56c96a200a3b` (v5.0.2, 2026-12-20): `rules/writing.md`, including the run-up, restating-closer, staged-fragments and "-ing" tail line (2026-11-10).
 - **affaan-m/ECC** (MIT), `794513ac4b188d2bca645a9e44e258c89c8ba92e` (2026-12-19): `scripts/config-protection.sh`.
+- **cursor/plugins** (MIT), `6e5454d3122958dd6a90e7299668a37cf2440ec3` (pstack 0.15.51, read 2026-12-22): the pipeline's fix check. Step 4 of `pstack/playbooks/autopilot-full.md` verifies in full once and sends a single verifier after a small fix.
+- **garrytan/gstack** (MIT), `aedf1bd580711cb44749fab1b477ae25319d0e73` (read 2026-12-22): the same fix check, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship.
 
 ## Re-review (2026-11-10)
 
@@ -66,7 +68,7 @@ Not taken, with the reason:
 - modern-web-guidance as installed: its skill runs an unpinned npm package before every web task, and the package reports search terms to its publisher.
 - spec-kit's constitution, numbered feature folders, per-stage approvals and git extension: the ceremony removed earlier.
 - elephant-goldfish's ten reviewer personas: one controlled measurement in its repo, and no gain in real problems found.
-- best-practice's `maxTurns`: no measured turn counts to set a cap from, and the three fix rounds and the loop guard already bound a run.
+- best-practice's `maxTurns`: no measured turn counts to set a cap from, and the limit of fix rounds and the loop guard already bound a run.
 - watermarks-remover and Playwright MCP: no change to the earlier decisions.
 
 ## Sixth review round (2026-12-13)
@@ -96,7 +98,7 @@ Not taken, with the reason:
 - agent-skills' versioned specs, deferred list and delta specs: our spec has its "Out of scope" section, and a shipped spec moves to the brain, so there is no shipped spec in the repo to write a delta against. The moved `references/shared/` paths do not reach us, and `definition-of-done.md` is unchanged.
 - mattpocock's ADR rule (delete the old ADR when the code moves on): ours keeps the old decision with a `superseded` line, which is Max's ruling. Its grilling change that waits for sub-agents: our grill looks facts up itself.
 - superpowers v7.1.0: the brainstorming short path, the branch guard and the task briefs belong to its own executors. Its plan template dropped line numbers from file paths, and ours never had them. Its worktree cleanup now asks before it removes uncommitted files: our mod calls `git worktree remove` without `--force`, so git already refuses a worktree with changes.
-- ponytail's `/ponytail-task-to-pr`: the pipeline is that flow, and ten review rounds posted as PR comments go against our three fix rounds.
+- ponytail's `/ponytail-task-to-pr`: the pipeline is that flow, and ten review rounds posted as PR comments go against our limit of fix rounds.
 - hindsight's speaker rule (every fact names who said it): our `basis` field already separates `max`, `observed` and `proposed`. Its "stated after" fix is in its consolidation code, not in a prompt we ported.
 - humanizer's informal-text rule, file mode and injection wording: they belong to a rewriting skill, and `rules/writing.md` is a rule for our own text. Its change that keeps en dashes in number ranges goes against Max's no-dash rule.
 - ECC's `config-protection` change: its block message no longer tells the agent to disable the hook. Ours never did.

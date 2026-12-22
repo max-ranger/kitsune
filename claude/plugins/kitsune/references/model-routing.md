@@ -9,8 +9,9 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 | Build of visual work the shaping session designed (`/feature` step 6) | the session's own | the session's | it holds the design, which the spec cannot carry |
 | Build, including the simplify pass at its end | `opus` | medium | the SWE-Bench Pro gap between Opus and Sonnet is the metric closest to "implement a plan in a real repo" |
 | Bounded fix: one finding names one cause and the files it is in | `sonnet` | medium | Anthropic's own use case for Sonnet: a well-defined fix |
-| Review (`/code-review`, `/security-review`) | `opus` | high | judgment |
-| Verify, boot and smoke | `sonnet` | high | terminal work, where Sonnet leads, and the last judgment before the ship |
+| Review, each of the two parts of the first pass (code: `/code-review`, `/security-review`. Spec: requirements, the test table, docs) | `opus` | high | judgment |
+| Review of one fix round (the fix part) | `opus` | high | the only look at lines a fix wrote, where most later findings of nine runs sat |
+| Verify, boot and smoke, and the check of a fix round with the full commands | `sonnet` | high | terminal work, where Sonnet leads, and the last judgment before the ship |
 | Ship (`/pr`) | `sonnet` | medium | mechanical |
 | Retro after a merge | `opus` | high | judgment, fresh context |
 | Brain retain (the Stop and PreCompact hook, nested `claude -p`) | `sonnet` | default | judging facts against notes needs care, and it runs in the background |
