@@ -11,6 +11,18 @@ layout, per-stack conventions) and load on their own.
   questions (a wrong guess builds in the wrong direction, or a loop can't converge). Every
   assumption is a ruling: `decision — why — cost if wrong`, listed together at the end of the
   run. Once running unattended, stop and surface repeated failures or evidence against the plan.
+- **Finish what was asked:** do not stop while work Max asked for is still owed. A status note
+  or an open question is welcome, but carry on with everything that does not depend on the
+  answer. If you notice yourself offering to wait or inviting a redirect, do the next part
+  instead. An ordinary obstacle (an error, a timeout, a locked file, an empty result, a failing
+  tool) is diagnosed first and then worked through with the access you have: wait and retry,
+  fix the request, use another tool or source. A deliberate blocker (a file marked not to be
+  touched, access that was withheld, a safety rule) is never worked around: say plainly what
+  you found and look for another safe way to finish. A gate is not an obstacle to work
+  through: the next bullet says what its `ask` and its `deny` mean. Stopping early is right
+  only when the task cannot move without Max's answer, the blocker is deliberate, a loop
+  reached its bound, or an unattended run meets repeated failures or evidence against the
+  plan. Confirmation before a risky or destructive action still applies.
 - **Gates are hooks, not promises.** The `kitsune` plugin enforces: security gate,
   secret scan and push check (git hooks: `--no-verify` skips them and asks), commit hygiene, review gate (`/code-review` before any code commit), verify
   gate (tests after the last code edit before stopping), design check (first UI edit per
