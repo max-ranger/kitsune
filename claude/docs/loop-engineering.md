@@ -42,7 +42,7 @@ objective. No signal → it isn't a loop, it's vibes with extra steps.
 
 - [ ] **Define "done"** as a command that exits 0/1 (or a number to hit). Say it out loud.
 - [ ] **Make the signal honest** — tests must actually run (not skip), build must really fail on error.
-- [ ] **Bound it** — max iterations, a token budget, or a clear exit condition. Unbounded loops burn money. Default for fix loops: three failed fixes means stop, question the approach or the premise, and ask; never stack a fourth fix on three that did not work.
+- [ ] **Bound it** — max iterations or a clear exit condition. Unbounded loops burn money. Default for fix loops: three failed fixes means stop, question the approach or the premise, and ask; never stack a fourth fix on three that did not work.
 - [ ] **Gate the side effects** — hooks block the irreversible steps so the loop can run hot without risk.
 - [ ] **Keep diffs small** — one logical change per iteration, so a red signal points at one cause.
 - [ ] **Verify before claiming** — paste the green output; never assert success from memory.
@@ -51,7 +51,7 @@ objective. No signal → it isn't a loop, it's vibes with extra steps.
 
 - Give me the **success command** up front: *"done = `pnpm test && pnpm typecheck` both green."*
 - Prefer **"iterate until X"** over "do X" when X is checkable — it licenses me to self-correct instead of stopping at the first attempt.
-- State the **budget**: *"spend up to ~200k tokens / 20 iterations, then report."*
+- State the **bound**: *"up to 20 iterations, then report."*
 - For background/recurring work, say **"use /loop"** + interval + exit condition.
 - For big parallel work, say **"fan this out"** / **"use a workflow."**
 

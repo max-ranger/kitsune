@@ -2,7 +2,7 @@
   "model": "fable[1m]",
   "advisorModel": "fable",
   "outputStyle": "Concise",
-  "effortLevel": "xhigh",
+  "effortLevel": "high",
   "env": {
     "IMPECCABLE_HOOK_QUIET": "1",
     "IMPECCABLE_NO_TELEMETRY": "1"

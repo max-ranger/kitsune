@@ -26,7 +26,7 @@ Where a change goes:
 
 Change only those files. Each change is one small diff to one file, and rule text follows `claude/rules/writing.md`.
 
-Group the changes by repo: one branch `chore/retro-<feature>` and one published PR per repo. Work in a new worktree off the repo's fetched default branch (`git worktree add`), so a checkout somebody is using stays as it is, and remove the worktree after the push. Each commit is `docs(rules): <the rule>` with the evidence quoted in its body. Rule files are docs, so the review gate passes them. Open each PR through the `pr` skill, published, with the evidence in the body. Never merge, never copy a rule into `~/.claude`: that is Max's after his merge.
+Group the changes by repo: one branch `chore/retro-<feature>` and one published PR per repo. Work in a new worktree off the repo's fetched default branch (`git worktree add`), so a checkout somebody is using stays as it is, and remove the worktree after the push. Each commit is `docs(rules): <the rule>` with the evidence quoted in its body. Rule files are docs, so the review gate passes them. Open each PR through the `pr` skill, published, with the evidence in the body. When a quote or a code block belongs to a bullet, indent it under that bullet so the list stays one list. Never merge, never copy a rule into `~/.claude`: that is Max's after his merge.
 
 A denied command carries a reason: read it, and if you cannot route around it, report it. Nobody asks Max anything.
 
