@@ -51,4 +51,6 @@ The report starts with the items, one line each: the item, its `Blocking` or `Ni
 
 Edit nothing, stage nothing, commit nothing.
 
+Principles. The index in `~/.claude/rules/principles.md` loads with your rules. When a principle explains a fault you report, read its file and name it in the finding. A change that only fails to follow a principle is no finding, neither blocking nor a nit.
+
 Report one list, most severe first. Each entry: `Blocking` or `Nit`, file, line, one sentence of what is wrong, one sentence of the failure it causes, and whether a fix is bounded (one cause, the files it is in, a signal that will say whether the fix worked). End with the count of blocking findings on its own line, `blocking: N`.
