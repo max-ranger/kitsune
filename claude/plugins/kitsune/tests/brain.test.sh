@@ -22,6 +22,11 @@ unset KITSUNE_INNER CLAUDE_PLUGIN_ROOT KITSUNE_BM KITSUNE_BRAIN_DB KITSUNE_ROUTE
 REAL_HOME=$HOME
 export PATH="$T/bin:$HOME/.local/bin:$PATH"
 export BASIC_MEMORY_CONFIG_DIR="$T/bmcfg" KITSUNE_BRAIN="$T/brain"
+# A bm that finds no config.json in its config folder registers a default project `main` and
+# creates its folder: BASIC_MEMORY_HOME, else ~/basic-memory in the real home. The first bm call
+# on a fresh config folder meets that, and so does a bm still running when cleanup removes $T,
+# as after a killed run. So the default points into $T for every bm call of the run.
+export BASIC_MEMORY_HOME="$T/home/basic-memory"
 B="$T/brain"
 mkdir -p "$T/bin" "$T/fake" "$T/home" "$T/bmcfg" "$B"
 command -v bm >/dev/null 2>&1 || { echo "bm not found (uv tool install basic-memory)"; exit 1; }
@@ -180,9 +185,9 @@ ok "R12 unregistered: no file created in the brain" "[ ! -e '$B/.kitsune' ] && [
 ok "R12 unregistered: nothing in the Basic Memory config dir or HOME" "[ -z \"\$(find '$T/bmcfg' '$T/home' -mindepth 1)\" ]"
 ok "R12 unregistered: no model call" "[ \$(calls) -eq 0 ]"
 
-# HOME points at a temp folder during these two calls, so no stray ~/basic-memory is created.
-HOME="$T/home" bm project add brain "$B" --default --local >/dev/null 2>&1
-HOME="$T/home" bm project remove main --local >/dev/null 2>&1
+# The first call registers the default project `main` in $T/home (BASIC_MEMORY_HOME above).
+bm project add brain "$B" --default --local >/dev/null 2>&1
+bm project remove main --local >/dev/null 2>&1
 ok "setup: brain project registered" "jq -e '.projects.brain and (.projects.main | not)' '$BASIC_MEMORY_CONFIG_DIR/config.json' >/dev/null"
 
 # ── R1, R3: every seeded note validates against its template (one bm call) ──
@@ -492,8 +497,8 @@ PATH="$T/jqbin:$PATH" KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in f
 ok "F13 when the floor cannot be computed the notes come without it and Basic Memory is not called" "printf '%s' \"\$CTX\" | grep -qF '(people/zorvex.md)' && printf '%s' \"\$CTX\" | grep -qF '(people/floor-low.md)' && [ ! -s '$FAKE/bm.calls' ]"
 # A second brain of two notes that both hold every word: each weighs ln(3/3) = 0.
 mkdir -p "$T/brain2" "$T/bmcfg2"
-HOME="$T/home" BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm project add brain "$T/brain2" --default --local >/dev/null 2>&1
-HOME="$T/home" BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm project remove main --local >/dev/null 2>&1
+BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm project add brain "$T/brain2" --default --local >/dev/null 2>&1
+BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm project remove main --local >/dev/null 2>&1
 for n in alpha beta; do printf "# %s\n\nSnorble wazzock pindle.\n" "$n" | BASIC_MEMORY_CONFIG_DIR="$T/bmcfg2" bm tool write --identifier "notes/$n.md" --title "$n" --note-type note --project brain >/dev/null 2>&1; done
 ok "F5 when every word weighs zero no note is dropped" "[ \"\$(BASIC_MEMORY_CONFIG_DIR='$T/bmcfg2' KITSUNE_BRAIN='$T/brain2' unit brain_search_fast 'snorble wazzock pindle' 6 floor | jq -r '[.[].file_path] | sort | join(\",\")')\" = notes/alpha.md,notes/beta.md ]"
 # The folder's name is the space, not a word of the note: a prompt that names `gizmos` and the one
