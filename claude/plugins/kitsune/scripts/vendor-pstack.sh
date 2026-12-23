@@ -8,7 +8,20 @@
 set -u
 export LC_ALL=C  # a-z is 26 letters, and any other byte counts against a path
 
-usage() { echo "usage: vendor-pstack.sh copy <clone> [<dest>] | check [<dest> [<rule file>]]" >&2; exit 2; }
+# From here on the real stderr is fd 3, and only usage, bad and the trap below write to it. What the shell
+# and every tool print as an error goes to /dev/null, so no path reaches a person that bad has not escaped.
+exec 3>&2 2>/dev/null
+RC=0; STAGE=''
+# On every way out the staging folder goes. An exit other than 0 that printed no line gets one here,
+# so that a fault of the script itself never ends it without a word.
+leave() {
+  local last=$?
+  [ -z "$STAGE" ] || rm -rf "$STAGE"
+  [ "$last" -eq 0 ] || [ "$RC" -ne 0 ] || echo "vendor-pstack: stopped without a finding" >&3
+}
+trap leave EXIT
+
+usage() { echo "usage: vendor-pstack.sh copy <clone> [<dest>] | check [<dest> [<rule file>]]" >&3; RC=2; exit 2; }
 CMD=${1:-}; CLONE=
 case "$CMD" in
   check) [ $# -le 3 ] || usage; shift ;;
@@ -19,9 +32,8 @@ PLUGIN=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 DEST=${1:-$PLUGIN/references/pstack}
 RULE=${2:-$PLUGIN/../../rules/principles.md}
 
-RC=0
 # bad <outside text> <reason>: one finding, one line. %q escapes a control character in the outside text.
-bad() { printf 'vendor-pstack: %q %s\n' "$1" "$2" >&2; RC=1; }
+bad() { printf 'vendor-pstack: %q %s\n' "$1" "$2" >&3; RC=1; }
 
 # The folder of copies is judged by its own name. With a slash at the end, or . or .. as the last part,
 # every test below would see the folder a link leads to and never the link.
@@ -39,7 +51,7 @@ path_ok() {
 }
 read_manifest() {
   local line n=0 a_commit='^commit ([0-9a-f]{40})$' a_blob='^blob ([0-9a-f]{40}) (.+)$' a_sum='^sha256 ([0-9a-f]{64}) (.+) ([0-9]+(-[0-9]+)?)$'
-  # Asked here, so that the shell never prints the path in an error of its own.
+  # Asked here, because a manifest the loop below cannot open would read as one without a commit line.
   { [ -f "$MANIFEST" ] && [ -r "$MANIFEST" ]; } || { bad "$MANIFEST" "is missing or cannot be read"; return; }
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
@@ -59,7 +71,7 @@ read_manifest() {
 }
 
 # The id of a file's raw bytes. Without the flag the repo's attributes give other line endings the same id.
-blob_id() { git hash-object --no-filters -- "$1" 2>/dev/null; }
+blob_id() { git hash-object --no-filters -- "$1"; }
 
 # ── check ──
 # named <word> <list>...: the word is one of the list, compared exactly.
@@ -98,14 +110,14 @@ check_files() {
       else
         named "$file" manifest.txt ${PATHS[@]+"${PATHS[@]}"} || bad "$file" "is not in the manifest"
       fi
-    done < <(find "$at" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+    done < <(find "$at" -mindepth 1 -maxdepth 1 -print0)
   done
 }
 
 # block "<path> <lines>": the lines of the rule file between that block's marker lines, or exit 1.
 block() {
   local begin end
-  begin=$(grep -nxF -e "<!-- pstack:begin $1 -->" "$RULE" 2>/dev/null | cut -d: -f1)
+  begin=$(grep -nxF -e "<!-- pstack:begin $1 -->" "$RULE" | cut -d: -f1)
   [[ $begin =~ ^[0-9]+$ ]] || return 1
   end=$(awk -v b="$begin" 'NR > b && $0 == "<!-- pstack:end -->" { print NR; exit }' "$RULE")
   [ -n "$end" ] && [ "$end" -gt $((begin + 1)) ] || return 1
@@ -141,7 +153,8 @@ check_index() {
     text=$(block "${BLOCKS[i]}" && echo .) || { bad "${BLOCKS[i]}" "has no block between marker lines in the rule file $(printf '%q' "$RULE")"; continue; }
     text=${text%.}
     [ "$(printf '%s' "$text" | shasum -a 256 | cut -d' ' -f1)" = "${SUMS[i]}" ] || bad "${BLOCKS[i]}" "differs from upstream's lines in the rule file"
-    read_entries <<< "$text"
+    # Through a pipe: a here-string is a temporary file in this bash, and the check writes no file.
+    read_entries < <(printf '%s\n' "$text")
   done
   for ((i = 0; i < COUNT; i++)); do
     for ((j = 0; j < FILES; j++)); do [ "${PATHS[j]}" = "skills/${ENTRIES[i]}/SKILL.md" ] && continue 2; done
@@ -166,18 +179,17 @@ target_ok() {
   [ ! -L "$at" ] && { [ ! -e "$at" ] || [ -f "$at" ]; }
 }
 
-STAGE=''
 copy_files() {
   local i path entry
   # Asked once here, because a manifest that names no file would never ask it below.
   [ ! -L "$DEST" ] || { bad "$DEST" "is a link"; return; }
   # Only what the clone holds: no fetch of a missing object, no replacement for a named one.
   export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
-  git -C "$CLONE" rev-parse --git-dir >/dev/null 2>&1 || { bad "$CLONE" "is no git repository"; return; }
-  git -C "$CLONE" cat-file -e "$COMMIT^{commit}" 2>/dev/null || { bad "$CLONE" "does not hold the commit $COMMIT"; return; }
+  git -C "$CLONE" rev-parse --git-dir >/dev/null || { bad "$CLONE" "is no git repository"; return; }
+  git -C "$CLONE" cat-file -e "$COMMIT^{commit}" || { bad "$CLONE" "does not hold the commit $COMMIT"; return; }
   for ((i = 0; i < FILES; i++)); do
     path=${PATHS[i]}
-    entry=$(git -C "$CLONE" ls-tree --full-tree "$COMMIT" -- "pstack/$path" 2>/dev/null)
+    entry=$(git -C "$CLONE" ls-tree --full-tree "$COMMIT" -- "pstack/$path")
     case "$entry" in
       "100644 blob ${IDS[i]}"$'\t'"pstack/$path" | "100755 blob ${IDS[i]}"$'\t'"pstack/$path")
         target_ok "$path" || bad "$path" "has a link or a folder in its place here" ;;
@@ -187,19 +199,27 @@ copy_files() {
     esac
   done
   [ "$RC" -eq 0 ] || return
+  # What the copy makes, its owner can read, write and remove, whatever the caller's umask takes from the
+  # owner. The bits of the group and of others stay the caller's.
+  umask u=rwx
   # Every file is staged in the target folder and hashed before the first one is moved into place.
-  trap 'rm -rf "$STAGE"' EXIT
-  STAGE=$(mktemp -d "$DEST/.copy.XXXXXX" 2>/dev/null) || { bad "$DEST" "cannot be written"; return; }
+  STAGE=$(mktemp -d "$DEST/.copy.XXXXXX") || { bad "$DEST" "cannot be written"; return; }
   for ((i = 0; i < FILES; i++)); do
-    { git -C "$CLONE" cat-file blob "${IDS[i]}" > "$STAGE/$i"; } 2>/dev/null
-    # No staged file at all: the write failed, whatever the clone holds.
-    [ -f "$STAGE/$i" ] || { bad "$DEST" "cannot be written"; return; }
-    [ "$(blob_id "$STAGE/$i")" = "${IDS[i]}" ] || { bad "${PATHS[i]}" "cannot be read from the clone"; return; }
+    git -C "$CLONE" cat-file blob "${IDS[i]}" > "$STAGE/$i"
+    [ "$(blob_id "$STAGE/$i")" = "${IDS[i]}" ] && continue
+    # The staged bytes are not the blob's. Read once more through a pipe, with no file in between, the
+    # clone shows which side failed: it cannot give the blob, or the target folder cannot hold it.
+    if [ "$(git -C "$CLONE" cat-file blob "${IDS[i]}" | git hash-object --no-filters --stdin)" = "${IDS[i]}" ]; then
+      bad "$DEST" "cannot be written"
+    else
+      bad "${PATHS[i]}" "cannot be read from the clone"
+    fi
+    return
   done
   for ((i = 0; i < FILES; i++)); do
     path="$DEST/${PATHS[i]}"
     [ -f "$path" ] && [ "$(blob_id "$path")" = "${IDS[i]}" ] && continue
-    { mkdir -p "$(dirname "$path")" && mv -f "$STAGE/$i" "$path"; } 2>/dev/null || { bad "${PATHS[i]}" "cannot be written"; return; }
+    { mkdir -p "$(dirname "$path")" && mv -f "$STAGE/$i" "$path"; } || { bad "${PATHS[i]}" "cannot be written"; return; }
   done
 }
 

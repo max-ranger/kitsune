@@ -36,6 +36,13 @@ Intent: `docs/specs/pstack-principles/intent.md`
 - R42 The copy and the check judge the folder of copies by its own name. Slashes at the end of the given path are cut. A path whose last part is then `.` or `..` makes both exit non-zero before a file is read or written.
 - R43 When the folder of copies is itself a link, the copy writes nothing and the check exits non-zero, also when the path to it ends in one or more slashes.
 - R44 A manifest that cannot be read and a target folder that cannot be written each give one line on stderr, with the escaped path and the reason, and exit non-zero. No message of the shell or of a tool stands beside that line with the bare path.
+- R45 The script writes to stderr only lines of its own: a finding, the usage text of a wrong call, or the line of R50. What the shell or a tool prints as an error is not shown. The one exception is `find`'s reason for a folder it cannot list, which stands escaped inside a finding.
+- R46 When a staged file does not get a blob's bytes and the clone can still give them, as on a full disk, the copy moves nothing into place, exits non-zero and names the target folder as what cannot be written.
+- R47 When the clone cannot give a blob's bytes, because the object is missing or holds other bytes, the copy moves nothing into place, exits non-zero and names that path as what cannot be read from the clone.
+- R48 Under a caller's umask that takes the owner's read, write or search bit, the copy exits 0, writes upstream's bytes and leaves no staging folder.
+- R49 The files the copy writes can be read and written by their owner. For the group and for others they carry what the caller's umask allows.
+- R50 When the script itself exits with a status other than 0 and has printed no finding and no usage text, it prints one line that says it stopped without a finding.
+- R51 The check writes no file, not even a temporary one. On a sound tree it exits 0 also under a umask that takes the owner's read bit, and where no file can take a byte.
 
 ### The index
 
@@ -111,6 +118,9 @@ The builder and the reviewer get a few sentences each. A builder may not have th
 - The check reads upstream's index by its line format. A re-sync after upstream changes that format fails the check until the check is brought in step.
 - The benchmark checklist reads as if an agent may stop what else runs on a busy machine. R34 keeps the copy as it is, so R41 answers it in the rule's own words.
 - The folder of copies cannot be named as `.` or with a `.` or `..` at its end (R42). A call from inside the folder has to name it by its path.
+- The script shows no error text of the shell or of a tool (R45). A fault in a tool, such as a missing `git`, then reads as the script's nearest finding, and a fault of the script itself as the one line of R50. Finding the cause takes a run with that line of the script taken out.
+- A stop by a signal is not an exit the script makes itself, so R50 does not cover it. After an interrupt, a TERM or a HUP signal the staging folder is removed. Whether the line of R50 is printed then depends on the moment the signal arrives.
+- The caller's umask does not hold for the owner's own bits of what the copy writes (R49). A caller who wanted files that the owner cannot read does not get them.
 
 ## Open questions
 
@@ -118,9 +128,9 @@ None for the build. The intent's open question is answered by the next three pip
 
 ## Acceptance
 
-- R7 to R9, R16, R20, R23, R24, R36, R37, R40 and R42 to R44 are proven by a new shell test: the check passes on a small tree the test builds itself and fails on copies of it with one fault each, with the reason on stderr.
+- R7 to R9, R16, R20, R23, R24, R36, R37, R40, R42 to R45, R50 and R51 are proven by a new shell test: the check passes on a small tree the test builds itself and fails on copies of it with one fault each, with the reason on stderr.
 - R1 to R5, R10, R18 and R19 are proven by the same test's run of the check on the repo's own files, whose manifest holds the ids and hashes the plan lists. The test also writes out the manifest's commit line, the lines for the licence file and the benchmark checklist, and the two sha256 lines, so a file or a block that leaves together with its line fails it.
-- R11 to R16, R36, R37, R39 and R42 to R44 for the copy are proven by the same test file, against a throwaway git repository that stands in for the clone.
+- R11 to R16, R36, R37, R39 and R42 to R49 for the copy are proven by the same test file, against a throwaway git repository that stands in for the clone. R45 is proven for the cases the test has where the shell or a tool has an error to print: a target folder that cannot be written, a staged file that cannot be filled, and a script that cannot find its own folder. A wrong call shows that the usage text is the only line.
 - R6 is proven by the catalogue check and `claude plugin validate` for the plugin.
 - R25 is proven by the dry run of the machine setup's config step alone, whose output names the rule file.
 - R17, R21, R22, R26 to R35, R38 and R41 are text. They are proven by a read of each against its file in the review of this change. For R17, the test also runs the copy on a partial clone, where it fetches nothing. R34 and R35 are read off the diff: no copied file and none of the named files is edited.

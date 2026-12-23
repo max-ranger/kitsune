@@ -51,6 +51,12 @@ check "check: the fixture as built" 0 "$rc"
 check "check: it prints no reason then" "" "$(cat "$T/err")"
 bash "$SCRIPT" check 2>"$T/err"; rc=$?
 check "check: the repo's own files" "0 " "$rc $(head -3 "$T/err")"
+# The check writes no file, not even a temporary one. It passes when the caller's umask takes the owner's
+# read bit, and when no file can take a byte. That run's stderr goes through a pipe for the same reason.
+fresh; was=$(umask); umask 0400; run_check; umask "$was"
+check "check: under the umask 0400" "0 " "$rc $(cat "$T/err")"
+fresh; ( cd "$W" && ulimit -f 0 && bash "$SCRIPT" check "$D" "$R" 2>&1 >/dev/null ) | cat > "$T/err"; rc=${PIPESTATUS[0]}
+check "check: where no file can take a byte" "0 " "$rc $(cat "$T/err")"
 
 # The pin, written out here: the check reads the manifest, so a file and its line that leave together pass it.
 # A re-sync brings these lines in step with the manifest.
@@ -233,11 +239,23 @@ check "copy: a target folder spelled with a slash" "0 $WANT" "$rc $(bytes "$D")"
 empty; oddly; chmod 555 "$D"; before=$(files "$W"); run_copy; chmod 700 "$D"
 check "copy: a target folder that cannot be written" 1 "$rc"; says "copy: a target folder that cannot be written, its name escaped" "co\\npy' cannot be written"
 one_line "copy: a target folder that cannot be written"; check "copy: a target folder that cannot be written, nothing is written" "$before" "$(files "$W")"
-# A staging folder that cannot be written: under this umask the folder mktemp makes has no mode bit at all.
-empty; oddly; before=$(files "$W"); mask=$(umask); umask 0777; run_copy; umask "$mask"
-check "copy: a staging folder that cannot be written" 1 "$rc"; says "copy: a staging folder that cannot be written, the reason" "co\\npy' cannot be written"
-one_line "copy: a staging folder that cannot be written"; check "copy: a staging folder that cannot be written, nothing is written" "$before" "$(files "$W")"
-check "copy: a staging folder that cannot be written, no staging folder is left" 0 "$(find "$D" -name '.copy.*' | grep -c '')"
+# A umask that takes the owner's own bits. The copy still reads, moves and removes what it stages.
+# What it writes is the owner's to read and write, and the caller's umask holds for the group and for others.
+for mask in 0400:-rw-rw-rw- 0777:-rw-------; do
+  mode=${mask#*:}; mask=${mask%:*}
+  empty; was=$(umask); umask "$mask"; run_copy; umask "$was"
+  # The mode is read first. The chmod after it is the test's own, so that a failed case can be removed.
+  got=$(ls -l "$D/LICENSE" 2>/dev/null | cut -c1-10); chmod -R u+rwX "$D" 2>/dev/null
+  check "copy: under the umask $mask" "0 $WANT" "$rc $(bytes "$D")"; check "copy: under the umask $mask, it prints nothing" "" "$(cat "$T/err")"
+  check "copy: under the umask $mask, no staging folder is left" 0 "$(find "$D" -name '.copy.*' | grep -c '')"
+  check "copy: under the umask $mask, the mode of a written file" "$mode" "$got"
+done
+# A staged file that cannot be filled, as on a full disk. Under this limit the copy makes files and writes no byte.
+# The run's stderr goes through a pipe, since the limit would end the script at its first line into a file.
+empty; oddly; before=$(files "$W")
+( cd "$W" && ulimit -f 0 && bash "$SCRIPT" copy "$CLONE" "$D" 2>&1 >/dev/null ) | cat > "$T/err"; rc=${PIPESTATUS[0]}
+check "copy: a staged file that cannot be filled" 1 "$rc"; says "copy: a staged file that cannot be filled, the reason" "co\\npy' cannot be written"
+one_line "copy: a staged file that cannot be filled"; check "copy: a staged file that cannot be filled, nothing is written" "$before" "$(files "$W")"
 # A replacement in the clone hands out other bytes under the same id.
 git clone -q "$B" "$T/replaced"; CLONE="$T/replaced"
 git -C "$CLONE" replace "$(id $P1)" "$(id $P2)"
@@ -249,6 +267,11 @@ mkdir "$T/packs"; mv "$CLONE"/.git/objects/pack/* "$T/packs/"
 for pack in "$T"/packs/*.pack; do git -C "$CLONE" unpack-objects -q < "$pack"; done
 lost=$(id $P3); rm -f "$CLONE/.git/objects/${lost:0:2}/${lost:2}"
 empty; stays "an object the clone does not hold" "$P3"
+# An object that is there and holds another blob's bytes. Asking whether it exists, or whether git reads it,
+# would not see that. Only the hash of what the clone gives does.
+loose() { printf '%s' "$CLONE/.git/objects/$(id "$1" | cut -c1-2)/$(id "$1" | cut -c3-)"; }
+chmod u+w "$(loose $P1)"; cp "$(loose $P2)" "$(loose $P1)"
+empty; stays "an object the clone holds with other bytes" "$P1 cannot be read from the clone"
 # A partial clone holds the trees and no blob. git would fetch a blob the moment it is read.
 git clone -q "$B" "$T/served"; git -C "$T/served" config uploadpack.allowFilter true
 git clone -q --filter=blob:none --no-checkout "file://$T/served" "$T/partial"; CLONE="$T/partial"
@@ -275,7 +298,16 @@ CLONE="$B"
 for args in "" "fetch" "copy" "copy a b c" "check a b c"; do
   # shellcheck disable=SC2086 # the words are the arguments
   bash "$SCRIPT" $args >/dev/null 2>"$T/err"; check "a wrong call: '$args'" 2 "$?"; says "a wrong call: '$args', the usage" usage
+  one_line "a wrong call: '$args'"
 done
+
+# ── an exit that is no finding ──
+# Kept in a folder whose name ends in a line break, the script cannot find its own folder. It says that it
+# stopped, in one line of its own, and the shell's error with the bare path stays away.
+mkdir "$T/odd"$'\n'; cp "$SCRIPT" "$T/odd"$'\n'/vendor-pstack.sh
+fresh; bash "$T/odd"$'\n'/vendor-pstack.sh check "$D" "$R" >/dev/null 2>"$T/err"; rc=$?
+check "a script that cannot find its own folder" 1 "$rc"; says "a script that cannot find its own folder, the reason" "stopped without a finding"
+one_line "a script that cannot find its own folder"
 
 echo "vendor-pstack: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

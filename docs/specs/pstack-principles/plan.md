@@ -215,14 +215,29 @@ Both commands pass their cases on throwaway folders. The repo's own files are no
 
 **Description:** A security read after the first push found three nits, and both fix rounds were used by then. Max asked for them in the same PR. Test first, in the same test file.
 
-- The script judges the folder of copies by its own name. It cuts every slash at the end of the given path, and refuses a path whose last part is then `.` or `..` with exit 1 and a reason. Before, `link//`, `link/.` and `link/./` made the copy write through a link, and the check pass on what was behind it.
+- The script judges the folder of copies by its own name. It cuts every slash at the end of the given path, and refuses a path whose last part is then `.` or `..` with exit 1 and a reason. Before, `link//`, `link/.` and `link/./` made the copy write through a link. The check passed on what was behind `link/.` and `link/./`, and for `link//` it failed with a reason that did not name the link.
 - The copy asks once, before its loop over the files, whether the folder of copies is a link. Before, a manifest that names no file skipped that question, and the copy made its staging folder behind the link.
 - A manifest that is there and cannot be read gets the script's own reason. A target folder that cannot be written gets it too, and the messages of `mktemp` and of the staged write are closed. Before, the shell and `mktemp` printed the bare path. A staged file that could not be written at all gives the reason "cannot be written" for the folder, where it used to blame the clone.
 - The rule file gets its fourth bullet, in the section "The rule file" above. The copied checklist stays as it is (R34).
 
 **Serves:** R41 to R44.
 
-**Verification:** the test file, shellcheck, and the mutation check: each of the seven changes to the script undone in a copy makes a named test fail. Then `bash test.sh`.
+**Verification:** the test file, shellcheck, and the mutation check: each of the seven changes to the script undone in a copy makes a named test fail. Then `bash test.sh`. Task 9 replaces three of the seven: the two closed messages and the test for a staged file that is not there.
+
+## Task 9: the two findings of that fix's check
+
+**Description:** The verify run of Task 8 found two rarer cases, and Max asked for them in the same PR too. Test first, in the same test file.
+
+- One line at the top of the script makes fd 3 the real stderr and sends fd 2 to `/dev/null`. The usage text and the helper for a finding write to fd 3. Every `2>/dev/null` further down goes, since the one line does their work. The capture of `find`'s error text in the check stays, because that text is printed through the helper.
+- The trap is set once at the top, as a function. It removes the staging folder when there is one. When the exit is not 0 and no line was printed, it prints that the script stopped without a finding. The line names no cause and no status, since a signal can reach the trap too. A real case reaches it: kept in a folder whose name ends in a line break, the script cannot find its own folder.
+- The copy calls `umask u=rwx` before it makes its staging folder. Before, a umask without the owner's read bit let the copy stage a file it could not read back, blame the clone, and fail to remove the staging folder.
+- When a staged file does not hash to its blob id, the copy reads the blob once more through a pipe into `git hash-object --stdin`. The clone gives the bytes: the target folder cannot be written. It does not: the path cannot be read from the clone. Before, both read as the clone's fault. The test for a staged file that is not there goes, since this comparison covers it.
+- The check hands the index entries to its reader through a pipe. Before, it used a here-string, which this bash keeps in a temporary file, so under a umask without the owner's read bit the check found no entry and failed on a sound tree.
+- In the test, the case for a umask of 0777 turns from a refusal into a pass, next to a new one for 0400, each with the mode of a written file, read before the test's own `chmod`. The check gets a case for the umask 0400 and one under `ulimit -f 0`. The copy gets a case for an object that is there and holds other bytes. A new case runs the copy under `ulimit -f 0`, where a file can be made and no byte written, with stderr through a pipe, because the limit would end the script at its first line into a file. A wrong call now also shows one line and no other.
+
+**Serves:** R45 to R51.
+
+**Verification:** the test file, shellcheck, and the mutation check: each change of this task undone in a copy of the script makes a named test fail, and so does each of the four changes of Task 8 that the script still holds. A copy that takes the owner's write bit off a file it wrote fails the mode cases. Then `bash test.sh`.
 
 ## Review Focus
 
@@ -289,4 +304,11 @@ Paths are under `claude/plugins/kitsune/` unless they start with `claude/` or na
 | R41 | none | acceptance step: read of `claude/rules/principles.md`, fourth bullet |
 | R42 | `tests/vendor-pstack.test.sh` | `check: a link as the folder of copies, spelled with` `/.`, `/./` and `/..`, `copy: a link as the target folder, spelled with` `/.`, `/./` and `/..`, each with its `nothing is written` case, and `check: a folder of copies spelled with a slash` and `copy: a target folder spelled with a slash` for the slash that is cut |
 | R43 | `tests/vendor-pstack.test.sh` | `check: a link in place of the folder of copies`, `check: a link as the folder of copies, spelled with` `/` and `//`, `copy: a link as the target folder`, `copy: a link as the target folder, spelled with` `/` and `//`, `copy: a link as the target folder and a manifest that names no file`, each copy case with its `nothing is written` case |
-| R44 | `tests/vendor-pstack.test.sh` | `check: a manifest that cannot be read` and `copy: a manifest that cannot be read`, `copy: a target folder that cannot be written`, each with its `one line and no other` case and its escaped path. `copy: a staging folder that cannot be written`, with its `one line and no other` case, shows the same for the staged write, which the requirement does not name |
+| R44 | `tests/vendor-pstack.test.sh` | `check: a manifest that cannot be read` and `copy: a manifest that cannot be read`, `copy: a target folder that cannot be written`, each with its `one line and no other` case and its escaped path |
+| R45 | `tests/vendor-pstack.test.sh` | the `one line and no other` cases of `copy: a target folder that cannot be written`, `copy: a staged file that cannot be filled` and `a script that cannot find its own folder`, where the shell or a tool has an error to print. The same case of `a wrong call` shows that the usage text goes to the real stderr and is the only line |
+| R46 | `tests/vendor-pstack.test.sh` | `copy: a staged file that cannot be filled`, with its reason, its escaped folder name and its `nothing is written` case |
+| R47 | `tests/vendor-pstack.test.sh` | `copy: an object the clone does not hold`, `copy: an object the clone holds with other bytes` and `copy: a partial clone without a blob`, each with its reason and its `nothing is written` case |
+| R48 | `tests/vendor-pstack.test.sh` | `copy: under the umask 0400` and `copy: under the umask 0777`, each with `it prints nothing` and `no staging folder is left` |
+| R49 | `tests/vendor-pstack.test.sh` | `copy: under the umask 0400, the mode of a written file` and the same for 0777 |
+| R50 | `tests/vendor-pstack.test.sh` | `a script that cannot find its own folder`, with its reason and its `one line and no other` case |
+| R51 | `tests/vendor-pstack.test.sh` | `check: under the umask 0400` and `check: where no file can take a byte` |
