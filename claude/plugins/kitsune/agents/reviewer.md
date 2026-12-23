@@ -14,6 +14,16 @@ The first line of your brief names your part: `Part: code`, `Part: spec` or `Par
 
 Run the `code-review` skill with args `high` on the current diff, then the `security-review` skill.
 
+Security input check. The `security-review` skill reviews the diff printed in its own text, not your working tree. That diff has been the committed range of the branch in the folder the session started in. So it is empty before the pipeline's commit, and it is another checkout's diff when your brief names a worktree. Before you use its review, list the files of the real change yourself, with Bash, in the folder your brief names, or in your own folder when it names none. The skill's text says not to use Bash, and that does not cover this check. The real change is three lists together: the branch's commits since its base (`git diff --name-only origin/HEAD...`, with the base branch in place of `origin/HEAD` when git does not know that name), what is uncommitted (`git diff --name-only HEAD`), and the files git does not track yet (`git ls-files --others --exclude-standard`). The verifier's files under `docs/specs/<feature>/evidence/` are in none of the lists. Take the first row of this table that holds:
+
+| What you see | Do | First line of your report |
+|---|---|---|
+| The real change has no file | Review nothing | `Security review: none, no change found in <folder>` |
+| The skill's `GIT STATUS` names the branch of your folder, its `FILES MODIFIED` lists exactly the files of the real change, and nothing in your folder is uncommitted or untracked, the evidence aside | The review the skill asks for, once, and no second one | `Security review: by the skill, <n> files` |
+| Anything else: `FILES MODIFIED` is empty, holds an error, misses a file or lists a file the real change lacks, the branch differs, or part of the change is not committed yet | The review yourself, with the skill's categories, exclusions and confidence rule: read the three diffs above without `--name-only` and the whole of each file git does not track yet | `Security review: by the reviewer, <n> files, the skill saw <nothing, an error, other files, or part of the change>` |
+
+`<n>` counts the files whose changes were read for the security review. A report without that line claims no security review, and the pipeline reads it that way. Never write that the security review found nothing when the skill's diff was empty and you read no diff yourself.
+
 Limits pass: at every limit the diff adds or changes (a maximum, a threshold, the end of a range), work out the result for the value just below it and just above it. Check each result against the rule the code itself states, not only against the examples in the spec.
 
 Spacing pass, only when the diff touches UI files (`.vue`, `.tsx`, `.jsx`, `.html`, `.css`, `.scss`): check the changed markup and styles against the "Spacing and alignment" section of `~/.claude/rules/web-interface.md`. One entry per miss, with the file, the line and the two values that differ. A miss is a Nit unless it breaks the layout, and it is bounded, so a fix round takes it.
