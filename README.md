@@ -103,7 +103,7 @@ All PreToolUse decisions are JSON on stdout with `exit 0`. An `exit 2` would dis
 
 ## The brain
 
-[`brain/`](brain) is Max's second brain: the Basic Memory project `brain`, one Markdown note per thing in eight spaces (`me`, `projects`, `decisions`, `infrastructure`, `people`, `learnings`, `sessions`, `tasks`). Git tracks only its shape, the README, the templates in `brain/schema/` and one `.gitkeep` per space. The notes stay on the machine. The hooks above push it into every session and write it back. [`scripts/brain-import.sh <file or folder>`](claude/plugins/kitsune/scripts/brain-import.sh) turns Markdown documents into notes on Sonnet, updating a note that already covers the subject. How it is read and written: [`brain/README.md`](brain/README.md).
+[`brain/`](brain) is Max's second brain: the Basic Memory project `brain`, one Markdown note per thing in eight spaces (`me`, `projects`, `decisions`, `infrastructure`, `people`, `learnings`, `sessions`, `tasks`). Git tracks only its shape, the README, the templates in `brain/schema/` and one `.gitkeep` per space. The notes stay on the machine. The hooks above push it into every session and write it back. [`scripts/brain-import.sh <file or folder>`](claude/plugins/kitsune/scripts/brain-import.sh) turns Markdown documents into notes on Sonnet, updating a note that already covers the subject. It writes `decisions/` only with `--decisions`, for documents Max wrote himself. With `--shipped` it moves what stays true of a merged feature's spec folder into the repo's project note and nowhere else, first as a plan file to read and cut (`--plan`), then as written (`--apply`). How it is read and written: [`brain/README.md`](brain/README.md).
 
 ## How a change flows
 
