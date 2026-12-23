@@ -33,6 +33,9 @@ Intent: `docs/specs/pstack-principles/intent.md`
 - R36 A manifest line that is neither a comment, the commit line, a blob line nor a sha256 line, or whose id or hash has the wrong form, makes the copy and the check exit non-zero. So does a manifest with no commit line or with two.
 - R37 A path that the copy or the check prints is escaped, so a control character in a file name cannot start a line of its own.
 - R39 The copy writes nothing and exits non-zero when upstream's tree has something other than a plain file at a manifest path, such as a link, also when the id agrees.
+- R42 The copy and the check judge the folder of copies by its own name. Slashes at the end of the given path are cut. A path whose last part is then `.` or `..` makes both exit non-zero before a file is read or written.
+- R43 When the folder of copies is itself a link, the copy writes nothing and the check exits non-zero, also when the path to it ends in one or more slashes.
+- R44 A manifest that cannot be read and a target folder that cannot be written each give one line on stderr, with the escaped path and the reason, and exit non-zero. No message of the shell or of a tool stands beside that line with the bare path.
 
 ### The index
 
@@ -41,6 +44,7 @@ Intent: `docs/specs/pstack-principles/intent.md`
 - R20 The manifest holds the sha256 of each of the two copied blocks, and the check exits non-zero when a block in the rule file differs.
 - R21 Above the blocks the rule file says, in Kitsune's own words, where the principle files are, that "skill" in the blocks means such a file, read with the Read tool, and that "your reply" means a subagent's report and a chat's answer.
 - R22 Above the blocks the rule file says that a rule, a repo's agent guide and a gate outrank a principle wherever they differ.
+- R41 Above the blocks the rule file says that an agent that wants a clean measurement stops only a process it started itself, and for any other load follows the benchmark checklist's steps for load that cannot be stopped.
 - R23 Every entry of the index leads to exactly one principle folder, by upstream's naming rule: the entry's title in kebab case, or the name the entry gives. The check exits non-zero for an entry without a folder.
 - R24 The check exits non-zero for a principle folder that no entry names.
 - R40 The check exits non-zero for a begin marker in the rule file that no sha256 line of the manifest pins, and names that block.
@@ -105,6 +109,8 @@ The builder and the reviewer get a few sentences each. A builder may not have th
 - The rule names a path under `~/Code/kitsune`. That is the workspace layout the global guide already states.
 - The principle Build the Lever says that without a script or a similar file in the diff it was not applied. That pulls against R27, by which the plan decides what a step is. R22 and R27 are the answer.
 - The check reads upstream's index by its line format. A re-sync after upstream changes that format fails the check until the check is brought in step.
+- The benchmark checklist reads as if an agent may stop what else runs on a busy machine. R34 keeps the copy as it is, so R41 answers it in the rule's own words.
+- The folder of copies cannot be named as `.` or with a `.` or `..` at its end (R42). A call from inside the folder has to name it by its path.
 
 ## Open questions
 
@@ -112,9 +118,9 @@ None for the build. The intent's open question is answered by the next three pip
 
 ## Acceptance
 
-- R7 to R9, R16, R20, R23, R24, R36, R37 and R40 are proven by a new shell test: the check passes on a small tree the test builds itself and fails on copies of it with one fault each, with the reason on stderr.
+- R7 to R9, R16, R20, R23, R24, R36, R37, R40 and R42 to R44 are proven by a new shell test: the check passes on a small tree the test builds itself and fails on copies of it with one fault each, with the reason on stderr.
 - R1 to R5, R10, R18 and R19 are proven by the same test's run of the check on the repo's own files, whose manifest holds the ids and hashes the plan lists. The test also writes out the manifest's commit line, the lines for the licence file and the benchmark checklist, and the two sha256 lines, so a file or a block that leaves together with its line fails it.
-- R11 to R16, R36, R37 and R39 for the copy are proven by the same test file, against a throwaway git repository that stands in for the clone.
+- R11 to R16, R36, R37, R39 and R42 to R44 for the copy are proven by the same test file, against a throwaway git repository that stands in for the clone.
 - R6 is proven by the catalogue check and `claude plugin validate` for the plugin.
 - R25 is proven by the dry run of the machine setup's config step alone, whose output names the rule file.
-- R17, R21, R22, R26 to R35 and R38 are text. They are proven by a read of each against its file in the review of this change. For R17, the test also runs the copy on a partial clone, where it fetches nothing. R34 and R35 are read off the diff: no copied file and none of the named files is edited.
+- R17, R21, R22, R26 to R35, R38 and R41 are text. They are proven by a read of each against its file in the review of this change. For R17, the test also runs the copy on a partial clone, where it fetches nothing. R34 and R35 are read off the diff: no copied file and none of the named files is edited.

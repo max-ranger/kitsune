@@ -16,13 +16,18 @@ case "$CMD" in
   *) usage ;;
 esac
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd) || exit 1
-DEST=${1:-$PLUGIN/references/pstack}; DEST=${DEST%/}
+DEST=${1:-$PLUGIN/references/pstack}
 RULE=${2:-$PLUGIN/../../rules/principles.md}
-MANIFEST="$DEST/manifest.txt"
 
 RC=0
 # bad <outside text> <reason>: one finding, one line. %q escapes a control character in the outside text.
 bad() { printf 'vendor-pstack: %q %s\n' "$1" "$2" >&2; RC=1; }
+
+# The folder of copies is judged by its own name. With a slash at the end, or . or .. as the last part,
+# every test below would see the folder a link leads to and never the link.
+while [[ $DEST == */ && $DEST != / ]]; do DEST=${DEST%/}; done
+case "/$DEST" in */. | */..) bad "$DEST" "ends in . or .., which hides a link there. Name the folder itself"; exit 1 ;; esac
+MANIFEST="$DEST/manifest.txt"
 
 # ── the manifest: every line is read and judged before any other file is touched ──
 COMMIT=''; COMMITS=0
@@ -34,7 +39,8 @@ path_ok() {
 }
 read_manifest() {
   local line n=0 a_commit='^commit ([0-9a-f]{40})$' a_blob='^blob ([0-9a-f]{40}) (.+)$' a_sum='^sha256 ([0-9a-f]{64}) (.+) ([0-9]+(-[0-9]+)?)$'
-  [ -f "$MANIFEST" ] || { bad "$MANIFEST" "is missing"; return; }
+  # Asked here, so that the shell never prints the path in an error of its own.
+  { [ -f "$MANIFEST" ] && [ -r "$MANIFEST" ]; } || { bad "$MANIFEST" "is missing or cannot be read"; return; }
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     case "$line" in '#'*) continue ;; esac
@@ -163,6 +169,8 @@ target_ok() {
 STAGE=''
 copy_files() {
   local i path entry
+  # Asked once here, because a manifest that names no file would never ask it below.
+  [ ! -L "$DEST" ] || { bad "$DEST" "is a link"; return; }
   # Only what the clone holds: no fetch of a missing object, no replacement for a named one.
   export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
   git -C "$CLONE" rev-parse --git-dir >/dev/null 2>&1 || { bad "$CLONE" "is no git repository"; return; }
@@ -181,9 +189,11 @@ copy_files() {
   [ "$RC" -eq 0 ] || return
   # Every file is staged in the target folder and hashed before the first one is moved into place.
   trap 'rm -rf "$STAGE"' EXIT
-  STAGE=$(mktemp -d "$DEST/.copy.XXXXXX") || { bad "$DEST" "cannot be written"; return; }
+  STAGE=$(mktemp -d "$DEST/.copy.XXXXXX" 2>/dev/null) || { bad "$DEST" "cannot be written"; return; }
   for ((i = 0; i < FILES; i++)); do
-    git -C "$CLONE" cat-file blob "${IDS[i]}" > "$STAGE/$i" 2>/dev/null
+    { git -C "$CLONE" cat-file blob "${IDS[i]}" > "$STAGE/$i"; } 2>/dev/null
+    # No staged file at all: the write failed, whatever the clone holds.
+    [ -f "$STAGE/$i" ] || { bad "$DEST" "cannot be written"; return; }
     [ "$(blob_id "$STAGE/$i")" = "${IDS[i]}" ] || { bad "${PATHS[i]}" "cannot be read from the clone"; return; }
   done
   for ((i = 0; i < FILES; i++)); do

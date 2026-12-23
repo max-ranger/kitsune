@@ -5,6 +5,7 @@ pstack's 24 principles, copied unchanged from `cursor/plugins` (MIT, pinned in t
 - Each principle is one file: `~/Code/kitsune/claude/plugins/kitsune/references/pstack/skills/principle-<title>/SKILL.md`. Where the text below says "skill" or "leaf skill", it means that file. Read it with the Read tool. The Skill tool does not load it.
 - A rule in this folder, a repo's `AGENTS.md` and a gate outrank a principle wherever they differ. A gate's `ask` still stops. A check on hostile input still fails closed. A plan step stays what the plan says.
 - "Your reply" below is the report of a subagent and the answer in a chat.
+- The benchmark checklist, `skills/benchmark-checklist/SKILL.md` next to the principle folders, says to find out what runs on a busy machine. To get a clean measurement, stop only a process you started yourself. For any other load, take the checklist's path for what cannot be stopped, and name the load in your reply.
 
 <!-- pstack:begin skills/poteto-mode/SKILL.md 15 -->
 The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.

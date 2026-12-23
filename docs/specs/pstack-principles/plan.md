@@ -79,6 +79,7 @@ pstack's 24 principles, copied unchanged from `cursor/plugins` (MIT, pinned in t
 - Each principle is one file: `~/Code/kitsune/claude/plugins/kitsune/references/pstack/skills/principle-<title>/SKILL.md`. Where the text below says "skill" or "leaf skill", it means that file. Read it with the Read tool. The Skill tool does not load it.
 - A rule in this folder, a repo's `AGENTS.md` and a gate outrank a principle wherever they differ. A gate's `ask` still stops. A check on hostile input still fails closed. A plan step stays what the plan says.
 - "Your reply" below is the report of a subagent and the answer in a chat.
+- The benchmark checklist, `skills/benchmark-checklist/SKILL.md` next to the principle folders, says to find out what runs on a busy machine. To get a clean measurement, stop only a process you started yourself. For any other load, take the checklist's path for what cannot be stopped, and name the load in your reply.
 ```
 
 Then a blank line, the marker `<!-- pstack:begin skills/poteto-mode/SKILL.md 15 -->`, line 15 of the mode file, the marker `<!-- pstack:end -->`, a blank line, the marker `<!-- pstack:begin skills/poteto-mode/SKILL.md 31-72 -->`, lines 31 to 72 of the mode file, and the marker `<!-- pstack:end -->`.
@@ -208,6 +209,21 @@ Both commands pass their cases on throwaway folders. The repo's own files are no
 
 `bash test.sh`, `claude plugin validate claude/plugins/kitsune`, `claude plugin validate .`, `bash claude/plugins/kitsune/scripts/catalogue.sh --check`. The mod is untouched, so the desktop engine's run is not needed.
 
+### Phase 4: the open findings of the security read
+
+## Task 8: the three findings named in the PR
+
+**Description:** A security read after the first push found three nits, and both fix rounds were used by then. Max asked for them in the same PR. Test first, in the same test file.
+
+- The script judges the folder of copies by its own name. It cuts every slash at the end of the given path, and refuses a path whose last part is then `.` or `..` with exit 1 and a reason. Before, `link//`, `link/.` and `link/./` made the copy write through a link, and the check pass on what was behind it.
+- The copy asks once, before its loop over the files, whether the folder of copies is a link. Before, a manifest that names no file skipped that question, and the copy made its staging folder behind the link.
+- A manifest that is there and cannot be read gets the script's own reason. A target folder that cannot be written gets it too, and the messages of `mktemp` and of the staged write are closed. Before, the shell and `mktemp` printed the bare path. A staged file that could not be written at all gives the reason "cannot be written" for the folder, where it used to blame the clone.
+- The rule file gets its fourth bullet, in the section "The rule file" above. The copied checklist stays as it is (R34).
+
+**Serves:** R41 to R44.
+
+**Verification:** the test file, shellcheck, and the mutation check: each of the seven changes to the script undone in a copy makes a named test fail. Then `bash test.sh`.
+
 ## Review Focus
 
 - The copies were made by the script from the clone, not typed: the check passes with the manifest of this plan, unchanged.
@@ -270,3 +286,7 @@ Paths are under `claude/plugins/kitsune/` unless they start with `claude/` or na
 | R38 | none | acceptance step: read of `agents/builder.md`, the paragraph "Principles." |
 | R39 | `tests/vendor-pstack.test.sh` | `copy: a link in upstream's tree`, with its `nothing is written` case, and `copy: an executable file in upstream's tree` for the other plain mode |
 | R40 | `tests/vendor-pstack.test.sh` | `check: a marked block no line pins` |
+| R41 | none | acceptance step: read of `claude/rules/principles.md`, fourth bullet |
+| R42 | `tests/vendor-pstack.test.sh` | `check: a link as the folder of copies, spelled with` `/.`, `/./` and `/..`, `copy: a link as the target folder, spelled with` `/.`, `/./` and `/..`, each with its `nothing is written` case, and `check: a folder of copies spelled with a slash` and `copy: a target folder spelled with a slash` for the slash that is cut |
+| R43 | `tests/vendor-pstack.test.sh` | `check: a link in place of the folder of copies`, `check: a link as the folder of copies, spelled with` `/` and `//`, `copy: a link as the target folder`, `copy: a link as the target folder, spelled with` `/` and `//`, `copy: a link as the target folder and a manifest that names no file`, each copy case with its `nothing is written` case |
+| R44 | `tests/vendor-pstack.test.sh` | `check: a manifest that cannot be read` and `copy: a manifest that cannot be read`, `copy: a target folder that cannot be written`, each with its `one line and no other` case and its escaped path. `copy: a staging folder that cannot be written`, with its `one line and no other` case, shows the same for the staged write, which the requirement does not name |

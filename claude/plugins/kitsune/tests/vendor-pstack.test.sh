@@ -38,7 +38,11 @@ cp "$B/manifest" "$B/copy/manifest.txt"
 
 N=0
 fresh() { N=$((N + 1)); W="$T/w$N"; cp -R "$B" "$W"; D="$W/copy"; M="$D/manifest.txt"; R="$W/rule.md"; }  # one case, one copy of the fixture
-run_check() { ( cd "$W" && bash "$SCRIPT" check "$D" "$R" ) >"$T/out" 2>"$T/err"; rc=$?; }
+AS=''  # how the folder of copies is spelled on the command line, when not as $D
+run_check() { ( cd "$W" && bash "$SCRIPT" check "${AS:-$D}" "$R" ) >"$T/out" 2>"$T/err"; rc=$?; }
+spelled() { AS="$D$1"; shift; "$@"; AS=''; }  # spelled <tail> <command...>: that run names the folder with the tail added
+oddly() { mv "$D" "$W/co"$'\n'"py"; D="$W/co"$'\n'"py"; M="$D/manifest.txt"; }  # the folder gets a line break in its name
+one_line() { check "$1, one line and no other" 1 "$(grep -c '' "$T/err")"; }  # a message of the shell or of a tool would add lines
 swap() { sed "$1" "$2" > "$T/swap" && cp "$T/swap" "$2"; }  # swap <sed script> <file>
 
 # ── check: what passes ──
@@ -96,6 +100,18 @@ fresh; mv "$D/skills" "$W/elsewhere"; ln -s "$W/elsewhere" "$D/skills"; run_chec
 check "check: a link in place of a needed folder" 1 "$rc"; says "check: a link in place of a needed folder, its name" "vendor-pstack: skills "
 fresh; mv "$D" "$W/elsewhere"; ln -s "$W/elsewhere" "$D"; run_check
 check "check: a link in place of the folder of copies" 1 "$rc"; says "check: a link in place of the folder of copies, its name" "$D "
+# The folder is judged by its own name. A slash, a dot or two dots at the end would show the folder behind a link.
+for tail in / //; do
+  fresh; mv "$D" "$W/elsewhere"; ln -s "$W/elsewhere" "$D"; spelled "$tail" run_check
+  check "check: a link as the folder of copies, spelled with $tail" 1 "$rc"; says "check: a link as the folder of copies, spelled with $tail, the reason" "$D is a link"
+done
+for tail in /. /./ /..; do
+  fresh; mv "$D" "$W/elsewhere"; ln -s "$W/elsewhere" "$D"; spelled "$tail" run_check
+  check "check: a link as the folder of copies, spelled with $tail" 1 "$rc"; says "check: a link as the folder of copies, spelled with $tail, the reason" "ends in . or .."
+  one_line "check: a link as the folder of copies, spelled with $tail"
+done
+fresh; spelled / run_check
+check "check: a folder of copies spelled with a slash" "0 " "$rc $(cat "$T/err")"
 
 # ── check: the two blocks of the rule file ──
 fresh; swap 's/Do two/Do too/' "$R"; run_check
@@ -123,7 +139,7 @@ check "check: two entries for one folder" 1 "$rc"; says "check: two entries for 
 
 # ── the manifest itself: both commands refuse it before they read or write a file ──
 CLONE="$B"
-run_copy() { ( cd "$W" && bash "$SCRIPT" copy "$CLONE" "$D" ) >"$T/out" 2>"$T/err"; rc=$?; }
+run_copy() { ( cd "$W" && bash "$SCRIPT" copy "$CLONE" "${AS:-$D}" ) >"$T/out" 2>"$T/err"; rc=$?; }
 empty() { fresh; rm -r "$D/LICENSE" "$D/skills"; }  # a target that holds the manifest and nothing else
 files() { ( cd "$1" && find . ! -type d | sort | tr '\n' ' ' ); }
 ONE=$(id LICENSE)
@@ -149,6 +165,13 @@ refused "a hash of 63 characters" 's|^sha256 .|sha256 |' 'sha256'
 refused "a commit of 39 characters" 's|^commit .|commit |' 'commit'
 refused "no commit line" '/^commit/d' 'commit'
 refused "two commit lines" "s|^# the pin|commit $(git -C "$B" rev-parse HEAD)|" 'commit'
+# A manifest that is there and cannot be read: the script's own reason, and no error of the shell with the bare path.
+fresh; oddly; chmod 000 "$M"; run_check; chmod 600 "$M"
+check "check: a manifest that cannot be read" 1 "$rc"; says "check: a manifest that cannot be read, its path escaped" 'co\npy/manifest.txt'
+says "check: a manifest that cannot be read, the reason" "cannot be read"; one_line "check: a manifest that cannot be read"
+empty; oddly; chmod 000 "$M"; before=$(files "$W"); run_copy; chmod 600 "$M"
+check "copy: a manifest that cannot be read" 1 "$rc"; says "copy: a manifest that cannot be read, its path escaped" 'co\npy/manifest.txt'
+one_line "copy: a manifest that cannot be read"; check "copy: a manifest that cannot be read, nothing is written" "$before" "$(files "$W")"
 
 # ── copy: the files land with the bytes upstream's tree names ──
 bytes() { ( cd "$1" && for p in LICENSE $P1 $P2 $P3; do cksum "$p"; done ) 2>&1; }
@@ -195,6 +218,26 @@ empty; echo mine > "$W/mine"; ln -s "$W/mine" "$D/LICENSE"; stays "a link in pla
 check "copy: the file behind the link" mine "$(cat "$W/mine")"
 empty; mkdir "$D/LICENSE"; stays "a folder in place of a target file" LICENSE
 empty; mkdir "$D/skills"; echo x > "$D/skills/principle-one-thing"; stays "a file in place of a target folder" "$P1"
+# The target folder itself is a link. No spelling of it reads as the folder behind the link.
+behind() { empty; mv "$D" "$W/real"; ln -s "$W/real" "$D"; }  # the target is a link to a folder that holds the manifest
+behind; stays "a link as the target folder" "is a link"
+for tail in / //; do behind; spelled "$tail" stays "a link as the target folder, spelled with $tail" "is a link"; done
+behind; swap '/^blob /d' "$M"; stays "a link as the target folder and a manifest that names no file" "is a link"
+for tail in /. /./ /..; do
+  behind; spelled "$tail" stays "a link as the target folder, spelled with $tail" "ends in . or .."
+  one_line "copy: a link as the target folder, spelled with $tail"
+done
+empty; spelled / run_copy
+check "copy: a target folder spelled with a slash" "0 $WANT" "$rc $(bytes "$D")"
+# A target folder that cannot be written: the script's own reason, and no error of a tool with the bare path.
+empty; oddly; chmod 555 "$D"; before=$(files "$W"); run_copy; chmod 700 "$D"
+check "copy: a target folder that cannot be written" 1 "$rc"; says "copy: a target folder that cannot be written, its name escaped" "co\\npy' cannot be written"
+one_line "copy: a target folder that cannot be written"; check "copy: a target folder that cannot be written, nothing is written" "$before" "$(files "$W")"
+# A staging folder that cannot be written: under this umask the folder mktemp makes has no mode bit at all.
+empty; oddly; before=$(files "$W"); mask=$(umask); umask 0777; run_copy; umask "$mask"
+check "copy: a staging folder that cannot be written" 1 "$rc"; says "copy: a staging folder that cannot be written, the reason" "co\\npy' cannot be written"
+one_line "copy: a staging folder that cannot be written"; check "copy: a staging folder that cannot be written, nothing is written" "$before" "$(files "$W")"
+check "copy: a staging folder that cannot be written, no staging folder is left" 0 "$(find "$D" -name '.copy.*' | grep -c '')"
 # A replacement in the clone hands out other bytes under the same id.
 git clone -q "$B" "$T/replaced"; CLONE="$T/replaced"
 git -C "$CLONE" replace "$(id $P1)" "$(id $P2)"
