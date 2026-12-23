@@ -34,11 +34,34 @@
 # A path from the model is used only as a Basic Memory identifier, never as a file path.
 source "$(dirname "$0")/_brain.sh"
 
+# From here on the real stderr is fd 3, and only usage and the trap below write to it. What the
+# shell and every tool print as an error goes to /dev/null, so no path and no model's word
+# reaches a person that say has not escaped.
+exec 3>&2 2>/dev/null
+RC=0; WORK=""; INIT=""
+# On every way out the work folder goes. brain_init exits 0 without a word when the brain is not
+# reachable: the reason is said here. An exit other than 0 that printed no line gets one too.
+leave() {
+  local last=$?
+  [ -z "$WORK" ] || rm -rf "$WORK"
+  if [ "$INIT" = started ]; then
+    echo "brain-import: nothing imported. The brain project is not registered (bash bootstrap/install.sh --only brain), bm is missing, or this runs inside a nested kitsune call." >&3
+    exit 1
+  fi
+  [ "$last" -eq 0 ] || [ "$RC" -ne 0 ] || echo "brain-import: stopped with exit $last and no reason of its own" >&3
+}
+trap leave EXIT
+
+# say <text>: one or more lines for the person. A document's path and a model's words are text
+# from outside, so every control character but the line end is shown escaped, and none of them
+# can draw a line of its own or move the cursor.
+say() { printf '%s\n' "$1" | perl -CSD -pe 's/([^\P{C}\n]|\p{Zl}|\p{Zp})/sprintf("\\x{%X}", ord($1))/ge'; }
+
 usage() {
   { echo "usage: brain-import.sh <file or folder> [--dry-run] [--decisions]"
     echo "       brain-import.sh <spec folder or document> --shipped [--dry-run | --plan <file> | --apply <file>]"
-    [ -n "${1:-}" ] && echo "$1"; } >&2
-  exit 2
+    [ -z "${1:-}" ] || say "$1"; } >&3
+  RC=2; exit 2
 }
 TARGET=""; DRY=0; SHIPPED=0; DECISIONS=0; PLAN=""; APPLY=""
 while [ $# -gt 0 ]; do
@@ -61,17 +84,12 @@ if [ -n "$APPLY" ] && { [ "$DRY" = 1 ] || [ -n "$PLAN" ]; }; then usage "--apply
 if [ -n "$APPLY" ] && [ ! -f "$APPLY" ]; then usage "no plan file $APPLY"; fi
 [ -n "$PLAN" ] && DRY=1
 
-# brain_init exits 0 without a word when the brain is not reachable: say why here.
-READY=""
-trap '[ -n "$READY" ] || { echo "brain-import: nothing imported. The brain project is not registered (bash bootstrap/install.sh --only brain), bm is missing, or this runs inside a nested kitsune call." >&2; exit 1; }' EXIT
+INIT=started
 brain_init "$(jq -nc --arg d "$PWD" '{session_id:"import",cwd:$d,hook_event_name:"import"}')"
-READY=1
-trap - EXIT
+INIT=ready
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/kitsune-import.XXXXXX") || exit 1
-trap 'rm -rf "$WORK"' EXIT
 DATE=$(date +%F)
-RC=0
 # One call reads its documents whole, up to LIMIT characters, and may take BOUND seconds.
 # Measured with --shipped: three documents of 64769 characters with a project note of 135712
 # characters were 78661 input tokens and took 15 s. The old limit of 20000 cut a plan of 35004.
@@ -80,16 +98,11 @@ BOUND=300
 
 export BRAIN_BM_BOUND=60   # read by brain_bm
 
-# say <text>: one or more lines for the person. A document's path and a model's words are text
-# from outside, so every control character but the line end is shown escaped, and none of them
-# can draw a line of its own or move the cursor.
-say() { printf '%s\n' "$1" | perl -CSD -pe 's/([^\P{C}\n]|\p{Zl}|\p{Zp})/sprintf("\\x{%X}", ord($1))/ge'; }
-
 # nothing <document> <reason>: the line and the log entry of a document that wrote nothing.
 nothing() { say "$1: nothing written, $2"; brain_log "import $1: nothing written, $2"; RC=1; }
 
 # chars <file>: its length in characters.
-chars() { local n; n=$(perl -CSD -0777 -ne 'print length($_)' "$1" 2>/dev/null); echo "${n:-0}"; }
+chars() { local n; n=$(perl -CSD -0777 -ne 'print length($_)' "$1"); echo "${n:-0}"; }
 
 # add_lines <note path> <observation lines>: adds them to an existing note, above its Relations
 # section when it has one. Prints bm's answer, returns its exit code.
@@ -131,6 +144,7 @@ import_one() {
   # Windows: name the source as C:/... on purpose. Git Bash would rewrite /c/... that way anyway
   # on its way into bm, and only for some arguments.
   command -v cygpath >/dev/null 2>&1 && abs=$(cygpath -m "$abs")
+  if [ ! -r "$file" ]; then nothing "$abs" "it cannot be read"; return; fi
   n=$(chars "$file")
   if [ "$n" -gt "$LIMIT" ]; then
     nothing "$abs" "its $n characters are over the $LIMIT that one call reads whole. Split the document"; return
@@ -146,17 +160,20 @@ import_one() {
     msg=$(printf '%s' "$msg" | head -1); msg=${msg#jq: }; msg=${msg#error: }
     nothing "$abs" "the answer is not valid JSON (${msg:-jq could not read it}). The model writes it by hand, so a second run may give a valid one"; return
   fi
-  notes=$(jq -c '.notes | select(type == "array") | map(select(type == "object"))' "$WORK/object" 2>/dev/null)
+  notes=$(jq -c '.notes | select(type == "array") | map(select(type == "object"))' "$WORK/object")
   if [ -z "$notes" ]; then nothing "$abs" "the answer has no list of notes"; return; fi
   while IFS= read -r note; do
     # Each field is checked for its type before it is used. A path is one line of plain text.
+    # A body is lines of text: of the control characters only the line end and the tab pass.
     why=$(jq -r 'if (.path | type) != "string" then "its path is not text"
       elif .path | test("[\\p{C}\\p{Zl}\\p{Zp}\ufffd]") then "its path holds a control character"
-      elif (.body | type) != "string" then "its body is not text" else "" end' <<< "$note")
+      elif (.body | type) != "string" then "its body is not text"
+      elif .body | gsub("\r\n"; "\n") | test("[^\\P{C}\\n\\t]|\\p{Zl}|\\p{Zp}|\ufffd") then "its body holds a control character"
+      else "" end' <<< "$note")
     p=""; body=""
     if [ -z "$why" ]; then
       p=$(jq -r '.path | ltrimstr("./")' <<< "$note")
-      body=$(jq -r '.body' <<< "$note")
+      body=$(jq -r '.body | gsub("\r\n"; "\n")' <<< "$note")
     else
       p=$(jq -r 'if (.path | type) == "string" then .path | gsub("[\\p{C}\\p{Zl}\\p{Zp}\ufffd]"; "?") else "a note" end' <<< "$note")
     fi
@@ -181,12 +198,15 @@ import_one() {
       msg=$(add_lines "$p" "$lines"); rc=$?
     else
       op="write"
-      # A title and a tag are one line each: a line break in them becomes a space.
-      title=$(jq -r '.title | if type == "string" then gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") else "" end' <<< "$note")
+      # A title and a tag are one line each: a line break in them becomes a space, and one that
+      # still holds a control character is left out.
+      title=$(jq -r 'def line: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | select(test("[\\p{C}\\p{Zl}\\p{Zp}\ufffd]") | not);
+        [.title | strings | line][0] // ""' <<< "$note")
       [ -n "$title" ] || title=$(basename "$p" .md)
       tags=()
       while IFS= read -r t; do [ -n "$t" ] && tags+=(--tags "$t"); done < <(
-        jq -r '.tags | if type == "array" then .[] | strings | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") else empty end' <<< "$note")
+        jq -r 'def line: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | select(test("[\\p{C}\\p{Zl}\\p{Zp}\ufffd]") | not);
+          .tags | arrays | .[] | strings | line' <<< "$note")
       [ ${#tags[@]} -gt 0 ] || tags=(--tags "${p%%/*}")
       meta=$(jq -nc --arg s "$abs" '{source:$s}')
       if [ "$DRY" = 1 ]; then
@@ -225,7 +245,7 @@ import_shipped() {
   # only bm writes and a file named like a note would replace it, and it is no link.
   # Case-insensitive on both sides: APFS keeps case but ignores it.
   if [ -n "$PLAN" ]; then
-    pd=$(cd "$(dirname "$PLAN")" 2>/dev/null && pwd -P)
+    pd=$(cd "$(dirname "$PLAN")" && pwd -P)
     if [ -z "$pd" ] || [ ! -w "$pd" ] || [ -d "$PLAN" ] || [ -L "$PLAN" ] || { [ -e "$PLAN" ] && [ ! -w "$PLAN" ]; }; then
       nothing "$abs" "the plan file $PLAN cannot be written"; return
     fi
@@ -237,7 +257,7 @@ import_shipped() {
   # The target is the project note of the repo the documents are in, not of the folder this runs
   # in. Outside a git repo no project note is the folder's own: brain_repo would fall back to the
   # folder's name, and a note that only shares that name would take the lines.
-  if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+  if ! git -C "$dir" rev-parse --git-dir >/dev/null; then
     nothing "$abs" "it is in no git repo, so no project note is its own"; return
   fi
   repo=$(brain_repo "$dir")
@@ -249,7 +269,7 @@ import_shipped() {
   # The categories of the projects template, without the two a session sets by hand.
   cats=$(awk '/^schema:/ { s = 1; next } s && /^[^ ]/ { exit }
     s && /^  [a-z][a-z-]*[?(]/ { c = $1; sub(/[?(].*/, "", c); if (c != "state" && c != "next") { printf "%s%s", sep, c; sep = " " } }' \
-    "$BRAIN_DIR/schema/projects.md" 2>/dev/null)
+    "$BRAIN_DIR/schema/projects.md")
   if [ -z "$cats" ]; then nothing "$abs" "the projects template names no category"; return; fi
   # The source of a line: the feature's folder, and the document when only one is imported.
   src=$(basename "$dir"); [ -d "$target" ] || src="$src $(basename "$target" .md)"
@@ -258,7 +278,10 @@ import_shipped() {
   if [ -n "$APPLY" ]; then
     need_end=0; cp "$APPLY" "$WORK/answer" || { nothing "$abs" "the plan file could not be read"; return; }
   else
-    for f in "${files[@]}"; do n=$((n + $(chars "$f"))); done
+    for f in "${files[@]}"; do
+      if [ ! -r "$f" ]; then nothing "$abs" "$(basename "$f") cannot be read"; return; fi
+      n=$((n + $(chars "$f")))
+    done
     if [ "$n" -gt "$LIMIT" ]; then
       nothing "$abs" "its $n characters are over the $LIMIT that one call reads whole. Import its documents one by one, or split the document"; return
     fi
@@ -290,7 +313,7 @@ import_shipped() {
                 else .have[$b] = true | .out += ["K\t" + $b + $tail] end
             end)
           | .out[]
-        end' < "$WORK/answer" > "$WORK/checked" 2>/dev/null; then
+        end' < "$WORK/answer" > "$WORK/checked"; then
     nothing "$abs" "the answer could not be read"; return
   fi
   while IFS=$'\t' read -r tag a b; do

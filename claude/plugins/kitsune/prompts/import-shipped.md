@@ -20,6 +20,7 @@ A line is worth adding when a person or an agent who works in this repo a year f
 - Why a ruling was made and what it costs if wrong. A ruling is a decision an agent made without Max. Write only what it settled about how the repo works now, as a `convention` or a `gotcha`, and never as a decision of Max's.
 - A decision the documents say Max made. Decision notes are written with him, not by you. When it is also a rule of the repo's daily work, write that rule as a `convention`.
 - Open questions, options that were not taken, things planned and then dropped, follow-ups.
+- A trap that is not this repo's own: how a tool, a shell, an operating system or a language behaves anywhere. It belongs in a note of its own, which you do not write. A trap of this repo's own scripts, files and setup stays.
 - Anything that points at these documents or their folder. They are leaving the repo.
 - Secrets: never a password, a token or a key.
 

@@ -1455,9 +1455,14 @@ jq -nc --arg a "$(obs decision 'An agent ruled this')" '{notes:[
 imp "$T/big.md"
 ok "R28 without --decisions a note under decisions/ is refused, new or existing" "[ $IRC -eq 0 ] && [ ! -e '$B/decisions/agent-ruling.md' ] && ! grep -q 'An agent ruled this' '$B/decisions/subscription.md' && printf '%s\n' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated, 2 refused\$'"
 ok "R28 the refusal says why, on the screen and in the log" "printf '%s\n' \"\$IOUT\" | grep -q '^  refused decisions/agent-ruling.md: decisions/ is Max' && grep -q 'refused decisions/agent-ruling.md: decisions/ is Max' '$B/.kitsune/brain.log'"
-jq -nc '{notes:[{path:"learnings/escape.md",title:"Escape",body:"# Escape\n\n## Observations\n\n- [fact] A cursor move \u001b[2K in a fact"}]}' > "$FAKE/import-big.json"
-imp "$T/big.md" --dry-run
-ok "R28 a control character in a model's text is printed escaped" "[ $IRC -eq 0 ] && printf '%s' \"\$IOUT\" | grep -qF 'A cursor move \\x{1B}[2K in a fact' && ! printf '%s' \"\$IOUT\" | grep -q \$'\\x1b'"
+# No control character reaches a note: a body with one is refused, a title with one is left out.
+jq -nc --arg a "$(obs fact 'A clean fact')" '{notes:[
+  {path:"learnings/escape.md",title:"Escape",body:"# Escape\n\n## Observations\n\n- [fact] A cursor move \u001b[2K in a fact"},
+  {path:"projects/demo-repo.md",update:true,body:"## Observations\n\n- [gotcha] A bell \u0007 in an appended line"},
+  {path:"learnings/clean-title.md",title:"Bad \u001b[2K title",tags:["bad\u0007tag","good"],body:("# Clean\r\n\r\n## Observations\r\n\r\n" + $a + "\r\n\tkept tab")}]}' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 a note or an appended line with a control character in its body is refused" "[ $IRC -eq 0 ] && [ ! -e '$B/learnings/escape.md' ] && ! grep -q 'in an appended line' '$B/projects/demo-repo.md' && printf '%s\n' \"\$IOUT\" | grep -qxF '  refused learnings/escape.md: its body holds a control character' && printf '%s\n' \"\$IOUT\" | grep -q 'big.md: 1 notes written, 0 updated, 2 refused\$'"
+ok "R28 a title and a tag with a control character are left out, line ends and tabs of a body stay" "grep -qx 'title: clean-title' '$B/learnings/clean-title.md' && grep -qx -- '- good' '$B/learnings/clean-title.md' && ! grep -q 'bad' '$B/learnings/clean-title.md' && grep -q 'A clean fact' '$B/learnings/clean-title.md' && grep -q \$'^\\tkept tab' '$B/learnings/clean-title.md' && ! grep -q \$'\\r' '$B/learnings/clean-title.md'"
 ok "R28 --help prints the whole header and no code" "bash '$SCRIPTS/brain-import.sh' --help | grep -q -- '--apply <file>' && ! bash '$SCRIPTS/brain-import.sh' --help | grep -q '^source '"
 
 # ── R28: the import of a shipped feature's spec folder (--shipped) ──
@@ -1546,6 +1551,15 @@ C0=$(calls); imp "$FX" --shipped --plan "$PN"
 ok "R28 shipped: a plan file in the brain folder is refused, and the note it names stays as it was" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && cmp -s '$T/demo-note.keep' '$PN' && printf '%s' \"\$IOUT\" | grep -q 'would lie in the brain folder'"
 C0=$(calls); imp "$FX" --shipped --plan "$T/no-such-folder/plan.lines"
 ok "R28 shipped: a plan file that cannot be written is refused before the model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'plan.lines cannot be written'"
+# The shell and cp name a path in their own error text, unescaped: none of it reaches the person.
+skip_win "R28 shipped: a plan file that cannot be read" "chmod does not take the read right away" || {
+  cp "$T/plan.cut" "$T/plan.locked"; chmod 000 "$T/plan.locked"
+  imp "$FX" --shipped --apply "$T/plan.locked"; chmod 600 "$T/plan.locked"
+  ok "R28 shipped: a plan file that cannot be read fails with the script's own line and no tool's error" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-x: nothing written, the plan file could not be read' && [ ! -s '$T/import.err' ]"
+  chmod 000 "$FX/rulings.md"; C0=$(calls)
+  imp "$FX" --shipped --dry-run; chmod 644 "$FX/rulings.md"
+  ok "R28 shipped: a document that cannot be read is named, and no model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-x: nothing written, rulings.md cannot be read' && [ ! -s '$T/import.err' ]"
+}
 C0=$(calls); RCS=""
 imp "$FX" --shipped --decisions; RCS+="$IRC "
 imp "$FX" --shipped --apply "$T/no-such-plan"; RCS+="$IRC "
