@@ -1,0 +1,202 @@
+#!/bin/bash
+# Checks the byte copies of pstack's files in references/pstack against the pin in its manifest.txt,
+# and copies them out of a local clone of https://github.com/cursor/plugins.
+#   bash scripts/vendor-pstack.sh check [<dest> [<rule file>]]
+#   bash scripts/vendor-pstack.sh copy <clone> [<dest>]
+# Exit 0 when everything agrees, 1 for a finding with the reason on stderr, 2 for a wrong call.
+# It never fetches. The clone has to hold the manifest's commit already.
+set -u
+export LC_ALL=C  # a-z is 26 letters, and any other byte counts against a path
+
+usage() { echo "usage: vendor-pstack.sh copy <clone> [<dest>] | check [<dest> [<rule file>]]" >&2; exit 2; }
+CMD=${1:-}; CLONE=
+case "$CMD" in
+  check) [ $# -le 3 ] || usage; shift ;;
+  copy) { [ $# -ge 2 ] && [ $# -le 3 ]; } || usage; CLONE=$2; shift 2 ;;
+  *) usage ;;
+esac
+PLUGIN=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+DEST=${1:-$PLUGIN/references/pstack}; DEST=${DEST%/}
+RULE=${2:-$PLUGIN/../../rules/principles.md}
+MANIFEST="$DEST/manifest.txt"
+
+RC=0
+# bad <outside text> <reason>: one finding, one line. %q escapes a control character in the outside text.
+bad() { printf 'vendor-pstack: %q %s\n' "$1" "$2" >&2; RC=1; }
+
+# ── the manifest: every line is read and judged before any other file is touched ──
+COMMIT=''; COMMITS=0
+IDS=(); PATHS=(); FILES=0
+SUMS=(); BLOCKS=(); SPANS=0
+path_ok() {
+  case "/$1/" in //*|*/../*) return 1 ;; esac
+  [[ $1 =~ ^[A-Za-z0-9._/-]+$ ]]
+}
+read_manifest() {
+  local line n=0 a_commit='^commit ([0-9a-f]{40})$' a_blob='^blob ([0-9a-f]{40}) (.+)$' a_sum='^sha256 ([0-9a-f]{64}) (.+) ([0-9]+(-[0-9]+)?)$'
+  [ -f "$MANIFEST" ] || { bad "$MANIFEST" "is missing"; return; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case "$line" in '#'*) continue ;; esac
+    if [[ $line =~ $a_commit ]]; then
+      COMMIT=${BASH_REMATCH[1]}; COMMITS=$((COMMITS + 1)); continue
+    elif [[ $line =~ $a_blob ]]; then
+      IDS[FILES]=${BASH_REMATCH[1]}; PATHS[FILES]=${BASH_REMATCH[2]}; FILES=$((FILES + 1))
+    elif [[ $line =~ $a_sum ]]; then
+      SUMS[SPANS]=${BASH_REMATCH[1]}; BLOCKS[SPANS]="${BASH_REMATCH[2]} ${BASH_REMATCH[3]}"; SPANS=$((SPANS + 1))
+    else
+      bad "$line" "is no line of a manifest (line $n)"; continue
+    fi
+    path_ok "${BASH_REMATCH[2]}" || bad "$line" "names a path that is not allowed (line $n)"
+  done < "$MANIFEST"
+  [ "$COMMITS" -eq 1 ] || bad "$MANIFEST" "needs one commit line and has $COMMITS"
+}
+
+# The id of a file's raw bytes. Without the flag the repo's attributes give other line endings the same id.
+blob_id() { git hash-object --no-filters -- "$1" 2>/dev/null; }
+
+# ── check ──
+# named <word> <list>...: the word is one of the list, compared exactly.
+named() {
+  local want=$1 have; shift
+  for have; do [ "$have" = "$want" ] && return 0; done
+  return 1
+}
+
+check_files() {
+  local i file err dir at
+  local dirs=("")  # the folders that may exist: the folder of copies, "", and every parent of a blob path
+  for ((i = 0; i < FILES; i++)); do
+    file="$DEST/${PATHS[i]}"
+    if [ -L "$file" ] || [ ! -f "$file" ]; then bad "${PATHS[i]}" "is no regular file here"
+    elif [ "$(blob_id "$file")" != "${IDS[i]}" ]; then bad "${PATHS[i]}" "differs from upstream's bytes"; fi
+    dir=${PATHS[i]}
+    while [[ $dir == */* ]]; do
+      dir=${dir%/*}
+      named "$dir" "${dirs[@]}" || dirs[${#dirs[@]}]=$dir
+    done
+  done
+  # A link here would hide what it leads to from the listing.
+  [ ! -L "$DEST" ] || bad "$DEST" "is a link"
+  # Only the folders above are listed, one level each. Any other folder is a finding and is never entered.
+  for dir in "${dirs[@]}"; do
+    at=$DEST${dir:+/$dir}
+    # One that is missing or a link: its files fail above, and its parent's listing names a link.
+    { [ -d "$at" ] && [ ! -L "$at" ]; } || continue
+    # A folder find cannot list may hold anything. Its error text goes through bad like every outside text.
+    err=$(find "$at" -mindepth 1 -maxdepth 1 2>&1 >/dev/null) || bad "$err" "stops the listing of the folder"
+    while IFS= read -r -d '' file; do
+      file=${file#"$DEST"/}
+      if [ -d "$DEST/$file" ] && [ ! -L "$DEST/$file" ]; then
+        named "$file" "${dirs[@]}" || bad "$file" "is a folder the manifest does not need"
+      else
+        named "$file" manifest.txt ${PATHS[@]+"${PATHS[@]}"} || bad "$file" "is not in the manifest"
+      fi
+    done < <(find "$at" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+  done
+}
+
+# block "<path> <lines>": the lines of the rule file between that block's marker lines, or exit 1.
+block() {
+  local begin end
+  begin=$(grep -nxF -e "<!-- pstack:begin $1 -->" "$RULE" 2>/dev/null | cut -d: -f1)
+  [[ $begin =~ ^[0-9]+$ ]] || return 1
+  end=$(awk -v b="$begin" 'NR > b && $0 == "<!-- pstack:end -->" { print NR; exit }' "$RULE")
+  [ -n "$end" ] && [ "$end" -gt $((begin + 1)) ] || return 1
+  sed -n "$((begin + 1)),$((end - 1))p" "$RULE"
+}
+
+# The folder of every index entry, by upstream's rule: the name the entry gives, or its title in kebab case.
+ENTRIES=(); COUNT=0
+read_entries() {
+  local line title folder named='^ \(\*\*(principle-[A-Za-z0-9-]+)\*\*\)'
+  while IFS= read -r line; do
+    case "$line" in '- **'*'**'*) ;; '- **'*) bad "$line" "is an index entry without a title"; continue ;; *) continue ;; esac
+    line=${line#'- **'}; title=${line%%'**'*}; line=${line#*'**'}
+    if [[ $line =~ $named ]]; then folder=${BASH_REMATCH[1]}
+    else folder=principle-$(printf '%s' "$title" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9 -' | tr ' ' '-'); fi
+    ENTRIES[COUNT]=$folder; COUNT=$((COUNT + 1))
+  done
+}
+
+check_index() {
+  local i j n text folder line
+  # Every begin marker needs its sha256 line, or its block is text nobody compares.
+  if [ -f "$RULE" ] && [ -r "$RULE" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in *pstack:begin*) ;; *) continue ;; esac
+      for ((i = 0; i < SPANS; i++)); do [ "$line" = "<!-- pstack:begin ${BLOCKS[i]} -->" ] && continue 2; done
+      line=${line#*pstack:begin }
+      bad "${line% -->}" "is a marked block that no sha256 line pins"
+    done < "$RULE"
+  fi
+  for ((i = 0; i < SPANS; i++)); do
+    # The dot keeps the line breaks at the block's end, which $(...) would cut.
+    text=$(block "${BLOCKS[i]}" && echo .) || { bad "${BLOCKS[i]}" "has no block between marker lines in the rule file $(printf '%q' "$RULE")"; continue; }
+    text=${text%.}
+    [ "$(printf '%s' "$text" | shasum -a 256 | cut -d' ' -f1)" = "${SUMS[i]}" ] || bad "${BLOCKS[i]}" "differs from upstream's lines in the rule file"
+    read_entries <<< "$text"
+  done
+  for ((i = 0; i < COUNT; i++)); do
+    for ((j = 0; j < FILES; j++)); do [ "${PATHS[j]}" = "skills/${ENTRIES[i]}/SKILL.md" ] && continue 2; done
+    bad "${ENTRIES[i]}" "is named by the index and has no folder"
+  done
+  for ((j = 0; j < FILES; j++)); do
+    case "${PATHS[j]}" in skills/principle-*) ;; *) continue ;; esac
+    folder=${PATHS[j]#skills/}; folder=${folder%%/*}; n=0
+    for ((i = 0; i < COUNT; i++)); do [ "${ENTRIES[i]}" = "$folder" ] && n=$((n + 1)); done
+    [ "$n" -eq 1 ] || bad "$folder" "is named by $n index entries and needs one"
+  done
+}
+
+# ── copy ──
+# target_ok <path>: no folder on the way there is a link or a file, and the target is a regular file or not there.
+target_ok() {
+  local at="$DEST" rest="$1/"
+  while [ -n "$rest" ]; do
+    if [ -L "$at" ] || { [ -e "$at" ] && [ ! -d "$at" ]; }; then return 1; fi
+    at="$at/${rest%%/*}"; rest=${rest#*/}
+  done
+  [ ! -L "$at" ] && { [ ! -e "$at" ] || [ -f "$at" ]; }
+}
+
+STAGE=''
+copy_files() {
+  local i path entry
+  # Only what the clone holds: no fetch of a missing object, no replacement for a named one.
+  export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+  git -C "$CLONE" rev-parse --git-dir >/dev/null 2>&1 || { bad "$CLONE" "is no git repository"; return; }
+  git -C "$CLONE" cat-file -e "$COMMIT^{commit}" 2>/dev/null || { bad "$CLONE" "does not hold the commit $COMMIT"; return; }
+  for ((i = 0; i < FILES; i++)); do
+    path=${PATHS[i]}
+    entry=$(git -C "$CLONE" ls-tree --full-tree "$COMMIT" -- "pstack/$path" 2>/dev/null)
+    case "$entry" in
+      "100644 blob ${IDS[i]}"$'\t'"pstack/$path" | "100755 blob ${IDS[i]}"$'\t'"pstack/$path")
+        target_ok "$path" || bad "$path" "has a link or a folder in its place here" ;;
+      # A link is a blob too, and writing it would leave a file that holds the link's target.
+      *" blob ${IDS[i]}"$'\t'"pstack/$path") bad "$path" "is no plain file in upstream's tree" ;;
+      *) bad "$path" "has another id in upstream's tree, or is not in it" ;;
+    esac
+  done
+  [ "$RC" -eq 0 ] || return
+  # Every file is staged in the target folder and hashed before the first one is moved into place.
+  trap 'rm -rf "$STAGE"' EXIT
+  STAGE=$(mktemp -d "$DEST/.copy.XXXXXX") || { bad "$DEST" "cannot be written"; return; }
+  for ((i = 0; i < FILES; i++)); do
+    git -C "$CLONE" cat-file blob "${IDS[i]}" > "$STAGE/$i" 2>/dev/null
+    [ "$(blob_id "$STAGE/$i")" = "${IDS[i]}" ] || { bad "${PATHS[i]}" "cannot be read from the clone"; return; }
+  done
+  for ((i = 0; i < FILES; i++)); do
+    path="$DEST/${PATHS[i]}"
+    [ -f "$path" ] && [ "$(blob_id "$path")" = "${IDS[i]}" ] && continue
+    { mkdir -p "$(dirname "$path")" && mv -f "$STAGE/$i" "$path"; } 2>/dev/null || { bad "${PATHS[i]}" "cannot be written"; return; }
+  done
+}
+
+read_manifest
+[ "$RC" -eq 0 ] || exit 1
+case "$CMD" in
+  check) check_files; check_index ;;
+  copy) copy_files ;;
+esac
+exit "$RC"

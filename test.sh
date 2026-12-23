@@ -13,6 +13,7 @@ run bash $P/tests/config-protection.test.sh
 run bash $P/tests/run-records.test.sh
 run bash $P/tests/cleanup-containers.test.sh
 run bash $P/tests/tree-snapshot.test.sh
+run bash $P/tests/vendor-pstack.test.sh
 run bash $P/tests/install-dotnet.test.sh
 run bash $P/tests/catalogue.test.sh
 run bash $P/scripts/catalogue.sh --check

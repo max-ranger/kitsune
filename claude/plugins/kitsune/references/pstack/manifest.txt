@@ -1,0 +1,33 @@
+# pstack, the plugin in https://github.com/cursor/plugins (MIT). The pin of the byte copies in this folder.
+# commit: the upstream commit every line below was read at.
+# blob <git blob id> <path>: a file under pstack/ upstream, copied to the same path in this folder.
+# sha256 <hash> <path> <lines>: lines of a file under pstack/ upstream, copied into claude/rules/principles.md.
+commit 6e5454d3122958dd6a90e7299668a37cf2440ec3
+blob 6b5400237fdf6545be0b8fae370d6f2fcff8fb25 LICENSE
+blob 88546fa684c003625a13d61b975ced97b8fcb90e skills/benchmark-checklist/SKILL.md
+blob 5ee25b02e701ca3e304122248a412d2372ab097c skills/principle-attack-the-premise/SKILL.md
+blob 95b2209ce7d15ddbca7c2bf6ef3626ffdc8d595e skills/principle-boundary-discipline/SKILL.md
+blob 8f9b5a931b10839ad5ef71ce43d5411c2c7a1f6b skills/principle-build-the-lever/SKILL.md
+blob 4a96f77fe70e36cb030f9c5efa142f66877bf58a skills/principle-encode-lessons-in-structure/SKILL.md
+blob 395a0839126bb231430a9c9da02ebab5422557d5 skills/principle-exhaust-the-design-space/SKILL.md
+blob 5ea51741302cf3af4cc0b90ec70815bd3208dbf2 skills/principle-experience-first/SKILL.md
+blob 7ff00fcf8805872cfb500308ed2bdf5fdd5d6b8b skills/principle-explain-the-number/SKILL.md
+blob b5e41168eb5944f583cf1d225e39552a48473dfe skills/principle-fix-root-causes/SKILL.md
+blob 4571b23e34a5037d44c152d966e37650450c9724 skills/principle-foundational-thinking/SKILL.md
+blob 0a1d3cfcf4539fe048887174000fecbf2fa40e81 skills/principle-guard-the-context-window/SKILL.md
+blob 016c3c7c8dfffd995c1a02135a62248e6625879b skills/principle-laziness-protocol/SKILL.md
+blob 7c61fe4b203bfae1de7db570af4c57fd0ba0a3d3 skills/principle-make-operations-idempotent/SKILL.md
+blob 57ddd7b27d06ba4ee9e2d3811880476a18b88df6 skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md
+blob 19dd4876d6e92c04caa2729d37ac87ac126d20ed skills/principle-minimize-reader-load/SKILL.md
+blob 88ba012f47bd51b2db0758c657610d56f871e1ba skills/principle-model-the-domain/SKILL.md
+blob 4f59bdc69f79d536b30b0014a563ed3be05b8b62 skills/principle-never-block-on-the-human/SKILL.md
+blob c49be0bc74783f0dee013101365ae09b2abb48a2 skills/principle-outcome-oriented-execution/SKILL.md
+blob 1c293b3c3ad0f7cb021858b17e7588d30a0a1acb skills/principle-prove-it-works/SKILL.md
+blob 5ca5246cbb0fa08884ce17b0d22c117ae1ad67b8 skills/principle-redesign-from-first-principles/SKILL.md
+blob 6a4c3b876b694097a12003996588f557d2b55d0e skills/principle-separate-before-serializing-shared-state/SKILL.md
+blob 3998185a29f287f6f30f0909c98ac4e2af5ddb97 skills/principle-sequence-verifiable-units/SKILL.md
+blob b8740ba6f06922d8e7ef3b23f9fb16e0fc4a876f skills/principle-subtract-before-you-add/SKILL.md
+blob 094b9427aa64294afd64d83e9495a5ee303631e0 skills/principle-test-behavior-not-implementation/SKILL.md
+blob 852aab0340246c0d0dfd59ea6be962ce40a31272 skills/principle-type-system-discipline/SKILL.md
+sha256 6239114711b5396589570942a06a0a4311e975426b5dcc3b7e544057e3a18c29 skills/poteto-mode/SKILL.md 15
+sha256 c1dd514fabc3890e5792491d00260873592510b57e8d2cd489e5d1f24cbdd182 skills/poteto-mode/SKILL.md 31-72

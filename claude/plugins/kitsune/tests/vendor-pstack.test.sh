@@ -1,0 +1,238 @@
+#!/bin/bash
+# Tests scripts/vendor-pstack.sh on small trees it builds itself, and runs its check on the repo's own files.
+#   bash claude/plugins/kitsune/tests/vendor-pstack.test.sh
+SCRIPT="$(cd "$(dirname "$0")/../scripts" && pwd)/vendor-pstack.sh"
+T=$(mktemp -d "${TMPDIR:-/tmp}/ranger-pstack.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$T"
+PASS=0; FAIL=0
+check() {  # check <label> <want> <got>
+  if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %s\n  want: %s\n  got:  %s\n' "$1" "$2" "$3"; fi
+}
+says() {  # says <label> <text>: the last run's stderr holds the text
+  if grep -qF -e "$2" "$T/err"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %s\n  want in stderr: %s\n  got: %s\n' "$1" "$2" "$(cat "$T/err")"; fi
+}
+
+# ── the fixture: $T/base is a git repository that stands in for upstream. Its folder copy/ is the target,
+# inside the work tree, because only there do the attributes apply that hide a changed line ending. ──
+B="$T/base"; P1=skills/principle-one-thing/SKILL.md; P2=skills/principle-say-it-twice/SKILL.md; P3=skills/principle-short-name/SKILL.md
+git init -q -b main "$B"
+mkdir -p "$B/pstack/skills/mode" "$B/copy"
+printf '* text=auto eol=lf\n' > "$B/.gitattributes"
+printf 'the licence\n' > "$B/pstack/LICENSE"
+for p in $P1 $P2 $P3; do mkdir -p "$B/pstack/$(dirname $p)"; printf 'the text of\n%s\n' "$p" > "$B/pstack/$p"; done
+{ printf 'Name what you used.\n\n## Index\n\n'
+  printf -- '- **One Thing.** Do one.\n- **Say-It, Twice!** Do two.\n- **A Longer Title** (**principle-short-name**). Do three.\n'; } > "$B/pstack/skills/mode/SKILL.md"
+git -C "$B" add -A
+git -C "$B" -c user.name=t -c user.email=t@example.invalid commit -q -m "chore: start"
+id() { git -C "$B" ls-tree HEAD -- "pstack/$1" | cut -d' ' -f3 | cut -f1; }
+sum() { sed -n "$1" "$B/pstack/skills/mode/SKILL.md" | shasum -a 256 | cut -d' ' -f1; }
+{ printf '# the pin\ncommit %s\n' "$(git -C "$B" rev-parse HEAD)"
+  for p in LICENSE $P1 $P2 $P3; do printf 'blob %s %s\n' "$(id "$p")" "$p"; done
+  printf 'sha256 %s skills/mode/SKILL.md 1\nsha256 %s skills/mode/SKILL.md 3-7\n' "$(sum 1p)" "$(sum 3,7p)"; } > "$B/manifest"
+cp "$B/manifest" "$B/copy/manifest.txt"
+( cd "$B/pstack" && cp -R LICENSE "$B/copy/" && for p in $P1 $P2 $P3; do mkdir -p "$B/copy/$(dirname $p)"; cp $p "$B/copy/$p"; done )
+{ printf '# Our words\n\n<!-- pstack:begin skills/mode/SKILL.md 1 -->\n'; sed -n 1p "$B/pstack/skills/mode/SKILL.md"
+  printf '<!-- pstack:end -->\n\n<!-- pstack:begin skills/mode/SKILL.md 3-7 -->\n'; sed -n 3,7p "$B/pstack/skills/mode/SKILL.md"
+  printf '<!-- pstack:end -->\n'; } > "$B/rule.md"
+
+N=0
+fresh() { N=$((N + 1)); W="$T/w$N"; cp -R "$B" "$W"; D="$W/copy"; M="$D/manifest.txt"; R="$W/rule.md"; }  # one case, one copy of the fixture
+run_check() { ( cd "$W" && bash "$SCRIPT" check "$D" "$R" ) >"$T/out" 2>"$T/err"; rc=$?; }
+swap() { sed "$1" "$2" > "$T/swap" && cp "$T/swap" "$2"; }  # swap <sed script> <file>
+
+# ── check: what passes ──
+fresh; run_check
+check "check: the fixture as built" 0 "$rc"
+check "check: it prints no reason then" "" "$(cat "$T/err")"
+bash "$SCRIPT" check 2>"$T/err"; rc=$?
+check "check: the repo's own files" "0 " "$rc $(head -3 "$T/err")"
+
+# The pin, written out here: the check reads the manifest, so a file and its line that leave together pass it.
+# A re-sync brings these lines in step with the manifest.
+PIN="$(dirname "$0")/../references/pstack/manifest.txt"
+pinned() { check "the repo's pin: $1" "$2" "$(grep -xF -e "$2" "$PIN")"; }  # pinned <label> <whole line>
+pinned "the commit" 'commit 6e5454d3122958dd6a90e7299668a37cf2440ec3'
+pinned "the licence file" 'blob 6b5400237fdf6545be0b8fae370d6f2fcff8fb25 LICENSE'
+pinned "the benchmark checklist" 'blob 88546fa684c003625a13d61b975ced97b8fcb90e skills/benchmark-checklist/SKILL.md'
+pinned "line 15 of the mode file" 'sha256 6239114711b5396589570942a06a0a4311e975426b5dcc3b7e544057e3a18c29 skills/poteto-mode/SKILL.md 15'
+pinned "lines 31 to 72 of the mode file" 'sha256 c1dd514fabc3890e5792491d00260873592510b57e8d2cd489e5d1f24cbdd182 skills/poteto-mode/SKILL.md 31-72'
+
+# ── check: a copied file that is not upstream's ──
+fresh; swap 's/text/test/' "$D/$P1"; run_check
+check "check: one byte changed" 1 "$rc"; says "check: one byte changed, its path" "$P1"
+fresh; swap $'s/$/\r/' "$D/$P1"; run_check
+check "check: other line endings" 1 "$rc"; says "check: other line endings, its path" "$P1"
+fresh; rm "$D/$P2"; run_check
+check "check: a file is gone" 1 "$rc"; says "check: a file is gone, its path" "$P2"
+fresh; mv "$D/LICENSE" "$W/elsewhere"; ln -s "$W/elsewhere" "$D/LICENSE"; run_check
+check "check: a link to the same bytes" 1 "$rc"; says "check: a link to the same bytes, its path" "LICENSE"
+fresh; rm "$D/LICENSE"; mkdir "$D/LICENSE"; run_check
+check "check: a folder in a file's place" 1 "$rc"; says "check: a folder in a file's place, its path" "LICENSE"
+
+# ── check: what the manifest does not name ──
+fresh; echo x > "$D/skills/extra.md"; run_check
+check "check: an extra file" 1 "$rc"; says "check: an extra file, its path" "skills/extra.md"
+fresh; ln -s nowhere "$D/skills/dangling"; run_check
+check "check: an extra link" 1 "$rc"; says "check: an extra link, its path" "skills/dangling"
+fresh; echo x > "$D/two"$'\n'"lines"; run_check
+check "check: a line break in a name" 1 "$rc"; says "check: a line break in a name is escaped" 'two\nlines'
+check "check: a line break in a name draws no line" 0 "$(grep -c '^lines' "$T/err")"
+# A folder the manifest does not need is a finding by its own name, whatever its mode and whatever it holds.
+fresh; shut="$D/skills/shut"$'\r\n\e'"[2J"; mkdir "$shut"; echo x > "$shut/hidden"; chmod 000 "$shut"; run_check; chmod 700 "$shut"
+check "check: an extra folder that cannot be listed" 1 "$rc"; says "check: an extra folder that cannot be listed, its name escaped" 'shut\r\n\E[2J'
+check "check: an extra folder that cannot be listed, one line" 1 "$(grep -c '' "$T/err")"
+# A folder that can be read and not entered: find exits 0 on it and lists nothing.
+for mode in 444 400 600; do
+  fresh; mkdir "$D/skills/closed"; echo x > "$D/skills/closed/hidden"; chmod "$mode" "$D/skills/closed"; run_check; chmod 700 "$D/skills/closed"
+  check "check: an extra folder at mode $mode" 1 "$rc"; says "check: an extra folder at mode $mode, its name" "skills/closed"
+done
+fresh; mkdir "$D/skills/principle-empty"; run_check
+check "check: an extra empty folder" 1 "$rc"; says "check: an extra empty folder, its name" "vendor-pstack: skills/principle-empty "
+# A folder the manifest needs, which can be entered and not listed: its files pass and it may hold more.
+fresh; echo x > "$D/skills/hidden"; chmod 111 "$D/skills"; run_check; chmod 700 "$D/skills"
+check "check: a needed folder that cannot be listed" 1 "$rc"; says "check: a needed folder that cannot be listed, the reason" "stops the listing"
+fresh; mv "$D/skills" "$W/elsewhere"; ln -s "$W/elsewhere" "$D/skills"; run_check
+check "check: a link in place of a needed folder" 1 "$rc"; says "check: a link in place of a needed folder, its name" "vendor-pstack: skills "
+fresh; mv "$D" "$W/elsewhere"; ln -s "$W/elsewhere" "$D"; run_check
+check "check: a link in place of the folder of copies" 1 "$rc"; says "check: a link in place of the folder of copies, its name" "$D "
+
+# ── check: the two blocks of the rule file ──
+fresh; swap 's/Do two/Do too/' "$R"; run_check
+check "check: the index block changed" 1 "$rc"; says "check: the index block changed, which" "skills/mode/SKILL.md\\ 3-7"
+fresh; swap 's/what you used/what you read/' "$R"; run_check
+check "check: the one-line block changed" 1 "$rc"; says "check: the one-line block changed, which" "skills/mode/SKILL.md\\ 1"
+fresh; swap '/pstack:begin.* 1 -->/d' "$R"; run_check
+check "check: a begin marker is gone" 1 "$rc"; says "check: a begin marker is gone, which" "skills/mode/SKILL.md\\ 1"
+fresh; swap '$d' "$R"; run_check
+check "check: the last end marker is gone" 1 "$rc"; says "check: the last end marker is gone, which" "skills/mode/SKILL.md\\ 3-7"
+fresh; rm "$R"; run_check
+check "check: no rule file" 1 "$rc"; says "check: no rule file, its name" "rule.md"
+fresh; printf '<!-- pstack:begin skills/mode/SKILL.md 80 -->\nsmuggled\n<!-- pstack:end -->\n' >> "$R"; run_check
+check "check: a marked block no line pins" 1 "$rc"; says "check: a marked block no line pins, which" 'skills/mode/SKILL.md\ 80'
+
+# ── check: the index and the folders lead to each other ──
+fresh; rm -r "$D/skills/principle-say-it-twice"; swap '/say-it-twice/d' "$M"; run_check
+check "check: an entry without a folder" 1 "$rc"; says "check: an entry without a folder, which" "principle-say-it-twice"
+fresh; mkdir "$D/skills/principle-unnamed"; cp "$D/$P1" "$D/skills/principle-unnamed/SKILL.md"
+printf 'blob %s skills/principle-unnamed/SKILL.md\n' "$(id $P1)" >> "$M"; run_check
+check "check: a folder no entry names" 1 "$rc"; says "check: a folder no entry names, which" "principle-unnamed"
+fresh; swap 's/principle-short-name/principle-one-thing/' "$R"
+swap "s/^sha256 .* 3-7\$/sha256 $(sed -n '/^## Index/,/^- .*three/p' "$R" | shasum -a 256 | cut -d' ' -f1) skills\/mode\/SKILL.md 3-7/" "$M"; run_check
+check "check: two entries for one folder" 1 "$rc"; says "check: two entries for one folder, which" "principle-one-thing"
+
+# ── the manifest itself: both commands refuse it before they read or write a file ──
+CLONE="$B"
+run_copy() { ( cd "$W" && bash "$SCRIPT" copy "$CLONE" "$D" ) >"$T/out" 2>"$T/err"; rc=$?; }
+empty() { fresh; rm -r "$D/LICENSE" "$D/skills"; }  # a target that holds the manifest and nothing else
+files() { ( cd "$1" && find . ! -type d | sort | tr '\n' ' ' ); }
+ONE=$(id LICENSE)
+refused() {  # refused <label> <sed script for the manifest> <text in the reason>
+  # The copied file is broken too: a reason that names it would show that the check read on.
+  fresh; swap "$2" "$M"; echo broken > "$D/$P1"; run_check
+  check "check: $1" 1 "$rc"; says "check: $1, the reason" "$3"
+  check "check: $1, no file is read" 0 "$(grep -c 'one-thing' "$T/err")"
+  empty; swap "$2" "$M"; before=$(files "$W"); run_copy
+  check "copy: $1" 1 "$rc"; says "copy: $1, the reason" "$3"
+  check "copy: $1, nothing is written" "$before" "$(files "$W")"
+}
+refused "a path with a .. part" "s|$ONE LICENSE|$ONE skills/../../out|" 'skills/../../out'
+refused "a path that is .." "s|$ONE LICENSE|$ONE ..|" "$ONE\\ .."
+refused "a path that starts with a slash" "s|$ONE LICENSE|$ONE $T/out|" "$T/out"
+refused "a path with a space" "s|$ONE LICENSE|$ONE a b|" 'a\ b'
+refused "a path with a control character" "s|$ONE LICENSE|$ONE a"$'\r'"b|" 'a\rb'
+refused "a .. part in a sha256 line" "s|skills/mode/SKILL.md 1\$|../mode 1|" '../mode'
+refused "a line of an unknown kind" "s|^# the pin|tag v1|" 'tag\ v1'
+refused "an empty line" "s|^# the pin||" 'line 1'
+refused "an id of 39 characters" "s|blob ${ONE%?}.|blob ${ONE%?}|" "${ONE%?}\\ LICENSE"
+refused "a hash of 63 characters" 's|^sha256 .|sha256 |' 'sha256'
+refused "a commit of 39 characters" 's|^commit .|commit |' 'commit'
+refused "no commit line" '/^commit/d' 'commit'
+refused "two commit lines" "s|^# the pin|commit $(git -C "$B" rev-parse HEAD)|" 'commit'
+
+# ── copy: the files land with the bytes upstream's tree names ──
+bytes() { ( cd "$1" && for p in LICENSE $P1 $P2 $P3; do cksum "$p"; done ) 2>&1; }
+WANT=$(bytes "$B/pstack")
+empty; run_copy
+check "copy: exit 0" 0 "$rc"
+check "copy: the committed bytes" "$WANT" "$(bytes "$D")"
+check "copy: these files and no others" "./LICENSE ./manifest.txt ./$P1 ./$P2 ./$P3 " "$(files "$D")"
+run_check
+check "copy: the check passes on it" 0 "$rc"
+
+touch -t 202001010000 "$D/LICENSE" "$D/$P1" "$D/$P2" "$D/$P3"
+stamps() { ( cd "$D" && find . ! -type d -exec ls -lT {} + | sort ); }
+before=$(stamps); run_copy
+check "copy: a second one exits 0" 0 "$rc"
+check "copy: a second one changes no file" "$before" "$(stamps)"
+echo broken > "$D/$P1"; run_copy
+check "copy: a changed target file is upstream's again" "0 $WANT" "$rc $(bytes "$D")"
+
+git clone -q "$B" "$T/dirty"; CLONE="$T/dirty"
+echo changed > "$CLONE/pstack/$P1"; echo changed > "$CLONE/pstack/$P2"; git -C "$CLONE" add "pstack/$P2"; rm "$CLONE/pstack/LICENSE"
+empty; run_copy
+check "copy: changed, staged and deleted files in the clone do not count" "0 $WANT" "$rc $(bytes "$D")"
+git -C "$CLONE" -c user.name=t -c user.email=t@example.invalid commit -q -am "chore: later"
+empty; run_copy
+check "copy: a later commit in the clone does not count" "0 $WANT" "$rc $(bytes "$D")"
+CLONE="$B"
+
+# ── copy: what it refuses, with nothing written ──
+stays() {  # stays <label> <text in the reason>: run the copy, which fails and leaves every file as it was
+  before=$(files "$W"; bytes "$D"); run_copy
+  check "copy: $1" 1 "$rc"; says "copy: $1, the reason" "$2"
+  check "copy: $1, nothing is written" "$before" "$(files "$W"; bytes "$D")"
+}
+empty; swap 's/^commit .*/commit 1111111111111111111111111111111111111111/' "$M"; stays "a commit the clone does not hold" 1111111111111111111111111111111111111111
+empty; swap "s|^blob .* $P2|blob $ONE $P2|" "$M"; stays "another id than the tree's" "$P2"
+empty; swap "s| $P3\$| skills/gone.md|" "$M"; stays "a path the tree does not have" "skills/gone.md"
+mkdir "$T/plain"; CLONE="$T/plain"; empty; stays "a folder that is no repository" "$T/plain"
+CLONE="$T/missing"; empty; stays "a clone that is not there" "$T/missing"
+CLONE="$T/no"$'\n'"such"; empty; stays "a clone with a line break in its name" 'no\nsuch'
+CLONE="$B"
+empty; mkdir "$W/away"; ln -s "$W/away" "$D/skills"; stays "a link in place of a target folder" "$P1"
+empty; echo mine > "$W/mine"; ln -s "$W/mine" "$D/LICENSE"; stays "a link in place of a target file" LICENSE
+check "copy: the file behind the link" mine "$(cat "$W/mine")"
+empty; mkdir "$D/LICENSE"; stays "a folder in place of a target file" LICENSE
+empty; mkdir "$D/skills"; echo x > "$D/skills/principle-one-thing"; stays "a file in place of a target folder" "$P1"
+# A replacement in the clone hands out other bytes under the same id.
+git clone -q "$B" "$T/replaced"; CLONE="$T/replaced"
+git -C "$CLONE" replace "$(id $P1)" "$(id $P2)"
+empty; run_copy
+check "copy: a replaced object in the clone does not count" "0 $WANT" "$rc $(bytes "$D")"
+# An object the clone lost: the files read before it are not written either.
+git clone -q --no-local "$B" "$T/lost"; CLONE="$T/lost"
+mkdir "$T/packs"; mv "$CLONE"/.git/objects/pack/* "$T/packs/"
+for pack in "$T"/packs/*.pack; do git -C "$CLONE" unpack-objects -q < "$pack"; done
+lost=$(id $P3); rm -f "$CLONE/.git/objects/${lost:0:2}/${lost:2}"
+empty; stays "an object the clone does not hold" "$P3"
+# A partial clone holds the trees and no blob. git would fetch a blob the moment it is read.
+git clone -q "$B" "$T/served"; git -C "$T/served" config uploadpack.allowFilter true
+git clone -q --filter=blob:none --no-checkout "file://$T/served" "$T/partial"; CLONE="$T/partial"
+missing() { git -C "$CLONE" rev-list --objects --missing=print HEAD | grep '^?' | sort | tr '\n' ' '; }  # it does not fetch
+lacked=$(missing)
+check "copy: the partial clone lacks a blob the manifest names" "?$(id LICENSE)" "$(printf '%s' "$lacked" | tr ' ' '\n' | grep -F "$(id LICENSE)")"
+empty; stays "a partial clone without a blob" "cannot be read from the clone"
+check "copy: a partial clone without a blob, nothing is fetched" "$lacked" "$(missing)"
+# A link in upstream's tree is a blob too, and its bytes are the link's target.
+git clone -q "$B" "$T/linked"; CLONE="$T/linked"
+commit() { git -C "$CLONE" add -A && git -C "$CLONE" -c user.name=t -c user.email=t@example.invalid commit -q -m "chore: $1"; }
+repin() {  # repin: the manifest names the clone's last commit and its id for the licence file
+  swap "s/^commit .*/commit $(git -C "$CLONE" rev-parse HEAD)/" "$M"
+  swap "s/^blob .* LICENSE\$/blob $(git -C "$CLONE" rev-parse HEAD:pstack/LICENSE) LICENSE/" "$M"
+}
+rm "$CLONE/pstack/LICENSE"; ln -s skills/mode/SKILL.md "$CLONE/pstack/LICENSE"; commit "a link"
+empty; repin; stays "a link in upstream's tree" "LICENSE is no plain file"
+rm "$CLONE/pstack/LICENSE"; printf 'the licence\n' > "$CLONE/pstack/LICENSE"; chmod +x "$CLONE/pstack/LICENSE"; commit "an executable"
+empty; repin; run_copy
+check "copy: an executable file in upstream's tree" "0 $WANT" "$rc $(bytes "$D")"
+CLONE="$B"
+
+# ── a wrong call ──
+for args in "" "fetch" "copy" "copy a b c" "check a b c"; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  bash "$SCRIPT" $args >/dev/null 2>"$T/err"; check "a wrong call: '$args'" 2 "$?"; says "a wrong call: '$args', the usage" usage
+done
+
+echo "vendor-pstack: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

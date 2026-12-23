@@ -32,6 +32,23 @@ The skills in `../skills/` are our own; these files are the reference material t
 - **vercel-labs/web-interface-guidelines** (MIT), commit `434b7f91364665f2f733b310ec54809bf8f37937` (2026-10-05): `claude/rules/web-interface.md` from `command.md`, the brand-voice copy rules pruned. First taken at `e3d624b` (2026-08-17), re-synced 2026-11-10. Upstream unchanged on 2026-12-13 and on 2026-12-20.
 - **expo/skills** (MIT), commit `759923e0f388dbdab41d014a47fbf87a74bf6621` (2026-12-17): `claude/rules/flutter-ui.md`, rewritten for Flutter from Expo's native UI skills. First taken at `7ddc1f5`, re-reviewed 2026-12-20 with no text change.
 
+## Byte copies of pstack (2026-12-23)
+
+**cursor/plugins** (https://github.com/cursor/plugins), the plugin pstack 0.15.51 at commit `6e5454d3122958dd6a90e7299668a37cf2440ec3`. MIT, Copyright (c) 2026 Lauren Tan. The licence text is `pstack/LICENSE` in this folder. Taken:
+
+- The 24 principle files, the benchmark checklist and the licence file, as byte copies under `references/pstack/`. `references/pstack/manifest.txt` pins each one to its git blob id.
+- Lines 15 and 31 to 72 of `pstack/skills/poteto-mode/SKILL.md`, unchanged between marker lines in `claude/rules/principles.md`. The manifest pins them by sha256.
+- Idea only, no text: the pipeline's fix check. Step 4 of `pstack/playbooks/autopilot-full.md` verifies in full once and sends a single verifier after a small fix.
+
+A re-sync is done on purpose, in this order. Commands run from the repo root:
+
+1. Review the new upstream commit and fetch it into a local clone.
+2. Write the manifest anew: the commit, the blob ids from `git ls-tree` and the sha256 of the two blocks.
+3. Bring the lines in `claude/plugins/kitsune/tests/vendor-pstack.test.sh` that call `pinned` in step with the new manifest. They write out the commit, the licence file, the benchmark checklist and the two blocks.
+4. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh copy <clone>`. It never fetches. Delete by hand a copy whose line left the manifest, and its folder when the manifest names no other file in it.
+5. Cut the two blocks into `claude/rules/principles.md` anew with `git show` and `sed -n`, and bring their marker lines in step with the manifest.
+6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check`.
+
 ## Ideas only, no vendored text
 
 Rewritten in our own words, so there is no pin to bump. The commit is the state last read, for the next review.
@@ -39,8 +56,7 @@ Rewritten in our own words, so there is no pin to bump. The commit is the state 
 - **ayghri/i-have-adhd** (MIT), `658a9d0ff51e087300d864d8fa3569426337f997` (v0.5.0, 2026-12-10, unchanged on 2026-12-20): `rules/output.md`, and the no-idioms clause in `rules/writing.md` (2026-11-10).
 - **blader/humanizer** (MIT), `772ddef05eaca885ea74a24eb3ff56c96a200a3b` (v5.0.2, 2026-12-20): `rules/writing.md`, including the run-up, restating-closer, staged-fragments and "-ing" tail line (2026-11-10).
 - **affaan-m/ECC** (MIT), `794513ac4b188d2bca645a9e44e258c89c8ba92e` (2026-12-19): `scripts/config-protection.sh`.
-- **cursor/plugins** (MIT), `6e5454d3122958dd6a90e7299668a37cf2440ec3` (pstack 0.15.51, read 2026-12-22): the pipeline's fix check. Step 4 of `pstack/playbooks/autopilot-full.md` verifies in full once and sends a single verifier after a small fix.
-- **garrytan/gstack** (MIT), `aedf1bd580711cb44749fab1b477ae25319d0e73` (read 2026-12-22): the same fix check, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship.
+- **garrytan/gstack** (MIT), `aedf1bd580711cb44749fab1b477ae25319d0e73` (read 2026-12-22): the pipeline's fix check, as in pstack, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship.
 
 ## Re-review (2026-11-10)
 
