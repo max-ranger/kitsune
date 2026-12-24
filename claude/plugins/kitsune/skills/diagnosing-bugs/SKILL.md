@@ -40,3 +40,14 @@ Regression test before the fix, at a seam that exercises the real bug pattern. W
 ## 6. Cleanup before "done"
 
 Original loop green. Regression test in. `grep DEBUG-` finds nothing. Throwaway harnesses deleted. The hypothesis that was right is in the commit message. Secrets in any pasted output are `<REDACTED>`.
+
+## pstack's playbooks
+
+Byte copies under `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/poteto-mode/`, read with the Read tool. `${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md` says what the tools and skills they name mean here.
+
+- `playbooks/bug-fix.md`: a fault with a reproduction. Read it once the red command of step 1 exists.
+- `playbooks/perf-issue.md`: a performance drop. Read it once the red command of step 1 exists.
+- `playbooks/runtime-forensics.md`: the evidence must come from a running process. Read it as soon as that is clear, also when no red command could be built.
+- `playbooks/trace-forensics.md`: a capture already exists, such as a profile, a heap snapshot or a trace. Read it as soon as you have the capture, also when no red command could be built.
+
+Where a playbook and this skill differ, this skill holds: a red command comes first wherever one can be built, and three failed fixes stop the work.

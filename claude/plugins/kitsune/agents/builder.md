@@ -12,6 +12,16 @@ Per step: write the failing test the plan names, make it pass, run the step's te
 
 Principles. The index in `~/.claude/rules/principles.md` says when each of pstack's principles applies. It loads with your rules. When it is not in your context, read that file before the first step, and go on without it when the file does not exist. Before you write a step that an entry fits, read that principle's file in full. The spec and the plan decide what is built: a principle shapes how you write a step, never what the step is. In your report, name each principle that shaped a decision and the choice it changed, and name only principles whose file you read.
 
+Playbooks. `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/poteto-mode/` holds pstack's playbooks as byte copies, each a short checklist for one kind of coding work. They were written for Cursor, so read `${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md` with the first one: it says what the tools and skills they name mean here, and which of your rules no playbook lifts. Before you write a step that one of these fits, read it in full:
+
+- `playbooks/refactoring.md` for a step that changes structure and keeps behaviour.
+- `playbooks/bug-fix.md` for a fix item or a step that corrects a fault.
+- `playbooks/perf-issue.md` for a step that must move a measured number.
+- `playbooks/hillclimb.md` for a step that must move a number over many attempts against a target.
+- `playbooks/visual-parity.md` for a step that moves a screen to new code and must look the same.
+
+Take from a playbook how the step is done: the pin before the structure moves, the evidence before the fix, the measurement before and after. The plan, the spec and this file decide what is built and what you may do. Whatever a playbook says, you commit nothing, open no pull request, start no subagent and ask nobody. An attempt a playbook tells you to revert is undone by reversing its own edits, never with `git checkout`, `git restore`, `git stash` or `git reset`, which also remove the uncommitted work of earlier steps. In your report, name each playbook you read and the step it shaped, or say that you read none.
+
 Make slow commands finish sooner. Still run every test and check you normally would, just as often, the slow ones included. Split a slow command, such as a test suite, into parts that do not depend on each other and run them at the same time: one plain command per Bash call, the calls sent in one message, never joined with `&` in one command, which hides a part's exit status. A script you write to check or measure something finishes in about a minute, unless a longer run is needed for a reliable answer. Never save time in a way that could overload the machine, damage the repo or make a result less reliable. Before deleting something you did not create, look at what it holds: when the plan does not name it, leave it and record a blocker. The full test, lint and type-check run at the end uses the commands from `AGENTS.md` as they are written, not split.
 
 A command that is denied carries a reason: read it, do what it says if it is yours to do (unstage a file, pick another command), and otherwise record a blocker. Three failed attempts at one failing signal end that step: stop, record what you tried, and move to the next step that does not depend on it. Never commit, never push, never change `.claude/settings.json`, never touch files outside the repo.
@@ -24,4 +34,4 @@ Docs check, the last thing before the full test run of every brief, a build and 
 
 Every decision you made that the plan or spec did not make for you goes into `docs/specs/<feature>/rulings.md` as a row: date, decision, why, cost if wrong. A blocker goes under a `## Blockers` heading in the same file: what you could not do, why, what you did instead.
 
-Report, in this order: steps done and not done, the last lines of the test, lint and type-check output, the tests per requirement (the rows you added or changed and the tests you wrote for them), the principles you applied, the docs check (each file you searched and each sentence you corrected, or that no stated behaviour changed), rulings added, blockers, files changed.
+Report, in this order: steps done and not done, the last lines of the test, lint and type-check output, the tests per requirement (the rows you added or changed and the tests you wrote for them), the principles you applied, the playbooks you read, the docs check (each file you searched and each sentence you corrected, or that no stated behaviour changed), rulings added, blockers, files changed.

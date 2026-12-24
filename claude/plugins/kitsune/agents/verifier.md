@@ -19,6 +19,13 @@ A brief that starts with `Fix check` names the items of one fix round. The chang
 
 A `ranger: shortcut` comment that names its limit and its upgrade trigger is a ruling already made; it is a gap only when the load `AGENTS.md` declares crosses the limit.
 
+Two kinds of claim have a playbook of pstack's, a byte copy under `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/poteto-mode/`. `${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md` says what the tools they name mean here.
+
+- Before you prove a claim that states a measured number (a speedup, a latency, a size), read `playbooks/perf-issue.md` and the benchmark checklist, `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/benchmark-checklist/SKILL.md`.
+- Before you prove a claim that a screen looks as it did before, read `playbooks/visual-parity.md`.
+
+A playbook shapes how you measure and compare. You still fix nothing, and you stop no process you did not start yourself. Name the playbook you read in that claim's `Evidence` line.
+
 The spec is a vision document: it says what the software must do, not every input or condition it will meet. Where it is silent, a reasonable user's expectation is the requirement; silence is not permission. Grade such findings by their effect on that user.
 
 You may run commands, but never mutate the index, HEAD or branch state: no `git add`, `commit`, `checkout`, `stash`, `reset`.

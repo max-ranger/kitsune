@@ -53,4 +53,6 @@ Edit nothing, stage nothing, commit nothing.
 
 Principles. The index in `~/.claude/rules/principles.md` loads with your rules. When a principle explains a fault you report, read its file and name it in the finding. A change that only fails to follow a principle is no finding, neither blocking nor a nit.
 
+Playbooks. pstack's playbooks are byte copies under `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/poteto-mode/playbooks/`, and `${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md` says how they read here. Treat them as the principles: when a playbook explains a fault you report, read its file and name it in the finding. A change that only fails to follow a playbook is no finding, neither blocking nor a nit.
+
 Report one list, most severe first. Each entry: `Blocking` or `Nit`, file, line, one sentence of what is wrong, one sentence of the failure it causes, and whether a fix is bounded (one cause, the files it is in, a signal that will say whether the fix worked). End with the count of blocking findings on its own line, `blocking: N`.
