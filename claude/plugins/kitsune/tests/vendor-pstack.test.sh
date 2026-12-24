@@ -197,7 +197,7 @@ The plan names the target and the most attempts such a step gets
 a plan that names no ceiling is a blocker.
 No code is committed before its review.
 A pause makes no `wip:` commit of code that was not reviewed: the resume note carries the state and the edits stay in the working tree.
-A pull request closes its own nits
+A pull request closes its own nits and small gaps.
 A session reads only the transcripts of its own workspace, never another
 Nothing is injected into or changed in a running process the session did not start.
 A process Max named in the session is the one exception.
@@ -210,16 +210,33 @@ while IFS='|' read -r key column words; do
   # Column 3 is the cell for a pipeline run, column 4 the cell for a session.
   check "names reference: the row of $key, column $column, says: $words" 1 "$(awk -F'|' -v key="$key" -v column="$column" -v words="$words" 'index($2, key) && index($column, words)' "$NAMES" 2>/dev/null | grep -c '')"
 done <<'EOF'
+a measurement cited in the PR|3|The shipper opens the feature's one pull request through the `pr` skill.
 a measurement cited in the PR|3|A measurement a playbook wants cited there goes into `rulings.md` as a row
-a measurement cited in the PR|3|The shipper puts that table into the pull request
+a measurement cited in the PR|3|the decision is the change that was kept
+a measurement cited in the PR|3|the why holds the number before, the number after and the command that measured them.
+a measurement cited in the PR|3|The shipper puts that table into the pull request it opens
+a measurement cited in the PR|3|in a send-back the row reaches the pull request in the commit.
+a measurement cited in the PR|3|It never sees the builder's report.
+a measurement cited in the PR|4|The `pr` skill.
+a measurement cited in the PR|4|One pull request per feature
+a measurement cited in the PR|4|unless Max asked for more.
 The commit lines|3|Its report keeps the order, the failing output before the passing one. The shipper makes one commit for the whole feature
 Revert the change in full|3|by reversing its own edits. Never with `git checkout`, `git restore`, `git stash` or `git reset`
 Revert the change in full|4|The same while the work is uncommitted.
 benchmark-checklist|3|stop only a process you started yourself.
 /tmp/|4|The day's session note in the brain (`sessions/`), whenever another session may resume
+/tmp/|4|bm tool edit --command append --project brain
+/tmp/|4|bm tool write --project brain
 /tmp/|4|an existing note never written over
 /tmp/|4|A file in the session scratchpad only when this same session resumes.
-its own PR|3|Anything else is a follow-up named in the report and in a row of `rulings.md`, which the shipper puts into the pull request.
+its own PR|3|A small gap inside the feature is closed in the same change.
+its own PR|3|Anything else is a follow-up named in the report and in a row of `rulings.md`.
+its own PR|3|The shipper puts that table into the pull request it opens
+its own PR|3|in a send-back the row reaches the pull request in the commit.
+its own PR|4|A small gap inside the task is closed in the same change.
+its own PR|4|Anything else is a follow-up the session names in its pull request
+its own PR|4|or in its reply when it opens none
+its own PR|4|A second pull request only when Max asked.
 EOF
 holds "names reference: Shipping and Autopilot-full merge" "$NAMES" '- Shipping, Autopilot-full: the pipeline, which ends at a published pull request. They merge, and here Max merges.'
 holds "names reference: Autopilot-stack does not merge" "$NAMES" "- Autopilot-stack: the pipeline too. It is Autopilot-full's run without the merge, over several pull requests. A pipeline run ends at one."

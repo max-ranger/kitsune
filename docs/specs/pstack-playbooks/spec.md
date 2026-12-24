@@ -36,7 +36,7 @@ Words used below. A **playbook** is one file of pstack's `skills/poteto-mode/pla
 - R17 The names reference is a file of the plugin outside the copies folder.
 - R18 For each of these names the copied playbooks use, the names reference has a table row that says what stands for it in a pipeline run and what in a session: a full model id, "your configured model", "the Subagents section" and "reasoning level". Delegating to a subagent, parallel subagents and one owner per worktree. `/loop`. The control skill. `AskQuestion`, "ask the user" and "the operator". "Opening a PR", a measurement cited in the PR and stacked PRs. The commit lines and the `wip:` commit. "merged" and a merge as part of a condition. `architect`. `interrogate`. `arena`. `tdd`. `why`. `unslop`. `figure-it-out`. `show-me-your-work`. `create-skill`. `benchmark-checklist` and a principle by name. `poteto-mode` and the sections of its mode file. `babysit`. A playbook's title used as a route. `agent-transcripts`, the Cursor projects folder and a cloud agent's URL. The resume note under `/tmp/`. The image diff. The throughput checkpoint. The live process. A fix outside the task in its own PR.
 - R19 The names reference says what an agent does with a name that has no row: it skips that pointer, goes on with the playbook, and says so in one line of its reply.
-- R20 The names reference states these fixed points: the builder never commits, the shipper and the `pr` skill own the commits and the pull request, nobody but Max merges, a pipeline agent asks nobody, the pipeline's two fix rounds and three failed attempts at one signal stay its bounds, with R82 saying which attempts of a hillclimb do not count, no code is committed before its review, and a pull request closes its own nits.
+- R20 The names reference states these fixed points: the builder never commits, the shipper and the `pr` skill own the commits and the pull request, nobody but Max merges, a pipeline agent asks nobody, the pipeline's two fix rounds and three failed attempts at one signal stay its bounds, with R82 saying which attempts of a hillclimb do not count, no code is committed before its review, and a pull request closes its own nits and small gaps.
 - R21 The names reference says that a pause makes no `wip:` commit of code that was not reviewed. The resume note carries the state and the edits stay in the working tree.
 - R22 The names reference says that a session reads only the transcripts of its own workspace, never another workspace's folder.
 - R23 The names reference says that nothing is injected into or changed in a running process the session did not start.
@@ -54,14 +54,27 @@ Words used below. A **playbook** is one file of pstack's `skills/poteto-mode/pla
 - R75 The names reference says, in its fixed points and in the row of the benchmark checklist, that only a process the agent or session started itself is stopped to get a quiet machine for a measurement. Any other load stays and is named in the reply.
 - R76 The names reference says that in a pipeline run a rejected attempt is undone by reversing its own edits, never with `git checkout`, `git restore`, `git stash` or `git reset`.
 - R77 The names reference says that the same holds in a session while the work is uncommitted.
-- R78 The names reference says that in a pipeline run a measurement a playbook wants cited in the pull request goes into `rulings.md` as a row, which the shipper puts into the pull request.
+- R78 The names reference says that in a pipeline run a measurement a playbook wants cited in the pull request goes into `rulings.md` as a row, which the shipper puts into the pull request it opens.
 - R79 The names reference says that the builder's report keeps the order of the commits a playbook asks for, and that the shipper makes one commit for the whole feature.
 - R80 The names reference says that the resume note goes into the day's session note in the brain whenever another session may resume, and that an existing note is never written over.
 - R81 The names reference says that the resume note is a file in the session scratchpad only when the same session resumes.
 - R82 The names reference says that an attempt a hillclimb rejects is no failed attempt while its harness and its regression gate still run green.
 - R83 The names reference says that the plan names the target of a hillclimb step and the most attempts it gets.
 - R84 The names reference says that a plan which names no ceiling for such a step is a blocker.
-- R93 The names reference says that in a pipeline run a follow-up is named in the report and in a row of `rulings.md`, which the shipper puts into the pull request.
+- R93 The names reference says that in a pipeline run a follow-up is named in the report and in a row of `rulings.md`, which the shipper puts into the pull request it opens.
+- R95 The names reference says that in a session a follow-up is named in the session's pull request, or in its reply when it opens none.
+- R96 The names reference says that in a send-back the row of a measurement reaches the pull request in the commit.
+- R97 The names reference says that in a send-back the row of a follow-up reaches the pull request in the commit.
+- R98 The names reference says that in a session a small gap inside the task is closed in the same change.
+- R99 The names reference says that in a session a second pull request is opened only when Max asked.
+- R100 The names reference says that in a pipeline run a small gap inside the feature is closed in the same change.
+- R101 The names reference says that in a pipeline run the shipper opens the feature's one pull request through the `pr` skill.
+- R102 The names reference says that in the row of a measurement the decision is the change that was kept.
+- R103 The names reference says that in the row of a measurement the why holds the number before, the number after and the command that measured them.
+- R104 The names reference says that the shipper never sees the builder's report.
+- R105 The names reference says that in a session a pull request goes through the `pr` skill.
+- R106 The names reference says that in a session a feature gets one pull request.
+- R107 The names reference says that in a session a feature gets more than one pull request when Max asked for more.
 
 ### The pointers in Kitsune's own files
 
@@ -149,7 +162,7 @@ Words used below. A **playbook** is one file of pstack's `skills/poteto-mode/pla
 | Nothing from the clone is run | The copy script reads git objects from the clone and runs nothing in it |
 | No other vendor's judge, no poller, no outside message | `eval` and `babysit` are not taken, and `arena` has a row that says so (R4, R18, R27) |
 | Max merges, no commit before review, no question in a run | The fixed points (R20, R21, R26, R38) |
-| A pull request closes its own nits | R20 |
+| A pull request closes its own nits and small gaps | R20 |
 | No less autonomy, no setup nobody calls | Pointers at the place of work (R36 to R59), a report line (R39, R55), nothing new that asks Max |
 | The copy script, the pipeline skill, the shipper and the gates stay | R5, R60 |
 
@@ -193,7 +206,7 @@ The seam is the test of the copy script, which the full suite runs, together wit
 - R20 to R26, R74, R82 to R84: the test finds words of each fixed point in a bullet of the names reference. A read confirms the rest of each sentence.
 - R27: the test finds the lines on Shipping, Autopilot-full and Autopilot-stack. A read confirms the others.
 - R75: the test finds the words on the process, on the load that stays and on naming that load in a fixed point, and the words on the process in the row of the benchmark checklist. A read confirms the rest of each sentence.
-- R76 to R81, R93: the test finds the words in the cell of the row for the case each one names. A read confirms the rest of each cell.
+- R76 to R81, R93, R95 to R107: the test finds the words in the cell of the row for the case each one names. A read confirms the rest of each cell.
 - R35: the test finds the names reference's path in each of those files, and the folder of the copies next to it.
 - R38, R85 to R91, R94: the test finds the words of the sentence in the file that must hold it. A read confirms the sentence.
 - R36, R41, R42, R46, R51, R53, R54, R56 to R58: the test finds each pointer in the file that must hold it, on a line with the words of its case. A read confirms the sentence.
