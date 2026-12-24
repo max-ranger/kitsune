@@ -22,7 +22,7 @@ bash claude/plugins/kitsune/tests/config-protection.test.sh
 bash claude/plugins/kitsune/tests/run-records.test.sh     # the run records and the warning for a muted hook event
 bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
 bash claude/plugins/kitsune/tests/tree-snapshot.test.sh # the working tree's id for a fix check, against throwaway repos
-bash claude/plugins/kitsune/tests/vendor-pstack.test.sh # the check and the copy of pstack's files, and the check on the repo's own copies
+bash claude/plugins/kitsune/tests/vendor-pstack.test.sh # the check and the copy of pstack's files, the check on the repo's own copies, and the playbook pointers in the rule, the agents and the skills
 bash claude/plugins/kitsune/tests/install-dotnet.test.sh # the .NET SDK install against a stub curl and a throwaway HOME
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
@@ -95,7 +95,7 @@ or its UI and UX better, is fixed in the same PR too. Only a nit that is a task 
 - The mod can act without a prompt: it submits send-back and retro sentences and deletes the PR's branch after a merge. A change there gets a test in `hooks/kitsune.test.tsx` for what must not happen.
 - Live config in `~/.claude` and the copies under `claude/` drift unless copied by hand. Change one, copy to the other, commit here.
 - Vendored third-party text under `references/` and in some skills is pinned. Re-sync deliberately against a re-reviewed commit, never auto-fetch. The files in the `blob` lines of `references/pstack/manifest.txt` are byte copies pinned by it. They are never edited by hand: `scripts/vendor-pstack.sh copy` writes them from a clone that holds the re-reviewed commit, and a copy whose line left the manifest is deleted by hand, its folder too when the manifest names no other file in it. Credits are in the README.
-- Models are named by alias (`opus`, `sonnet`, `haiku`, `fable`) everywhere, never by full id, so a new generation lands without an edit.
+- Models are named by alias (`opus`, `sonnet`, `haiku`, `fable`) everywhere, never by full id, so a new generation lands without an edit. The byte copies under `references/pstack/` keep upstream's text, a model id included, and `references/pstack-names.md` says what stands for it.
 - The engine ignores `permissionMode`, `hooks` and `mcpServers` in a plugin's agent file, on the CLI and in the desktop app. The agents run in the permission mode of the session that spawns them, so an agent file never carries those three fields, and every agent file names its `effort`, since a file without one takes the session's level when it runs on the session's own model, and on another model that level does not apply.
 - Files written for people outside this chat follow `claude/rules/writing.md`: no semicolons, no em dashes, no arrows.
 - The brain's content is never committed. Git tracks only `brain/README.md`, `brain/schema/` and the `.gitkeep` files, by the rule in the root `.gitignore`. Tests use a throwaway brain with its own `BASIC_MEMORY_CONFIG_DIR`.

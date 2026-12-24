@@ -29,5 +29,20 @@ blob 3998185a29f287f6f30f0909c98ac4e2af5ddb97 skills/principle-sequence-verifiab
 blob b8740ba6f06922d8e7ef3b23f9fb16e0fc4a876f skills/principle-subtract-before-you-add/SKILL.md
 blob 094b9427aa64294afd64d83e9495a5ee303631e0 skills/principle-test-behavior-not-implementation/SKILL.md
 blob 852aab0340246c0d0dfd59ea6be962ce40a31272 skills/principle-type-system-discipline/SKILL.md
+blob 8c5a55a44f5e95bba92f652da0ac87e941c49538 skills/poteto-mode/playbooks/authoring-a-skill.md
+blob 853f9ecad2531610c4df1d8caf3621cb29240d6d skills/poteto-mode/playbooks/autonomous-run.md
+blob 0e9e734ed6e940a7ac512befb73f03bb7e6a150c skills/poteto-mode/playbooks/bug-fix.md
+blob 27d76a56eb074ed1d8910b289b318d1aa0b80c0a skills/poteto-mode/playbooks/feature.md
+blob dbcff8f923eab39976bb2e34b89b328d4385e825 skills/poteto-mode/playbooks/hillclimb.md
+blob 854d56f69388e24d0d9262cb6b545e1484873ca1 skills/poteto-mode/playbooks/investigation.md
+blob 8ddcfc7aec9ab5fc5962b1037d58880e09ca7307 skills/poteto-mode/playbooks/multi-phase-plan.md
+blob 9d1c5f8303976fff40de099f7f28185909430c11 skills/poteto-mode/playbooks/pause-safely.md
+blob f5264c29516b7c6b63369369f58e07c8db5c0773 skills/poteto-mode/playbooks/perf-issue.md
+blob 18bedc7e9249d180f9198d5b4b13e3817d41d281 skills/poteto-mode/playbooks/prototype.md
+blob d4db06bb057f7b8a7df68d90896d9078a0656938 skills/poteto-mode/playbooks/refactoring.md
+blob 8364ce4f1e7b0fd006f06c4bd0f70f68a902cdaf skills/poteto-mode/playbooks/runtime-forensics.md
+blob fcde2b226265e3597b9ca8681864aa7e0868e464 skills/poteto-mode/playbooks/session-pickup.md
+blob 2aec6f16451cc939348ac65fb90aaa77d431cefa skills/poteto-mode/playbooks/trace-forensics.md
+blob 248830ec74a593fc22143a842026388f92f1b9f4 skills/poteto-mode/playbooks/visual-parity.md
 sha256 6239114711b5396589570942a06a0a4311e975426b5dcc3b7e544057e3a18c29 skills/poteto-mode/SKILL.md 15
 sha256 c1dd514fabc3890e5792491d00260873592510b57e8d2cd489e5d1f24cbdd182 skills/poteto-mode/SKILL.md 31-72

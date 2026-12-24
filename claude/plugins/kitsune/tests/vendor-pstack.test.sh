@@ -68,6 +68,201 @@ pinned "the benchmark checklist" 'blob 88546fa684c003625a13d61b975ced97b8fcb90e 
 pinned "line 15 of the mode file" 'sha256 6239114711b5396589570942a06a0a4311e975426b5dcc3b7e544057e3a18c29 skills/poteto-mode/SKILL.md 15'
 pinned "lines 31 to 72 of the mode file" 'sha256 c1dd514fabc3890e5792491d00260873592510b57e8d2cd489e5d1f24cbdd182 skills/poteto-mode/SKILL.md 31-72'
 
+# ── the repo's playbooks: the copies, the rule that indexes them, the names reference and the files that point at them ──
+# Every loop runs over a list written out here, so a folder or a file that is gone fails.
+PLUGIN="$(dirname "$0")/.."; REPO="$PLUGIN/../../.."
+COPIES="$PLUGIN/references/pstack"; MODE="$COPIES/skills/poteto-mode"
+INDEX="$REPO/claude/rules/pstack-playbooks.md"; NAMES="$PLUGIN/references/pstack-names.md"; TEMPLATE="$PLUGIN/references/plan-template.md"
+pinned "the playbook authoring-a-skill" 'blob 8c5a55a44f5e95bba92f652da0ac87e941c49538 skills/poteto-mode/playbooks/authoring-a-skill.md'
+pinned "the playbook autonomous-run" 'blob 853f9ecad2531610c4df1d8caf3621cb29240d6d skills/poteto-mode/playbooks/autonomous-run.md'
+pinned "the playbook bug-fix" 'blob 0e9e734ed6e940a7ac512befb73f03bb7e6a150c skills/poteto-mode/playbooks/bug-fix.md'
+pinned "the playbook feature" 'blob 27d76a56eb074ed1d8910b289b318d1aa0b80c0a skills/poteto-mode/playbooks/feature.md'
+pinned "the playbook hillclimb" 'blob dbcff8f923eab39976bb2e34b89b328d4385e825 skills/poteto-mode/playbooks/hillclimb.md'
+pinned "the playbook investigation" 'blob 854d56f69388e24d0d9262cb6b545e1484873ca1 skills/poteto-mode/playbooks/investigation.md'
+pinned "the playbook multi-phase-plan" 'blob 8ddcfc7aec9ab5fc5962b1037d58880e09ca7307 skills/poteto-mode/playbooks/multi-phase-plan.md'
+pinned "the playbook pause-safely" 'blob 9d1c5f8303976fff40de099f7f28185909430c11 skills/poteto-mode/playbooks/pause-safely.md'
+pinned "the playbook perf-issue" 'blob f5264c29516b7c6b63369369f58e07c8db5c0773 skills/poteto-mode/playbooks/perf-issue.md'
+pinned "the playbook prototype" 'blob 18bedc7e9249d180f9198d5b4b13e3817d41d281 skills/poteto-mode/playbooks/prototype.md'
+pinned "the playbook refactoring" 'blob d4db06bb057f7b8a7df68d90896d9078a0656938 skills/poteto-mode/playbooks/refactoring.md'
+pinned "the playbook runtime-forensics" 'blob 8364ce4f1e7b0fd006f06c4bd0f70f68a902cdaf skills/poteto-mode/playbooks/runtime-forensics.md'
+pinned "the playbook session-pickup" 'blob fcde2b226265e3597b9ca8681864aa7e0868e464 skills/poteto-mode/playbooks/session-pickup.md'
+pinned "the playbook trace-forensics" 'blob 2aec6f16451cc939348ac65fb90aaa77d431cefa skills/poteto-mode/playbooks/trace-forensics.md'
+pinned "the playbook visual-parity" 'blob 248830ec74a593fc22143a842026388f92f1b9f4 skills/poteto-mode/playbooks/visual-parity.md'
+for name in autopilot-full autopilot-stack babysit eval opening-a-pr shipping worktree-cleanup; do
+  check "playbooks: $name is not copied" "" "$(find "$COPIES" -name "$name.md")"
+done
+
+pointers() { grep -ohE 'playbooks/[a-z-]+\.md' "$@" 2>/dev/null | sort -u; }  # pointers <file>...: each distinct one, a line each
+AMONG='playbooks/autonomous-run.md playbooks/hillclimb.md playbooks/perf-issue.md playbooks/prototype.md'  # a re-sync brings it in step
+check "playbooks: the pointers the copies hold" "$AMONG" "$(pointers "$MODE"/playbooks/*.md | paste -sd ' ' -)"
+for p in $AMONG; do check "playbooks: a copy names $p, which is copied" yes "$([ -f "$MODE/$p" ] && echo yes)"; done
+
+while IFS='|' read -r name words; do
+  line=$(grep -E "^- \`playbooks/$name\.md\`: [A-Za-z]" "$INDEX" 2>/dev/null)
+  check "playbooks: the index rule has a line for $name" 1 "$(printf '%s' "$line" | grep -c '')"
+  check "playbooks: the index rule says which work $name fits" yes "$(printf '%s' "$line" | grep -qF -e "$words" && echo yes)"
+done <<'EOF'
+authoring-a-skill|Writing or changing
+autonomous-run|without Max
+bug-fix|fault
+feature|new behaviour
+hillclimb|many attempts
+investigation|no code change
+multi-phase-plan|more than one pull request
+pause-safely|says to pause
+perf-issue|too slow
+prototype|throwaway
+refactoring|keep behaviour
+runtime-forensics|running process
+session-pickup|Taking over
+trace-forensics|capture
+visual-parity|look the same
+EOF
+check "playbooks: the index rule opens with its heading, so no path filter stands before it" "# pstack's playbooks" "$(head -1 "$INDEX" 2>/dev/null)"
+check "playbooks: the index rule holds no marked block" 0 "$(grep -cF 'pstack:begin' "$INDEX" 2>/dev/null)"
+holds() { check "$1" yes "$(grep -qF -e "$3" "$2" && echo yes)"; }  # holds <label> <file> <words>: one line of the file has the words
+# The folders are literals: a pointer is looked up by its last part, so a wrong folder in front of it would not show there.
+holds "playbooks: the index rule names the folder of the copies" "$INDEX" '`~/Code/kitsune/claude/plugins/kitsune/references/pstack/skills/poteto-mode/`'
+holds "playbooks: the index rule names the names reference" "$INDEX" '`~/Code/kitsune/claude/plugins/kitsune/references/pstack-names.md`'
+holds "playbooks: the index rule says what outranks a playbook" "$INDEX" "A rule, a repo's \`AGENTS.md\`, a gate, a skill's own steps and an agent's own file outrank a pstack playbook"
+lost() {  # lost <file>...: the pointers in these files that lead to no copy. Files without any pointer are a finding too
+  local p all; all=$(pointers "$@"); [ -n "$all" ] || echo "no pointer found"
+  for p in $all; do [ -f "$MODE/$p" ] || echo "$p"; done
+}
+check "playbooks: every pointer in Kitsune's own files is copied" "" "$(lost "$INDEX" "$NAMES" "$TEMPLATE" "$PLUGIN"/agents/*.md "$PLUGIN"/skills/*/SKILL.md "$REPO/AGENTS.md")"
+
+check "names reference: it is a file" yes "$([ -f "$NAMES" ] && echo yes)"
+check "names reference: it is not among the copies" "" "$(find "$COPIES" -name pstack-names.md)"
+while IFS= read -r key; do
+  # One row has the key in its first cell and words in the cells for a pipeline run and for a session.
+  check "names reference: a full row for $key" 1 "$(awk -F'|' -v key="$key" 'index($2, key) && $3 ~ /[A-Za-z]/ && $4 ~ /[A-Za-z]/' "$NAMES" 2>/dev/null | grep -c '')"
+done <<'EOF'
+model id
+your configured model
+Subagents section
+reasoning level
+Delegate to a subagent
+parallel subagents
+one owner per worktree
+/loop
+control skill
+AskQuestion
+ask the user
+operator
+Opening a PR
+a measurement cited in the PR
+stacked PRs
+The commit lines
+wip:
+Revert the change in full
+keep or revert
+merged
+a merge as part of a condition
+architect
+interrogate
+arena
+tdd
+why
+unslop
+figure-it-out
+show-me-your-work
+create-skill
+benchmark-checklist
+a principle by name
+principle-
+poteto-mode
+Non-negotiables
+Autonomy
+babysit
+title as a route
+agent-transcripts
+~/.cursor/projects
+a cloud agent's URL
+/tmp/
+image diff
+throughput checkpoint
+live process
+its own PR
+EOF
+while IFS= read -r words; do
+  check "names reference: a fixed point says: $words" 1 "$(grep '^- ' "$NAMES" 2>/dev/null | grep -cF -e "$words")"
+done <<'EOF'
+A rule, a repo's `AGENTS.md`, a gate, a skill's own steps and an agent's own file outrank a playbook
+The builder never commits. The shipper and the `pr` skill own the commits and the pull request.
+Nobody but Max merges.
+A pipeline agent asks nobody.
+two fix rounds, and three failed attempts at one failing signal end a step.
+An attempt a hillclimb rejects is no failed attempt while its harness and its regression gate still run green.
+The plan names the target and the most attempts such a step gets
+a plan that names no ceiling is a blocker.
+No code is committed before its review.
+A pause makes no `wip:` commit of code that was not reviewed: the resume note carries the state and the edits stay in the working tree.
+A pull request closes its own nits
+A session reads only the transcripts of its own workspace, never another
+Nothing is injected into or changed in a running process the session did not start.
+A process Max named in the session is the one exception.
+Nothing is injected into or changed in a production system, also when Max named the process.
+stop only a process you started yourself. Any other load stays
+name the load in your reply.
+A word such as "mandatory" or "no skip" in a playbook lifts none of these.
+EOF
+while IFS='|' read -r key column words; do
+  # Column 3 is the cell for a pipeline run, column 4 the cell for a session.
+  check "names reference: the row of $key, column $column, says: $words" 1 "$(awk -F'|' -v key="$key" -v column="$column" -v words="$words" 'index($2, key) && index($column, words)' "$NAMES" 2>/dev/null | grep -c '')"
+done <<'EOF'
+a measurement cited in the PR|3|A measurement a playbook wants cited there goes into `rulings.md` as a row
+a measurement cited in the PR|3|The shipper puts that table into the pull request
+The commit lines|3|Its report keeps the order, the failing output before the passing one. The shipper makes one commit for the whole feature
+Revert the change in full|3|by reversing its own edits. Never with `git checkout`, `git restore`, `git stash` or `git reset`
+Revert the change in full|4|The same while the work is uncommitted.
+benchmark-checklist|3|stop only a process you started yourself.
+/tmp/|4|The day's session note in the brain (`sessions/`), whenever another session may resume
+/tmp/|4|an existing note never written over
+/tmp/|4|A file in the session scratchpad only when this same session resumes.
+its own PR|3|Anything else is a follow-up named in the report and in a row of `rulings.md`, which the shipper puts into the pull request.
+EOF
+holds "names reference: Shipping and Autopilot-full merge" "$NAMES" '- Shipping, Autopilot-full: the pipeline, which ends at a published pull request. They merge, and here Max merges.'
+holds "names reference: Autopilot-stack does not merge" "$NAMES" "- Autopilot-stack: the pipeline too. It is Autopilot-full's run without the merge, over several pull requests. A pipeline run ends at one."
+
+wired() { check "wiring: $1, $2, $3" yes "$(grep -F -e "$2" "$PLUGIN/$1" | grep -qF -e "$3" && echo yes)"; }  # wired <file> <pointer> <words on the same line>
+# shellcheck disable=SC2016 # the engine fills the variable, the file holds its name
+ROOT='${CLAUDE_PLUGIN_ROOT}/references'; FOLDER="$ROOT/pstack/skills/poteto-mode"
+for file in agents/builder.md agents/verifier.md agents/reviewer.md skills/diagnosing-bugs/SKILL.md skills/feature/SKILL.md; do
+  wired "$file" "$ROOT/pstack-names.md" 'pstack-names.md'
+  wired "$file" "$FOLDER/" 'poteto-mode/'
+done
+wired references/plan-template.md 'pstack-names.md' '`pstack-names.md` next to this file'
+wired references/plan-template.md 'pstack/skills/poteto-mode/' 'next to this file under `pstack/skills/poteto-mode/`'
+wired agents/builder.md playbooks/refactoring.md 'changes structure'
+wired agents/builder.md playbooks/bug-fix.md 'corrects a fault'
+wired agents/builder.md playbooks/perf-issue.md 'measured number'
+wired agents/builder.md playbooks/hillclimb.md 'many attempts'
+wired agents/builder.md playbooks/visual-parity.md 'look the same'
+wired agents/builder.md 'Whatever a playbook says' 'you commit nothing, open no pull request, start no subagent and ask nobody'
+wired agents/builder.md 'An attempt a playbook tells you to revert' 'by reversing its own edits, never with `git checkout`, `git restore`, `git stash` or `git reset`'
+wired agents/verifier.md playbooks/perf-issue.md 'measured number'
+wired agents/verifier.md "$ROOT/pstack/skills/benchmark-checklist/SKILL.md" 'measured number'
+wired agents/verifier.md playbooks/visual-parity.md 'looks as it did before'
+wired agents/verifier.md 'A playbook shapes how you measure' 'you stop no process you did not start yourself'
+wired skills/diagnosing-bugs/SKILL.md playbooks/bug-fix.md 'reproduction'
+wired skills/diagnosing-bugs/SKILL.md playbooks/perf-issue.md 'performance drop'
+wired skills/diagnosing-bugs/SKILL.md playbooks/runtime-forensics.md 'running process'
+wired skills/diagnosing-bugs/SKILL.md playbooks/trace-forensics.md 'capture'
+wired skills/feature/SKILL.md "$FOLDER/playbooks/prototype.md" 'throwaway run'
+wired skills/feature/SKILL.md "$FOLDER/playbooks/feature.md" 'Before writing'
+wired skills/feature/SKILL.md "$FOLDER/playbooks/multi-phase-plan.md" 'more than one pull request'
+wired skills/feature/SKILL.md 'Before writing' 'A pipeline run builds one pull request, so the plan covers the first one'
+wired skills/feature/SKILL.md 'the later ones are follow-ups' "in the spec's \`Out of scope\` section and in a row of \`rulings.md\`"
+wired skills/feature/SKILL.md 'Before writing' 'Where a playbook and this skill differ, this skill holds: the build follows in the same turn unless Max said "shape only", and nothing waits for a second go.'
+wired references/plan-template.md playbooks/refactoring.md 'keeps behaviour'
+wired references/plan-template.md playbooks/hillclimb.md 'the most attempts'
+wired references/plan-template.md 'A hillclimb step names its bounds' 'names the metric, the target and the most attempts it gets'
+wired references/plan-template.md 'A hillclimb step names its bounds' 'Without that ceiling the builder records a blocker.'
+wired references/plan-template.md playbooks/multi-phase-plan.md 'More than one pull request'
+wired references/plan-template.md 'More than one pull request' 'A pipeline run builds one pull request, so the plan covers the first one'
+wired references/plan-template.md 'name the later pull requests as follow-ups' "in the spec's \`Out of scope\` section and in one row of \`rulings.md\`"
+wired references/plan-template.md playbooks/feature.md 'more than one agent'
+
 # ── check: a copied file that is not upstream's ──
 fresh; swap 's/text/test/' "$D/$P1"; run_check
 check "check: one byte changed" 1 "$rc"; says "check: one byte changed, its path" "$P1"

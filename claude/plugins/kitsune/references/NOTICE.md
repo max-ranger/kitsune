@@ -16,11 +16,11 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 - **obra/superpowers** (MIT, Jesse Vincent), commit `522986dabe61efd8bee711a6ffe30df679cf6195` (v7.1.0, 2026-12-11, taken at v7.0.0 `bb92a77`, re-reviewed 2026-12-13, upstream unchanged on 2026-12-20): `writing-good-tests.md` (distilled), the claims-and-evidence table in `definition-of-done.md`, the plan additions in `plan-template.md`, the builder check in `interview-method.md`, two clauses in `agents/verifier.md`, the three-failed-fixes bound, the ruling format.
 - **dotnet/skills** (MIT, Copyright (c) .NET Foundation and Contributors), commit `33c0c744b09ba5c8c0f73b0ec12cbedbc8806412` (2026-12-18, added 2026-10-18 at `10d85e2`, re-reviewed 2026-12-20): `writing-for-baseline-delta.md` (verbatim from `.agents/skills/improve-skill-quality/references/`; the PR numbers it cites are dotnet/skills PRs). The rules for writing a skill that beats the same model without it.
-- **mattpocock/skills** (MIT, Matt Pocock), commit `6634aff3416b6cd9cc6ac825ab68349096ff35eb` (2026-12-19, taken at v1.3.1 `49dd158`, re-reviewed 2026-12-20): `skills/grill` (the rounds format of `grilling`), `skills/diagnosing-bugs` (distilled from `diagnosing-bugs`), the three module tests in `rules/simplicity.md`, the test anti-patterns, the boundary-mocking rule and the mock-drift line in `rules/testing.md`, the merge-danger section of the PR templates, the ADR offer test, the no-paths-in-specs rule.
+- **mattpocock/skills** (MIT, Matt Pocock), commit `6634aff3416b6cd9cc6ac825ab68349096ff35eb` (2026-12-19, taken at v1.3.1 `49dd158`, re-reviewed 2026-12-20): `skills/grill` (the rounds format of `grilling`), `skills/diagnosing-bugs` (distilled from `diagnosing-bugs`), the three module tests in `rules/simplicity.md`, the test anti-patterns, the boundary-mocking rule and the mock-drift line in `rules/testing.md`, the merge-danger section of the PR templates, the ADR offer test, the no-paths-in-specs rule, the line on vertical slices and the wide refactor in `plan-template.md` (from `to-tickets`), the sentence on the seam in `skills/spec` and `skills/feature` (from `to-spec`).
 
 ## Also cherry-picked (2026-10-28)
 
-- **DietrichGebert/ponytail** (MIT, Dietrich Gebert), commit `c01848810e995f356b91dfcf5d1d24fa8c5dda67` (four commits after v5.4.0, 2026-12-14, taken at v5.3.2 `09c434a`, re-reviewed 2026-12-20), re-reviewed after Ponytail 5: the scope paragraph, the finish-the-change and moved-code lines and the marker form (the limit and when to upgrade) in `rules/simplicity.md`; the not-checked line in `rules/output.md`; the load pass and the marker ruling in the repo template's `docs/review.md`; the marker ruling in `agents/verifier.md`; the limits pass in `agents/reviewer.md`. Not taken: the codebase map, the band, the levels, the review output format (`docs/decisions/0021`).
+- **DietrichGebert/ponytail** (MIT, Dietrich Gebert), commit `c01848810e995f356b91dfcf5d1d24fa8c5dda67` (four commits after v5.4.0, 2026-12-14, taken at v5.3.2 `09c434a`, re-reviewed 2026-12-20), re-reviewed after Ponytail 5: the scope paragraph, the finish-the-change and moved-code lines and the marker form (the limit and when to upgrade) in `rules/simplicity.md`; the not-checked line in `rules/output.md`; the load pass and the marker ruling in the repo template's `docs/review.md`; the marker ruling in `agents/verifier.md`; the limits pass in `agents/reviewer.md`. Not taken: the codebase map, the band, the levels, the review output format (the brain's decision note `decisions/third-review-round-ponytail-5`).
 
 ## Also ported (2026-11-09)
 
@@ -38,16 +38,30 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 - The 24 principle files, the benchmark checklist and the licence file, as byte copies under `references/pstack/`. `references/pstack/manifest.txt` pins each one to its git blob id.
 - Lines 15 and 31 to 72 of `pstack/skills/poteto-mode/SKILL.md`, unchanged between marker lines in `claude/rules/principles.md`. The manifest pins them by sha256.
-- Idea only, no text: the pipeline's fix check. Step 4 of `pstack/playbooks/autopilot-full.md` verifies in full once and sends a single verifier after a small fix.
+- These playbooks, taken on 2026-12-24, as byte copies under `references/pstack/skills/poteto-mode/playbooks/`, each pinned by the manifest: `authoring-a-skill.md`, `autonomous-run.md`, `bug-fix.md`, `feature.md`, `hillclimb.md`, `investigation.md`, `multi-phase-plan.md`, `pause-safely.md`, `perf-issue.md`, `prototype.md`, `refactoring.md`, `runtime-forensics.md`, `session-pickup.md`, `trace-forensics.md`, `visual-parity.md`.
+- Idea only, no text: the pipeline's fix check. Step 4 of `pstack/skills/poteto-mode/playbooks/autopilot-full.md` verifies in full once and sends a single verifier after a small fix.
+- Kitsune's own text about the playbooks, not upstream's: `references/pstack-names.md` says what the names in them mean here, and `claude/rules/pstack-playbooks.md` says which playbook fits which work.
+
+Not taken, with the reason:
+
+- `babysit`: a poller on a pull request.
+- `shipping` and `autopilot-full`: they merge, and Max merges.
+- `autopilot-stack`: it stops before the merge, but it is the run of `autopilot-full`, which is not taken: Cursor cloud agents that each own one pull request and babysit it. Kitsune's pipeline is that run here, and it ends at one published pull request.
+- `eval`: a judge from another vendor.
+- `opening-a-pr`: the third take from pstack, its skills and its PR template, decides on it.
+- `worktree-cleanup`: it needs pstack's audit program and Cursor's folders, and the mod cleans up after a merge.
+- Upstream's `pstack/docs/harness/claude-code.md`: it has entries for some of the names the playbooks use, and it maps to pstack skills Kitsune does not have. The third take can take it with the skills.
+- Lines 106 to 110 of `pstack/skills/poteto-mode/SKILL.md`, which route to a playbook: the index rule does that in Kitsune's words, for the playbooks taken.
 
 A re-sync is done on purpose, in this order. Commands run from the repo root:
 
 1. Review the new upstream commit and fetch it into a local clone.
 2. Write the manifest anew: the commit, the blob ids from `git ls-tree` and the sha256 of the two blocks.
-3. Bring the lines in `claude/plugins/kitsune/tests/vendor-pstack.test.sh` that call `pinned` in step with the new manifest. They write out the commit, the licence file, the benchmark checklist and the two blocks.
+3. Bring the lines in `claude/plugins/kitsune/tests/vendor-pstack.test.sh` that call `pinned` in step with the new manifest. They write out the commit, the licence file, the benchmark checklist, the two blocks and each playbook. Bring the test's set of pointers the copied playbooks hold among themselves (`AMONG`) and its list of playbook names, each with words of its index line, in step too.
 4. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh copy <clone>`. It never fetches. Delete by hand a copy whose line left the manifest, and its folder when the manifest names no other file in it.
-5. Cut the two blocks into `claude/rules/principles.md` anew with `git show` and `sed -n`, and bring their marker lines in step with the manifest.
-6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check`.
+5. Bring the index in `claude/rules/pstack-playbooks.md` and the table in `references/pstack-names.md` in step with the playbooks the manifest names, and with the names they use.
+6. Cut the two blocks into `claude/rules/principles.md` anew with `git show` and `sed -n`, and bring their marker lines in step with the manifest.
+7. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check`.
 
 ## Ideas only, no vendored text
 
@@ -60,7 +74,7 @@ Rewritten in our own words, so there is no pin to bump. The commit is the state 
 
 ## Re-review (2026-11-10)
 
-Every source above was read at the commit it is now pinned to. Taken: the evidence line in `fresh-context-review.md` (agent-skills), the desktop overscroll rule in `rules/web-interface.md` (web-interface-guidelines), the Motion 14.2 hardware-acceleration section and the Base UI variable in `skills/emil-design-eng` (emilkowalski/skill), the empty-operations line in `prompts/retain-triage.md` (hindsight), two lines in `rules/writing.md` (i-have-adhd, humanizer). Not taken, with the reasons in `docs/decisions/0027`: superpowers' brainstorming rewrite and subagent fix-loop references, mattpocock's fresh-context subagent line, emil's new skills. Unchanged upstream in what we took: dotnet/skills, ponytail (band fixes only), expo (frontmatter and feedback command only). No license changed.
+Every source above was read at the commit it is now pinned to. Taken: the evidence line in `fresh-context-review.md` (agent-skills), the desktop overscroll rule in `rules/web-interface.md` (web-interface-guidelines), the Motion 14.2 hardware-acceleration section and the Base UI variable in `skills/emil-design-eng` (emilkowalski/skill), the empty-operations line in `prompts/retain-triage.md` (hindsight), two lines in `rules/writing.md` (i-have-adhd, humanizer). Not taken, with the reasons in the brain's decision note `decisions/fourth-review-round-vendored-sources-re-read`: superpowers' brainstorming rewrite and subagent fix-loop references, mattpocock's fresh-context subagent line, emil's new skills. Unchanged upstream in what we took: dotnet/skills, ponytail (band fixes only), expo (frontmatter and feedback command only). No license changed.
 
 ## Fifth review round (2026-12-09)
 
