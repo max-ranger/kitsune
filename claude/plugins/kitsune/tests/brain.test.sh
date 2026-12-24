@@ -39,8 +39,8 @@ lim() { if [ -n "$WIN" ]; then echo "$2"; else echo "$1"; fi; }   # lim <mac ms>
 skip_win() { [ -n "$WIN" ] || return 1; SKIPPED=$((${SKIPPED:-0} + 1)); echo "SKIP  $1 (Windows: $2)"; }
 
 # The fake claude: call n writes argv.n (one argument per line), prompt.n and env.n, then
-# answers with extract.json, triage.json, router.json, import-<document name>.json or default.json
-# by the prompt's first line.
+# answers with extract.json, triage.json, router.json, import-shipped.txt, import-<document name>.json
+# or default.json by the prompt's first line.
 # FAKE_SLEEP makes it hang past a bound, FAKE_FAIL makes it answer with an authentication error,
 # FAKE_EXIT makes it end with that exit code after its answer.
 export FAKE="$T/fake"
@@ -65,6 +65,7 @@ case $prompt in
   "# Retain: extract"*) f=$FAKE/extract.json ;;
   "# Retain: triage"*) f=$FAKE/triage.json ;;
   "# Router"*) f=$FAKE/router.json ;;
+  "# Import a shipped feature"*) f=$FAKE/import-shipped.txt ;;
   "# Import"*) src=$(printf '%s\n' "$prompt" | sed -n 's/^Source file: //p' | head -1); f=$FAKE/import-$(basename "$src" .md).json ;;
   *) f=$FAKE/default.json ;;
 esac
@@ -1388,7 +1389,7 @@ jq -nc --arg a "$(obs decision 'Replies start with the verdict')" --arg b "$(obs
   {path:"decisions/reply-style.md",title:"Reply style",type:"decision",tags:["writing"],body:("# Reply style\n\nHow replies are worded.\n\n## Observations\n\n" + $a)},
   {path:"me/replies.md",title:"Replies",type:"profile",tags:["writing"],body:("# Replies\n\nHow Max wants replies.\n\n## Observations\n\n" + $b)}]}' > "$FAKE/import-feedback-replies.json"
 imp() { IOUT=$(bash "$SCRIPTS/brain-import.sh" "$@" 2>"$T/import.err"); IRC=$?; }
-C0=$(calls); imp "$IMP"; N=$(calls)
+C0=$(calls); imp "$IMP" --decisions; N=$(calls)
 ok "R28 import exits 0" "[ $IRC -eq 0 ]"
 ok "R28 one model call per document, MEMORY.md and memory/README.md left out" "[ $N -eq $((C0 + 2)) ] && ! grep -l 'An index, not a document' '$FAKE'/prompt.* >/dev/null 2>&1"
 P1=$(grep -l 'Source file: .*shared-stack.md' "$FAKE"/prompt.* | tail -1)
@@ -1396,7 +1397,7 @@ ok "R28 the import runs on sonnet with the marker" "N1=\${P1##*.}; grep -A1 -x -
 ok "R28 the model gets the templates" "grep -q '^# Template: infrastructure' '$P1' && grep -q '^# Template: decisions' '$P1' && ! grep -q '^# Template: sessions' '$P1'"
 ok "R28 the model gets the existing notes, the date and the document" "grep -qx 'projects/demo-repo.md: demo-repo' '$P1' && grep -qx 'Date: $TODAY' '$P1' && grep -q 'db.ranger.example' '$P1' && grep -q '^# Import' '$P1'"
 ok "R28 a new note is written with its type and source" "grep -q '^type: service' '$B/infrastructure/shared-box.md' && grep -qx 'source: $SRC_STACK' '$B/infrastructure/shared-box.md' && grep -q 'db.ranger.example port 5432' '$B/infrastructure/shared-box.md'"
-ok "R28 decisions/ is written by the import" "grep -q '^type: decision' '$B/decisions/reply-style.md' && grep -qx 'source: $SRC_REPLIES' '$B/decisions/reply-style.md'"
+ok "R28 decisions/ is written with --decisions" "grep -q '^type: decision' '$B/decisions/reply-style.md' && grep -qx 'source: $SRC_REPLIES' '$B/decisions/reply-style.md'"
 ok "R28 an existing note gets only the observation lines appended" "grep -q 'npm run deploy deploys to the shared box' '$B/projects/demo-repo.md' && ! grep -q 'HEADING-NOT-APPENDED' '$B/projects/demo-repo.md' && grep -q 'Version one is in progress' '$B/projects/demo-repo.md'"
 ok "R28 sessions/ and a path that leaves its space are refused and logged" "[ ! -e '$B/sessions/2026-11-09-x.md' ] && [ ! -e '$B/me/x.md' ] && grep -q 'refused sessions/2026-11-09-x.md' '$B/.kitsune/brain.log' && grep -q 'refused learnings/../me/x.md: path leaves its space' '$B/.kitsune/brain.log'"
 ok "R28 one printed line per document" "printf '%s\n' \"\$IOUT\" | grep -qxF '$SRC_STACK: 1 notes written, 1 updated, 2 refused' && printf '%s\n' \"\$IOUT\" | grep -qxF '$SRC_REPLIES: 2 notes written, 0 updated'"
@@ -1408,6 +1409,7 @@ jq -nc --arg b "$(obs preference 'No closing pleasantries')" '{notes:[{path:"me/
 cp -R "$B" "$T/brain-before-dry"
 imp "$IMP" --dry-run
 ok "R28 a dry run writes nothing and says what it would do" "[ $IRC -eq 0 ] && diff -r -x .kitsune '$T/brain-before-dry' '$B' >/dev/null && printf '%s' \"\$IOUT\" | grep -q 'would append 1 lines to infrastructure/shared-box.md' && printf '%s' \"\$IOUT\" | grep -q 'would append 1 lines to me/replies.md'"
+ok "R28 a dry run prints the lines it would write" "printf '%s\n' \"\$IOUT\" | grep -qxF -- \"    $(obs where 'Postgres on db.ranger.example port 6432')\" && printf '%s\n' \"\$IOUT\" | grep -qxF -- \"    $(obs preference 'No closing pleasantries')\""
 imp "$IMP"
 P2=$(grep -l 'Source file: .*shared-stack.md' "$FAKE"/prompt.* | tail -1)
 ok "R28 the second run sees the first run's notes" "grep -qx 'infrastructure/shared-box.md: Shared box' '$P2'"
@@ -1422,13 +1424,150 @@ ok "R28 an appended observation lands above the Relations section" "[ \$(grep -n
 { head -c 25000 /dev/zero | tr '\0' 'a'; echo; echo TAILMARK; } > "$T/big.md"
 echo '{"notes":[]}' > "$FAKE/import-big.json"
 imp "$T/big.md"
-ok "R28 a single file works and is cut to 20,000 characters" "[ $IRC -eq 0 ] && printf '%s' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated' && ! grep -q TAILMARK \"\$(ls -t '$FAKE'/prompt.* | head -1)\""
-# 25000 letters, a line end, TAILMARK and its line end: 25010 characters.
-ok "R28 the summary line and the log say that the document was cut" "printf '%s' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated, only the first 20000 of 25010 characters were read' && grep -q 'only the first 20000 of 25010 characters were read' '$B/.kitsune/brain.log'"
-ok "R28 a cut document says so on its last line" "[ \"\$(tail -1 \"\$(ls -t '$FAKE'/prompt.* | head -1)\")\" = '[cut here: the first 20000 of 25010 characters of this document are shown]' ]"
+ok "R28 a single file works, and a document over the old 20,000 characters is read whole" "[ $IRC -eq 0 ] && printf '%s\n' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated\$' && grep -qx TAILMARK \"\$(ls -t '$FAKE'/prompt.* | head -1)\""
+# 100000 letters and a line end: 100001 characters, one over the limit.
+{ head -c 100000 /dev/zero | tr '\0' 'a'; echo; } > "$T/huge.md"
+C0=$(calls); imp "$T/huge.md"
+ok "R28 a document over the limit is refused with the reason, and no model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'huge.md: nothing written, its 100001 characters are over the 100000 that one call reads whole' && grep -q 'huge.md: nothing written, its 100001 characters' '$B/.kitsune/brain.log'"
 echo 'no json here' > "$FAKE/import-big.json"
 imp "$T/big.md"
-ok "R28 an answer that is not JSON writes nothing and fails" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'nothing written, the answer is not the expected JSON'"
+ok "R28 an answer without a JSON object writes nothing and fails" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'nothing written, the answer holds no JSON object'"
+# The fault of 2026-12-23: the answer ended normally, with one closing brace too many after a note's body.
+printf '%s' '{"notes":[{"path":"learnings/brace-a.md","title":"A","body":"# A\n\n## Observations\n\n- [fact] One"}},{"path":"learnings/brace-b.md","title":"B","body":"# B"}]}' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 an answer with a stray brace writes nothing and names where the JSON breaks" "[ $IRC -eq 1 ] && [ ! -e '$B/learnings/brace-a.md' ] && printf '%s' \"\$IOUT\" | grep -qE 'nothing written, the answer is not valid JSON \(.*column [0-9]+\)'"
+echo '{"notes":"none"}' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 an answer whose notes are no list writes nothing and fails" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'nothing written, the answer has no list of notes'"
+jq -nc --arg a "$(obs fact 'Typed fields')" '{notes:[
+  {path:"learnings/typed.md",title:"Typed\nfields",tags:["one\ntwo",5,null],body:("# Typed\n\n## Observations\n\n" + $a)},
+  {path:"learnings/body-object.md",title:"x",body:{text:"# x"}},
+  {path:7,title:"x",body:"# x"},
+  {path:"learnings/line.md\nprojects/demo-repo.md",title:"x",body:"# x"}]}' > "$FAKE/import-big.json"
+NOTES_N=$(find "$B" -name '*.md' -not -path '*/.kitsune/*' | wc -l)
+imp "$T/big.md"
+ok "R28 a title with a line break is written on one line" "grep -qx 'title: Typed fields' '$B/learnings/typed.md'"
+ok "R28 a note whose path or body is not text, or whose path holds a line break, is refused" "[ ! -e '$B/learnings/body-object.md' ] && [ ! -e '$B/learnings/line.md' ] && [ \$(find '$B' -name '*.md' -not -path '*/.kitsune/*' | wc -l) -eq $((NOTES_N + 1)) ] && printf '%s\n' \"\$IOUT\" | grep -q 'big.md: 1 notes written, 0 updated, 3 refused\$' && printf '%s\n' \"\$IOUT\" | grep -qxF '  refused learnings/body-object.md: its body is not text' && grep -q 'its path is not text' '$B/.kitsune/brain.log' && grep -q 'its path holds a control character' '$B/.kitsune/brain.log'"
+# decisions/ is Max's: without --decisions the import writes no note there and adds to none.
+jq -nc --arg a "$(obs decision 'An agent ruled this')" '{notes:[
+  {path:"decisions/agent-ruling.md",title:"Agent ruling",type:"decision",tags:["x"],body:("# Agent ruling\n\n## Observations\n\n" + $a)},
+  {path:"decisions/subscription.md",update:true,body:("## Observations\n\n" + $a)}]}' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 without --decisions a note under decisions/ is refused, new or existing" "[ $IRC -eq 0 ] && [ ! -e '$B/decisions/agent-ruling.md' ] && ! grep -q 'An agent ruled this' '$B/decisions/subscription.md' && printf '%s\n' \"\$IOUT\" | grep -q 'big.md: 0 notes written, 0 updated, 2 refused\$'"
+ok "R28 the refusal says why, on the screen and in the log" "printf '%s\n' \"\$IOUT\" | grep -q '^  refused decisions/agent-ruling.md: decisions/ is Max' && grep -q 'refused decisions/agent-ruling.md: decisions/ is Max' '$B/.kitsune/brain.log'"
+# No control character reaches a note: a body with one is refused, a title with one is left out.
+jq -nc --arg a "$(obs fact 'A clean fact')" '{notes:[
+  {path:"learnings/escape.md",title:"Escape",body:"# Escape\n\n## Observations\n\n- [fact] A cursor move \u001b[2K in a fact"},
+  {path:"projects/demo-repo.md",update:true,body:"## Observations\n\n- [gotcha] A bell \u0007 in an appended line"},
+  {path:"learnings/clean-title.md",title:"Bad \u001b[2K title",tags:["bad\u0007tag","good"],body:("# Clean\r\n\r\n## Observations\r\n\r\n" + $a + "\r\n\tkept tab")}]}' > "$FAKE/import-big.json"
+imp "$T/big.md"
+ok "R28 a note or an appended line with a control character in its body is refused" "[ $IRC -eq 0 ] && [ ! -e '$B/learnings/escape.md' ] && ! grep -q 'in an appended line' '$B/projects/demo-repo.md' && printf '%s\n' \"\$IOUT\" | grep -qxF '  refused learnings/escape.md: its body holds a control character' && printf '%s\n' \"\$IOUT\" | grep -q 'big.md: 1 notes written, 0 updated, 2 refused\$'"
+ok "R28 a title and a tag with a control character are left out, line ends and tabs of a body stay" "grep -qx 'title: clean-title' '$B/learnings/clean-title.md' && grep -qx -- '- good' '$B/learnings/clean-title.md' && ! grep -q 'bad' '$B/learnings/clean-title.md' && grep -q 'A clean fact' '$B/learnings/clean-title.md' && grep -q \$'^\\tkept tab' '$B/learnings/clean-title.md' && ! grep -q \$'\\r' '$B/learnings/clean-title.md'"
+ok "R28 --help prints the whole header and no code" "bash '$SCRIPTS/brain-import.sh' --help | grep -q -- '--apply <file>' && ! bash '$SCRIPTS/brain-import.sh' --help | grep -q '^source '"
+
+# ── R28: the import of a shipped feature's spec folder (--shipped) ──
+# The folder is in the repo demo-repo, and the test runs from another repo: the target is the
+# project note of the documents' repo, never the one of the folder the command runs in.
+FX="$DEMO/docs/specs/feat-x"; mkdir -p "$FX/evidence"
+printf '# Spec\n\nR1 SPECMARK the export keeps the header row.\n' > "$FX/spec.md"
+printf '# Plan\n\nStep 1 PLANMARK write the export.\n' > "$FX/plan.md"
+printf '# Rulings\n\n| Date | Decision | Why | Cost if wrong |\n|---|---|---|---|\n| 2026-11-02 | RULINGMARK the export is a CSV file | Simple | Little |\n' > "$FX/rulings.md"
+printf '# Intent\n\nINTENTMARK why the export exists.\n' > "$FX/intent.md"
+echo 'EVIDENCEMARK 12 tests passed' > "$FX/evidence/run.md"
+SRC_FX=$FX; [ -n "$WIN" ] && SRC_FX=$(cygpath -m "$FX")
+PN="$B/projects/demo-repo.md"
+HAVE=$(grep -m1 '^- \[what\] ' "$PN")
+QUOTED='- [convention] The export keeps the header row, and "skill" stays in quotes'
+{ echo "$QUOTED"
+  echo '- [gotcha] A fact with a stray } brace still lands'
+  echo '## projects/other-repo.md'
+  echo '- [state] Version two shipped'
+  echo '- [decision] Max decided nothing here'
+  printf -- '- [gotcha] A bell \a in a fact\n'
+  echo "$QUOTED (rulings, 2026-11-02)"
+  echo "$HAVE"
+  echo END; } > "$FAKE/import-shipped.txt"
+cp -R "$B/decisions" "$T/decisions-before"
+NOTES_N=$(find "$B" -name '*.md' -not -path '*/.kitsune/*' | wc -l)
+C0=$(calls); imp "$FX" --shipped
+PS=$(grep -l '^# Import a shipped feature' "$FAKE"/prompt.* | xargs ls -t | head -1)
+ok "R28 shipped: one model call for the folder, on sonnet with the marker" "[ $IRC -eq 0 ] && [ \$(calls) -eq $((C0 + 1)) ] && NS=\${PS##*.} && grep -A1 -x -- --model \"$FAKE/argv.\$NS\" | grep -qx sonnet && grep -qx 'KITSUNE_INNER=1' \"$FAKE/env.\$NS\""
+ok "R28 shipped: the model gets spec, plan and rulings, not the intent or the evidence" "grep -q SPECMARK '$PS' && grep -q PLANMARK '$PS' && grep -q RULINGMARK '$PS' && ! grep -q INTENTMARK '$PS' && ! grep -q EVIDENCEMARK '$PS'"
+ok "R28 shipped: the model gets the target note's lines and its categories, not the list of notes" "grep -qx 'Project note: projects/demo-repo.md' '$PS' && grep -qxF -- \"\$HAVE\" '$PS' && grep -qx 'Categories you may use: what convention gotcha command person' '$PS' && ! grep -qx 'me/profile.md: Profile' '$PS'"
+ok "R28 shipped: the prompt says what is history" "grep -q '^## What is history' '$PS'"
+ok "R28 shipped: the lines land in the project note of the documents' repo, with the source and the date" "[ \$(grep -cxF -- \"\$QUOTED (feat-x, $TODAY)\" '$PN') -eq 1 ] && grep -qxF -- '- [gotcha] A fact with a stray } brace still lands (feat-x, $TODAY)' '$PN'"
+ok "R28 shipped: a state line, a category the template does not have and text that is no observation are refused" "! grep -q 'Version two shipped' '$PN' && ! grep -q 'Max decided nothing here' '$PN' && ! grep -q 'other-repo' '$PN'"
+ok "R28 shipped: a line with a control character is refused, and printed with the character escaped" "! grep -q 'A bell' '$PN' && printf '%s\n' \"\$IOUT\" | grep -qxF '  refused, holds a control character: - [gotcha] A bell \\x{7} in a fact' && ! printf '%s' \"\$IOUT\" | grep -q \$'\\a'"
+ok "R28 shipped: a run that writes prints the lines it added" "printf '%s\n' \"\$IOUT\" | grep -qxF '  added to projects/demo-repo.md:' && printf '%s\n' \"\$IOUT\" | grep -qxF -- \"    \$QUOTED (feat-x, $TODAY)\""
+ok "R28 shipped: a line the note already holds is not added again" "[ \$(grep -cxF -- \"\$HAVE\" '$PN') -eq 1 ] && [ \$(grep -c 'The export keeps the header row' '$PN') -eq 1 ]"
+ok "R28 shipped: no other note is written, and decisions/ stays as it was" "[ \$(find '$B' -name '*.md' -not -path '*/.kitsune/*' | wc -l) -eq $NOTES_N ] && diff -r '$T/decisions-before' '$B/decisions' >/dev/null"
+ok "R28 shipped: one summary line with the counts, on the screen and in the log" "printf '%s\n' \"\$IOUT\" | grep -qxF '$SRC_FX: 2 lines added to projects/demo-repo.md, 4 refused, 2 already in the note' && grep -q 'import $SRC_FX: 2 lines added to projects/demo-repo.md' '$B/.kitsune/brain.log'"
+ok "R28 shipped: a refused line is printed with its reason" "printf '%s\n' \"\$IOUT\" | grep -qxF '  refused, has the category state, which this import does not write: - [state] Version two shipped'"
+printf -- '- [convention] A fact from an answer that was cut\n- [gotcha] Half a li' > "$FAKE/import-shipped.txt"
+imp "$FX" --shipped
+ok "R28 shipped: an answer without its END line writes nothing and fails" "[ $IRC -eq 1 ] && ! grep -q 'an answer that was cut' '$PN' && printf '%s' \"\$IOUT\" | grep -q 'nothing written, the answer does not end with the line END'"
+echo '{"notes":[{"path":"decisions/feat-x-ruling.md","title":"Ruling","body":"# Ruling\n\n## Observations\n\n- [decision] An agent ruled this (rulings, 2026-11-02)"}]}' > "$FAKE/import-shipped.txt"
+imp "$FX" --shipped
+ok "R28 shipped: an answer in the old JSON shape that names decisions/ writes nothing" "[ $IRC -eq 1 ] && [ ! -e '$B/decisions/feat-x-ruling.md' ] && diff -r '$T/decisions-before' '$B/decisions' >/dev/null"
+printf -- '- [command] RULINGS-ONLY npm run export writes the CSV file\nEND\n' > "$FAKE/import-shipped.txt"
+imp "$FX/rulings.md" --shipped
+PS=$(grep -l '^# Import a shipped feature' "$FAKE"/prompt.* | xargs ls -t | head -1)
+ok "R28 shipped: one document works, and its lines name it as their source" "[ $IRC -eq 0 ] && grep -q RULINGMARK '$PS' && ! grep -q SPECMARK '$PS' && grep -qxF -- '- [command] RULINGS-ONLY npm run export writes the CSV file (feat-x rulings, $TODAY)' '$PN'"
+# A plan: the dry run saves its lines, a person cuts them, and --apply writes what is left.
+printf -- '- [convention] Plan line one stays\n- [gotcha] Plan line two is cut by hand\nEND\n' > "$FAKE/import-shipped.txt"
+rm -rf "$T/brain-before-plan"; cp -R "$B" "$T/brain-before-plan"
+imp "$FX" --shipped --plan "$T/plan.lines"
+ok "R28 shipped: a plan run writes nothing to the brain and prints its lines" "[ $IRC -eq 0 ] && diff -r -x .kitsune '$T/brain-before-plan' '$B' >/dev/null && printf '%s\n' \"\$IOUT\" | grep -qxF -- '    - [convention] Plan line one stays (feat-x, $TODAY)' && printf '%s\n' \"\$IOUT\" | grep -qxF '$SRC_FX: dry run, 2 lines for projects/demo-repo.md'"
+ok "R28 shipped: the plan file holds the printed lines and nothing else" "[ \"\$(cat '$T/plan.lines')\" = \"\$(printf -- '- [convention] Plan line one stays (feat-x, %s)\n- [gotcha] Plan line two is cut by hand (feat-x, %s)' $TODAY $TODAY)\" ]"
+imp "$FX" --shipped --dry-run
+ok "R28 shipped: a dry run without a plan file writes nothing either" "[ $IRC -eq 0 ] && diff -r -x .kitsune '$T/brain-before-plan' '$B' >/dev/null && printf '%s\n' \"\$IOUT\" | grep -qxF '  would add to projects/demo-repo.md:'"
+printf -- '- [convention] A second answer the apply never sees\nEND\n' > "$FAKE/import-shipped.txt"
+grep -v 'cut by hand' "$T/plan.lines" > "$T/plan.cut"
+printf -- '- [state] Sneaked into the plan (feat-x, 2026-11-02)\n- [decision] Also sneaked\n' >> "$T/plan.cut"
+C0=$(calls); imp "$FX" --shipped --apply "$T/plan.cut"
+ok "R28 shipped: --apply writes the plan's lines without a model call" "[ $IRC -eq 0 ] && [ \$(calls) -eq $C0 ] && grep -qxF -- '- [convention] Plan line one stays (feat-x, $TODAY)' '$PN' && ! grep -q 'cut by hand' '$PN' && ! grep -q 'never sees' '$PN'"
+ok "R28 shipped: a line added to the plan by hand passes the same checks" "! grep -q 'Sneaked' '$PN' && ! grep -q 'Also sneaked' '$PN' && printf '%s\n' \"\$IOUT\" | grep -qxF '$SRC_FX: 1 lines added to projects/demo-repo.md, 2 refused'"
+imp "$FX" --shipped --apply "$T/plan.cut"
+ok "R28 shipped: a plan applied twice adds nothing the second time" "[ $IRC -eq 0 ] && [ \$(grep -c 'Plan line one stays' '$PN') -eq 1 ] && printf '%s\n' \"\$IOUT\" | grep -qxF '$SRC_FX: 0 lines added to projects/demo-repo.md, 2 refused, 1 already in the note'"
+# 60000 and 40001 characters: together one over the limit.
+mkdir -p "$DEMO/docs/specs/feat-big"
+{ head -c 59999 /dev/zero | tr '\0' 'a'; echo; } > "$DEMO/docs/specs/feat-big/spec.md"
+{ head -c 40000 /dev/zero | tr '\0' 'a'; echo; } > "$DEMO/docs/specs/feat-big/plan.md"
+C0=$(calls); imp "$DEMO/docs/specs/feat-big" --shipped
+ok "R28 shipped: documents that are together over the limit are refused, and no model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-big: nothing written, its 100001 characters are over the 100000 that one call reads whole'"
+mkdir -p "$OTHER/docs/specs/feat-y"; echo '# Spec' > "$OTHER/docs/specs/feat-y/spec.md"
+C0=$(calls); imp "$OTHER/docs/specs/feat-y" --shipped
+ok "R28 shipped: a repo without a project note is refused, and no model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-y: nothing written, the brain has no project note for the repo other-repo'"
+mkdir -p "$DEMO/docs/specs/feat-empty"; echo '# Intent' > "$DEMO/docs/specs/feat-empty/intent.md"
+C0=$(calls); imp "$DEMO/docs/specs/feat-empty" --shipped
+ok "R28 shipped: a folder without spec, plan or rulings is refused" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-empty: nothing written, the folder holds no spec.md, plan.md or rulings.md'"
+# A folder named like a repo that has a project note, in no git repo: the name alone gives no target.
+mkdir -p "$T/loose/demo-repo"; echo '# Spec' > "$T/loose/demo-repo/spec.md"
+printf -- '- [convention] A line from a folder outside git\nEND\n' > "$FAKE/import-shipped.txt"
+C0=$(calls); imp "$T/loose/demo-repo" --shipped
+ok "R28 shipped: a folder in no git repo is refused, also when a note has its name" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && ! grep -q 'outside git' '$PN' && printf '%s' \"\$IOUT\" | grep -q 'demo-repo: nothing written, it is in no git repo'"
+cp "$PN" "$T/demo-note.keep"
+C0=$(calls); imp "$FX" --shipped --plan "$PN"
+ok "R28 shipped: a plan file in the brain folder is refused, and the note it names stays as it was" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && cmp -s '$T/demo-note.keep' '$PN' && printf '%s' \"\$IOUT\" | grep -q 'would lie in the brain folder'"
+C0=$(calls); imp "$FX" --shipped --plan "$T/no-such-folder/plan.lines"
+ok "R28 shipped: a plan file that cannot be written is refused before the model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'plan.lines cannot be written'"
+# The shell and cp name a path in their own error text, unescaped: none of it reaches the person.
+skip_win "R28 shipped: a plan file that cannot be read" "chmod does not take the read right away" || {
+  cp "$T/plan.cut" "$T/plan.locked"; chmod 000 "$T/plan.locked"
+  imp "$FX" --shipped --apply "$T/plan.locked"; chmod 600 "$T/plan.locked"
+  ok "R28 shipped: a plan file that cannot be read fails with the script's own line and no tool's error" "[ $IRC -eq 1 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-x: nothing written, the plan file could not be read' && [ ! -s '$T/import.err' ]"
+  chmod 000 "$FX/rulings.md"; C0=$(calls)
+  imp "$FX" --shipped --dry-run; chmod 644 "$FX/rulings.md"
+  ok "R28 shipped: a document that cannot be read is named, and no model is asked" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && printf '%s' \"\$IOUT\" | grep -q 'feat-x: nothing written, rulings.md cannot be read' && [ ! -s '$T/import.err' ]"
+}
+C0=$(calls); RCS=""
+imp "$FX" --shipped --decisions; RCS+="$IRC "
+imp "$FX" --shipped --apply "$T/no-such-plan"; RCS+="$IRC "
+imp "$FX" --shipped --apply "$T/plan.cut" --dry-run; RCS+="$IRC "
+imp "$T/big.md" --plan "$T/plan.x"; RCS+="$IRC "
+imp "$T/big.md" --apply "$T/plan.cut"; RCS+="$IRC "
+imp "$T/big.md" --no-such-option; RCS+="$IRC"
+ok "R28 options that do not go together are a usage error, and no model is asked" "[ \"\$RCS\" = '2 2 2 2 2 2' ] && [ \$(calls) -eq $C0 ] && grep -q '^usage: ' '$T/import.err'"
 C0=$(calls); BASIC_MEMORY_CONFIG_DIR="$T/empty" imp "$IMP"
 ok "R12 R28 the import refuses an unregistered brain and says so" "[ $IRC -eq 1 ] && [ \$(calls) -eq $C0 ] && grep -q 'not registered' '$T/import.err'"
 
