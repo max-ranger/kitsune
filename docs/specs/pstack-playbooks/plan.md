@@ -39,7 +39,7 @@ Not changed, and a diff in one of them is a fault: `P/scripts/vendor-pstack.sh`,
    - h. A check that `P/agents/builder.md`, `P/agents/verifier.md`, `P/agents/reviewer.md`, `P/skills/diagnosing-bugs/SKILL.md` and `P/skills/feature/SKILL.md` each hold `${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md`, and the folder `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/poteto-mode/`, and that `P/references/plan-template.md` holds `` `pstack-names.md` next to this file `` and `` next to this file under `pstack/skills/poteto-mode/` ``. The folders are literals, because check e looks a pointer up by its last part only.
    - i. The wiring: for each row of "The wiring" below, a check that one line of the file holds both the pointer and the words.
    - j. For each line of "The words of the fixed points" below, a check that one bullet of the names reference holds it. For each row of "The words of the cells" below, a check that one table row holds the key in its first cell and the words in the named cell. And a check for each of the two lines on Shipping, Autopilot-full and Autopilot-stack in part 4.
-   - Requirements: R2, R4, R7, R8, R9, R10, R14, R15, R17, R18, R34, R35, and the test half of R11, R12, R20 to R27, R36, R38, R41, R42, R46, R51, R53, R54, R56, R57, R58, R74 to R91, R93, R94.
+   - Requirements: R2, R4, R7, R8, R9, R10, R14, R15, R17, R18, R34, R35, and the test half of R11, R12, R20 to R27, R36, R38, R41, R42, R46, R51, R53, R54, R56, R57, R58, R74 to R91, R93 to R107.
    - Consumes: the helpers `check` and `pinned` of the test file.
    - Produces: a red run of `bash P/tests/vendor-pstack.test.sh` whose failures name the missing lines, files and pointers.
 2. The copies. Add the fifteen lines of "The lines for the pin file" to `P/references/pstack/manifest.txt`, after the last `blob` line and before the first `sha256` line. Then copy: the command is `bash P/scripts/vendor-pstack.sh copy <clone>` from the repo root, and the build brief names a ready script that holds exactly this command with the clone's path. Run that script. It writes the fifteen files. Then run `bash P/scripts/vendor-pstack.sh check`. Never write or edit a file under `P/references/pstack/skills/` by hand, and write nothing outside the repo.
@@ -51,7 +51,7 @@ Not changed, and a diff in one of them is a fault: `P/scripts/vendor-pstack.sh`,
    - Consumes: the fifteen file names.
    - Produces: the rule, with one line per playbook.
 4. The names reference, `P/references/pstack-names.md`, from "The names reference" below.
-   - Requirements: R17 to R33, R74 to R84, R93.
+   - Requirements: R17 to R33, R74 to R84, R93, R95 to R107.
    - Consumes: nothing from earlier steps but the folder's path.
    - Produces: the file the agents and skills point at.
 5. The pointers at the place of work, from "The wired text" below: the builder, the verifier, the reviewer, the bug skill, the feature skill, the plan template.
@@ -147,7 +147,7 @@ Kitsune's own words, in four parts. It names models by alias only and spells no 
 - To get a quiet machine for a measurement, stop only a process you started yourself. Any other load stays: take the benchmark checklist's path for what cannot be stopped, and name the load in your reply.
 - A word such as "mandatory" or "no skip" in a playbook lifts none of these.
 
-**Part 3, the names** (R18, R28 to R31, R75 to R81, R93). One table with three columns: the name in a playbook, in a pipeline run, in a session. Every cell holds text.
+**Part 3, the names** (R18, R28 to R31, R75 to R81, R93, R95 to R107). One table with three columns: the name in a playbook, in a pipeline run, in a session. Every cell holds text.
 
 | In a playbook | In a pipeline run | In a session |
 |---|---|---|
@@ -156,7 +156,7 @@ Kitsune's own words, in four parts. It names models by alias only and spells no 
 | `/loop` | No loop. The pipeline's own bounds hold. | The `loop` skill, after a checkable success signal and a bound are stated. |
 | The control skill | The builder uses the project's own test and e2e commands. The verifier uses the tools of its boot and smoke step. | The browser pane for a web page, the simulator tools for an iOS app, the project's e2e runner, `curl` for an API. |
 | `AskQuestion`, "ask the user", "the operator" | Nobody is asked. | AskUserQuestion, and only for a decision. The operator is Max. |
-| "Opening a PR", a measurement cited in the PR, stacked PRs | The shipper opens the feature's one pull request through the `pr` skill. A measurement a playbook wants cited there goes into `rulings.md` as a row: the decision is the change that was kept, and the why holds the number before, the number after and the command that measured them. The shipper puts that table into the pull request, and it never sees the builder's report. | The `pr` skill. One pull request per feature unless Max asked for more. |
+| "Opening a PR", a measurement cited in the PR, stacked PRs | The shipper opens the feature's one pull request through the `pr` skill. A measurement a playbook wants cited there goes into `rulings.md` as a row: the decision is the change that was kept, and the why holds the number before, the number after and the command that measured them. The shipper puts that table into the pull request it opens, and in a send-back the row reaches the pull request in the commit. It never sees the builder's report. | The `pr` skill. One pull request per feature unless Max asked for more. |
 | The commit lines: "commit liberally", one commit per accepted fix, the failing repro before the fix, "rebase into small ordered commits", a `wip:` commit | The builder never commits. Its report keeps the order, the failing output before the passing one. The shipper makes one commit for the whole feature, so that order is in the report and not in the history. | A code commit comes after `/code-review` and through the gates. |
 | "Revert the change in full", "keep or revert" | Undo a rejected attempt by reversing its own edits. Never with `git checkout`, `git restore`, `git stash` or `git reset`: nothing is committed, so they also remove the work of earlier steps and of accepted attempts in the same files. | The same while the work is uncommitted. |
 | "merged", a merge as part of a condition | Nobody merges. A condition never waits on a merge. | Max merges. A condition the session checks ends at a green, published pull request. |
@@ -178,7 +178,7 @@ Kitsune's own words, in four parts. It names models by alias only and spells no 
 | The image diff, "pixel-diff" | The repo's own screenshot comparison, such as Playwright's screenshot assertion or Flutter's golden tests. A repo without one: a blocker. No agent adds a tool on its own. | The same tool. A repo without one: ask Max which to add, and add none before he answered. |
 | The throughput checkpoint, "todo items" | One builder builds. The plan's order is the checkpoint. | The task list. |
 | The live process, "CDP eval", "hotfix the live code" | A process the agent started itself in its worktree. | A process this session started, or one Max named. Never a production system. |
-| A fix outside the task in its own PR | A small gap inside the feature is closed in the same change. Anything else is a follow-up named in the report and in a row of `rulings.md`, which the shipper puts into the pull request. | The same, and a second pull request only when Max asked. |
+| A fix outside the task in its own PR | A small gap inside the feature is closed in the same change. Anything else is a follow-up named in the report and in a row of `rulings.md`. The shipper puts that table into the pull request it opens, and in a send-back the row reaches the pull request in the commit. | A small gap inside the task is closed in the same change. Anything else is a follow-up the session names in its pull request, or in its reply when it opens none. A second pull request only when Max asked. |
 
 After the table one line (R19): a name with no row is skipped. Go on with the playbook, and say in one line of your reply which pointer you skipped.
 
@@ -209,7 +209,7 @@ The test's literals for check j, each found in one bullet of the names reference
 - a plan that names no ceiling is a blocker.
 - No code is committed before its review.
 - A pause makes no `wip:` commit of code that was not reviewed: the resume note carries the state and the edits stay in the working tree.
-- A pull request closes its own nits
+- A pull request closes its own nits and small gaps.
 - A session reads only the transcripts of its own workspace, never another
 - Nothing is injected into or changed in a running process the session did not start.
 - A process Max named in the session is the one exception.
@@ -224,16 +224,33 @@ The test's literals for check j, each found in the named cell of the row with th
 
 | Key | Cell | Words |
 |---|---|---|
+| `a measurement cited in the PR` | pipeline run | The shipper opens the feature's one pull request through the `pr` skill. |
 | `a measurement cited in the PR` | pipeline run | A measurement a playbook wants cited there goes into `rulings.md` as a row |
-| `a measurement cited in the PR` | pipeline run | The shipper puts that table into the pull request |
+| `a measurement cited in the PR` | pipeline run | the decision is the change that was kept |
+| `a measurement cited in the PR` | pipeline run | the why holds the number before, the number after and the command that measured them. |
+| `a measurement cited in the PR` | pipeline run | The shipper puts that table into the pull request it opens |
+| `a measurement cited in the PR` | pipeline run | in a send-back the row reaches the pull request in the commit. |
+| `a measurement cited in the PR` | pipeline run | It never sees the builder's report. |
+| `a measurement cited in the PR` | session | The `pr` skill. |
+| `a measurement cited in the PR` | session | One pull request per feature |
+| `a measurement cited in the PR` | session | unless Max asked for more. |
 | `The commit lines` | pipeline run | Its report keeps the order, the failing output before the passing one. The shipper makes one commit for the whole feature |
 | `Revert the change in full` | pipeline run | by reversing its own edits. Never with `git checkout`, `git restore`, `git stash` or `git reset` |
 | `Revert the change in full` | session | The same while the work is uncommitted. |
 | `benchmark-checklist` | pipeline run | stop only a process you started yourself. |
 | `/tmp/` | session | The day's session note in the brain (`sessions/`), whenever another session may resume |
+| `/tmp/` | session | bm tool edit --command append --project brain |
+| `/tmp/` | session | bm tool write --project brain |
 | `/tmp/` | session | an existing note never written over |
 | `/tmp/` | session | A file in the session scratchpad only when this same session resumes. |
-| `its own PR` | pipeline run | Anything else is a follow-up named in the report and in a row of `rulings.md`, which the shipper puts into the pull request. |
+| `its own PR` | pipeline run | A small gap inside the feature is closed in the same change. |
+| `its own PR` | pipeline run | Anything else is a follow-up named in the report and in a row of `rulings.md`. |
+| `its own PR` | pipeline run | The shipper puts that table into the pull request it opens |
+| `its own PR` | pipeline run | in a send-back the row reaches the pull request in the commit. |
+| `its own PR` | session | A small gap inside the task is closed in the same change. |
+| `its own PR` | session | Anything else is a follow-up the session names in its pull request |
+| `its own PR` | session | or in its reply when it opens none |
+| `its own PR` | session | A second pull request only when Max asked. |
 
 ## The wired text
 
@@ -374,7 +391,7 @@ All in `P/tests/vendor-pstack.test.sh`, run by `bash test.sh`. The letters are t
 - g, the names reference and its rows: R17, R18.
 - h, the names reference's path and the folder of the copies in the wired files: R34, R35.
 - i, the wiring: R36, R38, R41, R42, R46, R51, R53, R54, R56, R57, R58, R85 to R91, R94, each with a read of the sentence.
-- j, the fixed points, the cells and the two lines on playbooks not taken: R20 to R27, R74 to R84, R93, each with a read of the sentence.
+- j, the fixed points, the cells and the two lines on playbooks not taken: R20 to R27, R74 to R84, R93, R95 to R107, each with a read of the sentence.
 - By a read or a command, as the spec's Acceptance says: R3, R5, R13, R16, R19, R28 to R33, R37, R39, R40, R43 to R45, R47 to R50, R52, R55, R59 to R73, R92.
 
 ## Review focus
@@ -418,7 +435,7 @@ All in `P/tests/vendor-pstack.test.sh`, run by `bash test.sh`. The letters are t
 | R17 | `T` | `names reference: it is a file` and `names reference: it is not among the copies` |
 | R18 | `T` | `names reference: a full row for <key>` |
 | R19 | none | Step: read the names reference, the line after the table |
-| R20 | `T` | `names reference: a fixed point says: <words>`, the lines on the builder, on who merges, on asking nobody, on the bounds, on review before a commit and on the nits of a pull request, and a read |
+| R20 | `T` | `names reference: a fixed point says: <words>`, the lines on the builder, on who merges, on asking nobody, on the bounds, on review before a commit and on the nits and small gaps of a pull request, and a read |
 | R21 | `T` | `names reference: a fixed point says: <words>`, the line that starts "A pause makes no", and a read |
 | R22 | `T` | `names reference: a fixed point says: <words>`, the line that starts "A session reads only", and a read |
 | R23 | `T` | `names reference: a fixed point says: <words>`, the line that starts "Nothing is injected into or changed in a running process", and a read |
@@ -476,9 +493,9 @@ All in `P/tests/vendor-pstack.test.sh`, run by `bash test.sh`. The letters are t
 | R75 | `T` | `names reference: a fixed point says: <words>`, the lines that start "stop only a process" and "name the load", and `names reference: the row of benchmark-checklist, column 3, says: <words>`, and a read |
 | R76 | `T` | `names reference: the row of Revert the change in full, column 3, says: <words>`, and a read |
 | R77 | `T` | `names reference: the row of Revert the change in full, column 4, says: <words>`, and a read |
-| R78 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on `rulings.md` and on the shipper, and a read |
+| R78 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on `rulings.md` and on the pull request the shipper opens, and a read |
 | R79 | `T` | `names reference: the row of The commit lines, column 3, says: <words>`, and a read |
-| R80 | `T` | `names reference: the row of /tmp/, column 4, says: <words>`, the words on another session and on an existing note, and a read |
+| R80 | `T` | `names reference: the row of /tmp/, column 4, says: <words>`, the words on another session, on an existing note and on the two `bm` commands with `--project brain`, and a read |
 | R81 | `T` | `names reference: the row of /tmp/, column 4, says: <words>`, the words on the same session, and a read |
 | R82 | `T` | `names reference: a fixed point says: <words>`, the line that starts "An attempt a hillclimb rejects", and a read |
 | R83 | `T` | `names reference: a fixed point says: <words>`, the line that starts "The plan names the target", and a read |
@@ -491,5 +508,18 @@ All in `P/tests/vendor-pstack.test.sh`, run by `bash test.sh`. The letters are t
 | R90 | `T` | `wiring: skills/feature/SKILL.md, the later ones are follow-ups, <words>`, and a read |
 | R91 | `T` | `wiring: skills/feature/SKILL.md, Before writing, Where a playbook and this skill differ, this skill holds: the build follows in the same turn unless Max said "shape only", and nothing waits for a second go.`, and a read |
 | R92 | none | Step: read the README, the credits line of mattpocock/skills, against the NOTICE file |
-| R93 | `T` | `names reference: the row of its own PR, column 3, says: <words>`, and a read |
+| R93 | `T` | `names reference: the row of its own PR, column 3, says: <words>`, the words on `rulings.md` and on the pull request the shipper opens, and a read |
 | R94 | `T` | `wiring: references/plan-template.md, playbooks/hillclimb.md, the most attempts` and the two `wiring: references/plan-template.md, A hillclimb step names its bounds, <words>`, and a read |
+| R95 | `T` | `names reference: the row of its own PR, column 4, says: <words>`, the words on the session's pull request and on its reply, and a read |
+| R96 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on a send-back, and a read |
+| R97 | `T` | `names reference: the row of its own PR, column 3, says: <words>`, the words on a send-back, and a read |
+| R98 | `T` | `names reference: the row of its own PR, column 4, says: <words>`, the words on a small gap, and a read |
+| R99 | `T` | `names reference: the row of its own PR, column 4, says: <words>`, the words on a second pull request, and a read |
+| R100 | `T` | `names reference: the row of its own PR, column 3, says: <words>`, the words on a small gap, and a read |
+| R101 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on the feature's one pull request, and a read |
+| R102 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on the decision, and a read |
+| R103 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on the why, and a read |
+| R104 | `T` | `names reference: the row of a measurement cited in the PR, column 3, says: <words>`, the words on the builder's report, and a read |
+| R105 | `T` | `names reference: the row of a measurement cited in the PR, column 4, says: <words>`, the words on the pr skill, and a read |
+| R106 | `T` | `names reference: the row of a measurement cited in the PR, column 4, says: <words>`, the words on one pull request per feature, and a read |
+| R107 | `T` | `names reference: the row of a measurement cited in the PR, column 4, says: <words>`, the words on what Max asked for, and a read |
