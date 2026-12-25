@@ -191,7 +191,7 @@ A rule, a repo's `AGENTS.md`, a gate, a skill's own steps and an agent's own fil
 The builder never commits. The shipper and the `pr` skill own the commits and the pull request.
 Nobody but Max merges.
 A pipeline agent asks nobody.
-two fix rounds, and three failed attempts at one failing signal end a step.
+two fix rounds and one more for nits alone, and three failed attempts at one failing signal end a step.
 An attempt a hillclimb rejects is no failed attempt while its harness and its regression gate still run green.
 The plan names the target and the most attempts such a step gets
 a plan that names no ceiling is a blocker.

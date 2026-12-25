@@ -10,8 +10,8 @@ import type { AgentRun, BrainState, EndedAgent, LogLine, MainTurn, ModWork, Pass
 const PANE = 'kitsune'
 const POLL_MS = 5000
 const ACTIVE = new Set(['build', 'review', 'fix', 'verify', 'ship'])
-// The most fix rounds a run has, as the pipeline skill sets it.
-const FIX_LIMIT = 2
+// The most fix rounds a run has, as the pipeline skill sets it: two, and one more for nits alone.
+const FIX_LIMIT = 3
 // A run the file still calls active after this long was interrupted: it no longer blocks the queue.
 const STALE_MS = 6 * 60 * 60 * 1000
 const WATCH_MS = 2 * 60 * 1000
