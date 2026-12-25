@@ -12,7 +12,7 @@ These hold whatever a playbook says:
 - The builder never commits. The shipper and the `pr` skill own the commits and the pull request.
 - Nobody but Max merges.
 - A pipeline agent asks nobody. A decision is a row in `rulings.md`, and something it cannot do is a blocker there.
-- The pipeline's bounds stay: two fix rounds, and three failed attempts at one failing signal end a step. An attempt a hillclimb rejects is no failed attempt while its harness and its regression gate still run green. The plan names the target and the most attempts such a step gets, and a plan that names no ceiling is a blocker.
+- The pipeline's bounds stay: two fix rounds and one more for nits alone, and three failed attempts at one failing signal end a step. An attempt a hillclimb rejects is no failed attempt while its harness and its regression gate still run green. The plan names the target and the most attempts such a step gets, and a plan that names no ceiling is a blocker.
 - No code is committed before its review. A pause makes no `wip:` commit of code that was not reviewed: the resume note carries the state and the edits stay in the working tree.
 - A pull request closes its own nits and small gaps.
 - A session reads only the transcripts of its own workspace, never another workspace's folder.
