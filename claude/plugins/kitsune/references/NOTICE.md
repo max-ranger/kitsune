@@ -1,8 +1,8 @@
 # Vendored references
 
 Cherry-picked from **addyosmani/agent-skills** (MIT, Copyright (c) 2025 Addy Osmani),
-pinned at commit `6d9652ef3c1d10676d2bd61284e66c86cd3c6b41` (v0.6.20, 2026-12-19). First reviewed
-2026-10-08 at `1401c8b`, re-reviewed 2026-12-20. Re-sync deliberately against a re-reviewed commit; never auto-fetch.
+pinned at commit `702dac3bb2282d8c88c003acb15070e21331cd08` (v0.6.21, 2026-12-22). First reviewed
+2026-10-08 at `1401c8b`, re-reviewed 2026-12-27. Re-sync deliberately against a re-reviewed commit; never auto-fetch.
 
 - `definition-of-done.md` — the standing bar every change clears (verbatim).
 - `spec-template.md` — the SPEC skeleton distilled from `skills/spec-driven-development`.
@@ -16,7 +16,7 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 - **obra/superpowers** (MIT, Jesse Vincent), commit `522986dabe61efd8bee711a6ffe30df679cf6195` (v7.1.0, 2026-12-11, taken at v7.0.0 `bb92a77`, re-reviewed 2026-12-13, upstream unchanged on 2026-12-20): `writing-good-tests.md` (distilled), the claims-and-evidence table in `definition-of-done.md`, the plan additions in `plan-template.md`, the builder check in `interview-method.md`, two clauses in `agents/verifier.md`, the three-failed-fixes bound, the ruling format.
 - **dotnet/skills** (MIT, Copyright (c) .NET Foundation and Contributors), commit `33c0c744b09ba5c8c0f73b0ec12cbedbc8806412` (2026-12-18, added 2026-10-18 at `10d85e2`, re-reviewed 2026-12-20): `writing-for-baseline-delta.md` (verbatim from `.agents/skills/improve-skill-quality/references/`; the PR numbers it cites are dotnet/skills PRs). The rules for writing a skill that beats the same model without it.
-- **mattpocock/skills** (MIT, Matt Pocock), commit `6634aff3416b6cd9cc6ac825ab68349096ff35eb` (2026-12-19, taken at v1.3.1 `49dd158`, re-reviewed 2026-12-20): `skills/grill` (the rounds format of `grilling`), `skills/diagnosing-bugs` (distilled from `diagnosing-bugs`), the three module tests in `rules/simplicity.md`, the test anti-patterns, the boundary-mocking rule and the mock-drift line in `rules/testing.md`, the merge-danger section of the PR templates, the ADR offer test, the no-paths-in-specs rule, the line on vertical slices and the wide refactor in `plan-template.md` (from `to-tickets`), the sentence on the seam in `skills/spec` and `skills/feature` (from `to-spec`).
+- **mattpocock/skills** (MIT, Matt Pocock), commit `688f28b1fffc493a91d0d92f4a41ec1a8a853194` (2026-12-23, taken at v1.3.1 `49dd158`, re-reviewed 2026-12-27): `skills/grill` (the rounds format of `grilling`), `skills/diagnosing-bugs` (distilled from `diagnosing-bugs`), the three module tests in `rules/simplicity.md`, the test anti-patterns, the boundary-mocking rule and the mock-drift line in `rules/testing.md`, the merge-danger section of the PR templates, the ADR offer test, the no-paths-in-specs rule, the line on vertical slices and the wide refactor in `plan-template.md` (from `to-tickets`), the sentence on the seam in `skills/spec` and `skills/feature` (from `to-spec`).
 
 ## Also cherry-picked (2026-10-28)
 
@@ -24,11 +24,11 @@ The skills in `../skills/` are our own; these files are the reference material t
 
 ## Also ported (2026-11-09)
 
-- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `8fab6bae82c5f10056434c5b014df2dbd7fc7b5c` (four commits after v1.3.3, 2026-12-18, ported at `c58c4bb`, re-reviewed 2026-12-20): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`. `prompts/framing-short.md` is that wrapper shortened for the per-prompt recall.
+- **vectorize-io/hindsight** (MIT, Copyright (c) 2025 Vectorize AI, Inc.), commit `fc7ea87f381ddba852e4038da6d8fb1539415ec7` (after v1.4.1, 2026-12-23, ported at `c58c4bb`, re-reviewed 2026-12-27): the fact extraction prompt, the four consolidation verdicts (unrelated, repeats, changes, ends), the operations idea of the structured delta prompt and the calibrated injection wrapper, rewritten in plain words for Basic Memory's note shape in `prompts/retain-extract.md`, `prompts/retain-triage.md` and `prompts/framing.md`. `prompts/framing-short.md` is that wrapper shortened for the per-prompt recall.
 
 ## Vendored outside this folder
 
-- **emilkowalski/skill** (MIT, Copyright (c) 2026 Emil Kowalski), commit `8191efe18fc813cc77854c0b7dc10960d18130fa` (2026-12-10): `skills/emil-design-eng/SKILL.md`, upstream text except our `description`, `user-invocable: false`, the removed initial-response block, the review-format section, which we reworded to say the rule once (2026-12-10), and the two pointers to upstream's `choreograph` skill, which we replaced by its rule in words since that skill is not vendored. First taken at `ecf66bb` (2026-03-25), re-synced 2026-12-13. Read to `82d613b20ae1ef6e8c1951232d8f8edabf784f95` on 2026-12-20: upstream added only a closing link to the skill's page on aiforui.dev, which we leave out, so the pin stays.
+- **emilkowalski/skill** (MIT, Copyright (c) 2026 Emil Kowalski), commit `3ee2f065beba5b627beba0217d79d17b9c2a8423` (2026-12-27): `skills/emil-design-eng/SKILL.md`, `RECIPES.md` and `TECHNIQUES.md`, upstream text except our `description`, `user-invocable: false`, the removed initial-response block, the removed closing link to aiforui.dev, and the pointers to upstream skills that are not vendored. The sentence that sends other work to `choreograph`, `gestures` and `improve-animations`, the `gestures` pointer in the drag recipe and the `improve-animations performance` pointer in `TECHNIQUES.md` are removed, the `choreograph` pointer in the stagger recipe is replaced by its rule in words, and the pointer to `pick-ui-library` says to take the component from the library the project already uses. First taken at `ecf66bb` (2026-03-25), re-synced 2026-12-13 at `8191efe` and 2026-12-27, when upstream had split the skill into the three files.
 - **vercel-labs/web-interface-guidelines** (MIT), commit `434b7f91364665f2f733b310ec54809bf8f37937` (2026-10-05): `claude/rules/web-interface.md` from `command.md`, the brand-voice copy rules pruned. First taken at `e3d624b` (2026-08-17), re-synced 2026-11-10. Upstream unchanged on 2026-12-13 and on 2026-12-20.
 - **expo/skills** (MIT), commit `759923e0f388dbdab41d014a47fbf87a74bf6621` (2026-12-17): `claude/rules/flutter-ui.md`, rewritten for Flutter from Expo's native UI skills. First taken at `7ddc1f5`, re-reviewed 2026-12-20 with no text change.
 
@@ -69,8 +69,8 @@ Rewritten in our own words, so there is no pin to bump. The commit is the state 
 
 - **ayghri/i-have-adhd** (MIT), `658a9d0ff51e087300d864d8fa3569426337f997` (v0.5.0, 2026-12-10, unchanged on 2026-12-20): `rules/output.md`, and the no-idioms clause in `rules/writing.md` (2026-11-10).
 - **blader/humanizer** (MIT), `772ddef05eaca885ea74a24eb3ff56c96a200a3b` (v5.0.2, 2026-12-20): `rules/writing.md`, including the run-up, restating-closer, staged-fragments and "-ing" tail line (2026-11-10).
-- **affaan-m/ECC** (MIT), `794513ac4b188d2bca645a9e44e258c89c8ba92e` (2026-12-19): `scripts/config-protection.sh`.
-- **garrytan/gstack** (MIT), `aedf1bd580711cb44749fab1b477ae25319d0e73` (read 2026-12-22): the pipeline's fix check, as in pstack, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship.
+- **affaan-m/ECC** (MIT), `88e768f5966094ce7ee163d205ce61c0a566ae31` (2026-12-23): `scripts/config-protection.sh`.
+- **garrytan/gstack** (MIT), `34db7fa2473e1a5584b733b066e6e01972c12a36` (read 2026-12-27, the idea taken at `aedf1bd580711cb44749fab1b477ae25319d0e73`, read 2026-12-22): the pipeline's fix check, as in pstack, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship.
 
 ## Re-review (2026-11-10)
 
@@ -173,4 +173,40 @@ Tools and plugins that are not pinned, checked on the same day:
 - **Basic Memory**: still 1.1.0 on PyPI. PyPI and OSV list no advisory for it. Its `main` has unreleased fixes (a note's vector writes are serialized, `insert_after_section` inserts after the section body).
 - **impeccable**: 4.13.16, still reads `IMPECCABLE_HOOK_QUIET` and `IMPECCABLE_NO_TELEMETRY`. The quiet switch is now called a legacy override next to `hook.quiet` in `.impeccable/config.json`, and it still wins when set. New since 2026-12-19: after a login impeccable writes lines into the agents' rule files outside the project only after the person says yes. The open point of the last round stands: only `IMPECCABLE_OFFLINE` stops the roll request and the update check. OSV lists no advisory for the npm package.
 - **dart-flutter**: head `4525385` (2026-12-18). Its skills now steer away from the deprecated `material` and `cupertino` libraries and drop the synthetic-package option for localization. Installed at head, so it arrives by itself.
+- **vue-skills**: no commit since 2026-10-23.
+
+## Eighth review round (2026-12-27)
+
+Every source above was read again, from the commit of its last review to its head. Eleven had moved. The pins above and the list below name the state read, for the next round. No license changed. Nothing was installed.
+
+State read of the sources that have no pin line above:
+
+- **heydamir/unslop**, `86c7e48a902b3ebab404a79489efdf16ae068773` (2026-12-26): fixes in its snapshot and story scripts. The spacing text we adapted is unchanged.
+- **elayadesign/redesign-skill**, `7df13f6a289f4a7f91c5fe3efd70f51fd584ec28`: unchanged.
+- **GoogleChrome/modern-web-guidance**, `f86bda736bdb4cf7391e097b74adb0c2c8b700d0`: unchanged.
+- **google/elephant-goldfish-model**, `b60338cdfbccfd2783ada25473513f3b2a20ac5f` (2026-12-22): its skills read and write a spec through format modules, with OpenSpec as a second format. Nothing for us.
+- **github/spec-kit**, `571736d35db0f0611f2faf90bc0703f2eb632670` (2026-12-22): the task template links to its design documents by a relative link. Nothing taken.
+- **shanraisshan/claude-code-best-practice**, `6d0529c181aca25c34430a46d5e01108762ac85b` (2026-12-27, tracks Claude Code v2.1.358): daily changelog entries that report no drift, read by their commit subjects.
+
+Taken:
+
+- **emilkowalski/skill**: the whole skill anew. Upstream merged its animation skills into this one on 2026-12-25 and split it into three files. `SKILL.md` is now a build sequence of seven steps with five hard rules and a "Never Ship" table, and it loads `RECIPES.md` (thirteen components) and `TECHNIQUES.md` only when the work needs them, so a session reads 212 lines instead of 665. New rules that our copy lacked: a closed element that stays mounted gets `visibility: hidden`, a `var(--ease-out)` is defined in the same answer, the reduced-motion rule matches the specificity of the start and end states, hold-to-confirm fires from a timer and not from `transitionend`, a flick is judged by the last move and a flick back cancels, and a `pointercancel` returns the element. Our local patch is in the pin line above. The earlier patch to the review-format section is gone, since upstream's new "Output" section already says the rule once.
+
+Not taken, with the reason:
+
+- emil's other skills (`choreograph`, `gestures`, `improve-animations`, `pick-ui-library`, `animate-expo` and the rest): the earlier decision stands, one skill is vendored. Its pointers to them are cut as the pin line says.
+- agent-skills v0.6.21: the plan and the tasks share one review in `spec-driven-development`, which our one approval in `skills/feature` already does. Its TDD skill follows the repo's test policy on when the full suite runs, and our verify gate decides that here. Fixes in examples of skills we did not take from. `definition-of-done.md` is unchanged.
+- mattpocock's rule to qualify a generic noun in `domain-modeling`, and links to aihero.dev in its docs: a skill we did not take from.
+- hindsight v1.4.0 and v1.4.1: a sessions API, knowledge banks, and a scan that shows an appended turn the earlier turns it goes back to. All of it is code we did not port. The fact extraction prompt and the consolidation folder are unchanged.
+- gstack: `review/references/blocker-gate.md`, the file our fix check's table comes from, was deleted on 2026-12-23 when its `/review` became one short page read by one agent. Our table stays, and the text it came from is at `aedf1bd`. Its usage counts on new installs do not reach us, since nothing of gstack is installed.
+- ECC: 234 commits, none in `config-protection`. Its new opt-in hard block for destructive shell commands is what our security gate does.
+- cursor/plugins: head `3f7f415a493a0d5d42c8a178469f0146e8e7f6a1` (2026-12-24) adds third-party plugins only. No commit under `pstack/` since the pin, still 0.15.51, so the manifest stays.
+- superpowers, dotnet/skills, ponytail, i-have-adhd, humanizer, expo and web-interface-guidelines: no commit since the seventh round.
+
+Tools and plugins that are not pinned, checked on the same day:
+
+- **Claude Code's advisor**: `claude/settings.json` still sets `advisorModel` to `fable`. The turn-off date the docs gave in the last round, 2027-01-05, is nine days away. The docs were not read again today. Open for Max.
+- **Basic Memory**: still 1.1.0 on PyPI. PyPI and OSV list no advisory for it. Its `main` is 145 commits past the release, with fixes to the MCP server's instructions and to indexing.
+- **impeccable**: 4.13.21 on npm. Its hook reference still says the legacy `IMPECCABLE_HOOK_QUIET` wins when set, and its release scripts still set `IMPECCABLE_NO_TELEMETRY`. The engine source was not read for the two names. New since the last round: its critique never rates a page Good while a P0 or P1 finding stands, and a feature can now refuse to start below a minimum version the update check fetched, a gate that `IMPECCABLE_OFFLINE` turns off too. The open point stands: only `IMPECCABLE_OFFLINE` stops the roll request and the update check. OSV lists no advisory for the npm package.
+- **dart-flutter**: head `4525385`, no commit since 2026-12-18.
 - **vue-skills**: no commit since 2026-10-23.
