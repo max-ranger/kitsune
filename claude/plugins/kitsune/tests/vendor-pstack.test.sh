@@ -519,7 +519,8 @@ agents/retro.md|Take the check out again, on disk and in the index|when those co
 agents/retro.md|Take the check out again, on disk and in the index|when a gate asks or denies
 agents/retro.md|Take the check out again, on disk and in the index|For a file that was there before, that is `git restore --staged --worktree`.
 agents/retro.md|Take the check out again, on disk and in the index|For a new file, it is `git restore --staged` when the file is staged, and then deleting it.
-agents/retro.md|The check. At most one per run|When the commit was already made, run `git reset --soft origin/<default branch>` first, so that no commit holds the check.
+agents/retro.md|The check. At most one per run|Note the commit id that `git rev-parse HEAD` prints now.
+agents/retro.md|The check. At most one per run|When the commit was already made, run `git reset --soft <that id>` first, so that no commit holds the check.
 agents/retro.md|The check. At most one per run|The check has its own published PR, opened through the `pr` skill like the others
 agents/retro.md|Group the rule changes by repo|one branch `chore/retro-<feature>` and one published PR per repo
 agents/retro.md|The check. At most one per run|Its commit is `test(<area>): <the mistake it catches>`

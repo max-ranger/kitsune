@@ -142,7 +142,8 @@ Words used below. A **skill** is one folder of pstack's `skills/` folder, named 
 - R148 The retro agent's file says that a failure for any other reason than the mistake proves nothing.
 - R149 The retro agent's file says that after an edit made for the review both proofs and the test and lint commands run again before the commit.
 - R150 The retro agent's file says that the proof worktree is brought back to its commit before it is removed: a file that was there before is restored, a new one is deleted, until `git status --porcelain` prints nothing there.
-- R153 The retro agent's file says that when the check was already committed, the commit is taken back first with a soft reset to the fetched default branch, so that no commit holds the check.
+- R153 The retro agent's file says that when the check was already committed, the commit is taken back first with a soft reset to the commit id the agent noted when it cut the branch, so that no commit holds the check.
+- R154 The retro agent's file says that the agent notes the commit id of the check's branch right after it cuts the branch.
 - R95 The retro agent's file says that the check has a published pull request of its own, opened through the `pr` skill, and that the rule changes keep theirs.
 - R96 The retro agent's file says that the check's commit is of type `test`, or `chore` for a lint rule or a hook script, and that its body holds the evidence and both outputs of the proof.
 - R97 The retro agent's report names the check: its pull request with the two outputs of the proof, or the proposal and why it stayed one, or that there is none.
@@ -286,7 +287,7 @@ The seam is the test of the copy script, which the full suite runs, together wit
 - R53: the test's check of one full row per earlier key still passes.
 - R54 to R66, R68 to R75, R76 to R82, R83 to R100, R102 to R108, R135 to R141: the test finds the words of the sentence in the file that must hold it, on a line with its pointer or its anchor. A read confirms the sentence.
 - R67: a read of the boot and smoke step against the base branch: nothing but the new sentences on the verification skill and the changed list of places changed.
-- R125 to R129, R131, R132, R144 to R153: the test finds the words of the sentence in the file that must hold it, on a line with its pointer or its anchor. A read confirms the sentence.
+- R125 to R129, R131, R132, R144 to R154: the test finds the words of the sentence in the file that must hold it, on a line with its pointer or its anchor. A read confirms the sentence.
 - R130: the test copies the template into a throwaway repo as its ignore file, with no global git config, and asks git: a file under `.claude/skills/verify-app/` and one in a folder below it are not ignored, a file under `.claude/skills/other/` is. `.claude/settings.local.json`, `.claude/agents/a.md` and `.claude/CLAUDE.md` are ignored too, and `.claude/settings.json` is not.
 - R133: a read of the sentence.
 - R142: a read of the retro agent's file against the base branch: its evidence list and its steps for a rule change are unchanged but for the words "rule" and the sentence on the exception.
