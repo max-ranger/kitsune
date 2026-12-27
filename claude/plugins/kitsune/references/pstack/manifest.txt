@@ -44,5 +44,23 @@ blob 8364ce4f1e7b0fd006f06c4bd0f70f68a902cdaf skills/poteto-mode/playbooks/runti
 blob fcde2b226265e3597b9ca8681864aa7e0868e464 skills/poteto-mode/playbooks/session-pickup.md
 blob 2aec6f16451cc939348ac65fb90aaa77d431cefa skills/poteto-mode/playbooks/trace-forensics.md
 blob 248830ec74a593fc22143a842026388f92f1b9f4 skills/poteto-mode/playbooks/visual-parity.md
+blob 2a59bc80edf61649b22e05cfd07a25bc7f997994 docs/harness/claude-code.md
+blob 0c1a1338ff46497bf9086abab9dd9c44d244cd66 skills/architect/SKILL.md
+blob 1f5c95140597b8aa42fadf165e1aa0bca01639ff skills/blast-radius/SKILL.md
+blob b1701b778639c08bfc306291d70170c525c66a68 skills/bro/SKILL.md
+blob c45e06f48a0982ae19f92c6e83a8cd05988097a3 skills/correct/SKILL.md
+blob 140d033a001e8d27acd14b06004506c43053b199 skills/create-verification-skill/SKILL.md
+blob fb64570cfab3bbe672fe80925651933ebd57aa33 skills/create-verification-skill/references/feature-map-example/README.md
+blob 21357566b69223a503d6780a04fb90ce540eae22 skills/create-verification-skill/references/feature-map-example/create-note.md
+blob 1f8e57d3aaf19cf27a9464d55fa72e46bcbc8b0f skills/create-verification-skill/references/feature-map-example/search.md
+blob 625a53c4d8be54dcca071952859aeaa1e0ccff9c skills/figure-it-out/SKILL.md
+blob 4b2a476a9017863032c8dba9d12f0a2026943292 skills/in-your-own-words/SKILL.md
+blob 169f5b478f4cb53a4c5ab6046576034b4b07cfe8 skills/interrogate/SKILL.md
+blob 9eef27f92f8029137a7bfa7378305b075df9dc4f skills/ketchup/SKILL.md
+blob a2680b91fead45a0b4963d8c367a854956bea59d skills/maintain-verification-skill/SKILL.md
+blob ca6f24c963001d9d518db2936dfe3d12f29b4e94 skills/tdd/SKILL.md
+blob e1e5aa7c97ed39c425d60d933a96424a3f14539e skills/typescript-best-practices/SKILL.md
+blob f8dd99b63ecb469a090b8fa0a7e235d3239cb9ec skills/typescript-best-practices/references/patterns.md
+blob 99397830ddc11c8d7118272a4a3b2e59c8803891 skills/why/SKILL.md
 sha256 6239114711b5396589570942a06a0a4311e975426b5dcc3b7e544057e3a18c29 skills/poteto-mode/SKILL.md 15
 sha256 c1dd514fabc3890e5792491d00260873592510b57e8d2cd489e5d1f24cbdd182 skills/poteto-mode/SKILL.md 31-72

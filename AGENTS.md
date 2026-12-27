@@ -22,7 +22,7 @@ bash claude/plugins/kitsune/tests/config-protection.test.sh
 bash claude/plugins/kitsune/tests/run-records.test.sh     # the run records and the warning for a muted hook event
 bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
 bash claude/plugins/kitsune/tests/tree-snapshot.test.sh # the working tree's id for a fix check, against throwaway repos
-bash claude/plugins/kitsune/tests/vendor-pstack.test.sh # the check and the copy of pstack's files, the check on the repo's own copies, and the playbook pointers in the rule, the agents and the skills
+bash claude/plugins/kitsune/tests/vendor-pstack.test.sh # the check and the copy of pstack's files, the check on the repo's own copies, and the pointers at pstack's playbooks and skills in the rules, the agents and the skills
 bash claude/plugins/kitsune/tests/install-dotnet.test.sh # the .NET SDK install against a stub curl and a throwaway HOME
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm

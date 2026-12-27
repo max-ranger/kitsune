@@ -116,3 +116,7 @@ From pstack's playbooks (cursor/plugins, MIT), byte copies next to this file und
 - **A hillclimb step names its bounds.** A task that must move a number over many attempts against a target, the work of `playbooks/hillclimb.md`, names the metric, the target and the most attempts it gets. Without that ceiling the builder records a blocker.
 - **More than one pull request.** A pipeline run builds one pull request, so the plan covers the first one. Order the whole change as `playbooks/multi-phase-plan.md` says, then name the later pull requests as follow-ups, in landing order with what each waits for: in the spec's `Out of scope` section and in one row of `rulings.md`, which the shipper puts into the pull request.
 - **Throughput checkpoint.** A plan that more than one agent builds writes the four lines of step 3 of `playbooks/feature.md` before its order. A plan one agent builds leaves them out: its order is the checkpoint.
+
+From pstack's skills, byte copies next to this file under `pstack/skills/`:
+
+- **A verification skill comes first.** When the spec's Acceptance names a state to look at in the running app and the repo has no `.claude/skills/verify-<app>/`, the plan's first task creates it as `pstack/skills/create-verification-skill/SKILL.md` says, in the feature's own pull request. The task ends with the check that git sees the folder, as the paragraph "Verification skill" of the builder's file says (`agents/builder.md`, one folder above this file), also when the session builds the work itself. A repo with no app to run gets no such task.

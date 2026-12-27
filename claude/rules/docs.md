@@ -8,6 +8,9 @@ AGENTS.md                the agent guide (`CLAUDE.md` is the single line `@AGENT
 docs/
   specs/<feature>/       intent.md, spec.md, plan.md, rulings.md   (slug names, no dates)
   plans/                 plan-mode drafts (`plansDirectory`), gitignored scratch; the accepted plan is copied to specs/<feature>/plan.md
+.claude/
+  skills/verify-<app>/   where the repo has an app to run: its verification skill, which says how to start the app and
+                         drive each feature the way a user does
 ```
 
 A spec folder lives in the repo while its feature is in flight: the pipeline, the reviewer and the verifier read it next to the code, and the PR is reviewed against it. Once the feature's PR is merged, the retro imports what is still true into the brain (the project note, and the decisions through Max) and removes the folder in a docs PR, so `docs/specs/` holds only features in flight and `_template/`.

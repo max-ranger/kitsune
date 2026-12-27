@@ -10,7 +10,8 @@ Change the project's folder to the repo first (`~/Code/<repo>`), then send:
 
 ```text
 This project's folder is the <PROJECT> repo at ~/Code/<REPO>. The repo keeps only the agent guide
-(AGENTS.md, with the review policy in its Review section) and the specs (docs/specs/<feature>/).
+(AGENTS.md, with the review policy in its Review section), the specs (docs/specs/<feature>/) and,
+where it has an app to run, its verification skill (.claude/skills/verify-<app>/).
 The knowledge about the project (state, architecture, decisions, how it is
 operated) is in my brain, local notes you cannot read: I paste what you need into the chat.
 
