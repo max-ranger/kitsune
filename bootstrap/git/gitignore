@@ -262,9 +262,13 @@ $RECYCLE.BIN/
 
 # ── Claude / AI assistant files ───────────────────────────────
 # The agent guide is the root AGENTS.md plus a root CLAUDE.md that imports it, both
-# committed. CLAUDE.local.md and everything in .claude/ but settings.json are personal.
+# committed. CLAUDE.local.md and everything in .claude/ are personal, except settings.json
+# and the repo's verification skill (.claude/skills/verify-<app>/).
 .claude/*
 !.claude/settings.json
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify-*/
 CLAUDE.local.md
 .claudeignore
 .superpowers/

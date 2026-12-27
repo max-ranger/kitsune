@@ -183,6 +183,30 @@ image diff
 throughput checkpoint
 live process
 its own PR
+`how`
+/visualize
+blast-radius
+bro
+correct
+create-verification-skill
+in-your-own-words
+ketchup
+maintain-verification-skill
+typescript-best-practices
+Principles section
+commit liberally
+one commit per accepted fix
+the failing repro before the fix
+rebase into small ordered commits
+pixel-diff
+todo items
+CDP eval
+hotfix the live code
+Bug fix
+Feature
+Perf issue
+Hillclimb
+Prototype
 EOF
 while IFS= read -r words; do
   check "names reference: a fixed point says: $words" 1 "$(grep '^- ' "$NAMES" 2>/dev/null | grep -cF -e "$words")"
@@ -237,6 +261,31 @@ its own PR|4|A small gap inside the task is closed in the same change.
 its own PR|4|Anything else is a follow-up the session names in its pull request
 its own PR|4|or in its reply when it opens none
 its own PR|4|A second pull request only when Max asked.
+architect|3|The plan is the shape.
+architect|4|The byte copy `pstack/skills/architect/SKILL.md` next to this file, read before the plan
+interrogate|3|The pipeline's reviewer does it after the build. The copy is not run.
+interrogate|4|The byte copy `pstack/skills/interrogate/SKILL.md` next to this file.
+interrogate|4|The phases it takes from the arena skill, which is not copied, are these: start two or three fresh subagents through the Agent tool, each with `isolation: worktree` and one of Claude's models by alias
+interrogate|4|run each finding's command again yourself before you keep the finding
+arena|3|A copied skill's step that runs an arena is skipped.
+arena|4|Where a copied skill asks more than one model the same question, two or three fresh subagents on Claude's models answer it, and you merge their answers
+tdd|3|For a fix item with a cheap test path, the byte copy `pstack/skills/tdd/SKILL.md` next to this file.
+tdd|3|Where the copy says to add no test, every requirement still keeps its test or its acceptance step.
+tdd|4|The byte copy `pstack/skills/tdd/SKILL.md` next to this file, and `~/.claude/rules/testing.md`.
+why|3|The byte copy `pstack/skills/why/SKILL.md` next to this file.
+why|3|The record is `git log -S`, `git blame`, the pull request's discussion and a search of the brain.
+why|4|The same.
+figure-it-out|3|Outside a step's scope: a blocker.
+figure-it-out|4|The byte copy `pstack/skills/figure-it-out/SKILL.md` next to this file, read in `/kitsune:feature` before the plan when the work fits no playbook
+figure-it-out|4|Its checkpoint before a long run is that skill's go, and nothing else waits for Max.
+Principles section|3|Its Principles section is `~/.claude/rules/principles.md`.
+Principles section|4|Its Principles section is `~/.claude/rules/principles.md`.
+`how`|3|Read the code yourself, with Grep, Glob and Read.
+`how`|4|The Explore agent for a wide search. Grep, Glob and Read for the rest.
+/visualize|3|Not used. A report is text.
+/visualize|4|A Mermaid diagram in the reply, or the session's own chart tool. Never an invented number.
+blast-radius|3|The byte copy `pstack/skills/<name>/SKILL.md` next to this file, when the agent's own file, or a rule with a path filter that loads for the work, names it. Otherwise it is skipped.
+blast-radius|4|The byte copy `pstack/skills/<name>/SKILL.md` next to this file. The rule `~/.claude/rules/pstack-skills.md` says which work it fits.
 EOF
 holds "names reference: Shipping and Autopilot-full merge" "$NAMES" '- Shipping, Autopilot-full: the pipeline, which ends at a published pull request. They merge, and here Max merges.'
 holds "names reference: Autopilot-stack does not merge" "$NAMES" "- Autopilot-stack: the pipeline too. It is Autopilot-full's run without the merge, over several pull requests. A pipeline run ends at one."
@@ -279,6 +328,263 @@ wired references/plan-template.md playbooks/multi-phase-plan.md 'More than one p
 wired references/plan-template.md 'More than one pull request' 'A pipeline run builds one pull request, so the plan covers the first one'
 wired references/plan-template.md 'name the later pull requests as follow-ups' "in the spec's \`Out of scope\` section and in one row of \`rulings.md\`"
 wired references/plan-template.md playbooks/feature.md 'more than one agent'
+
+# ── the repo's skills: the copies, the rule that indexes them, the names reference and the files that point at them ──
+# Every loop runs over a list written out here, so a folder or a file that is gone fails.
+SKILLS="$REPO/claude/rules/pstack-skills.md"
+pinned "the page for Claude Code" 'blob 2a59bc80edf61649b22e05cfd07a25bc7f997994 docs/harness/claude-code.md'
+pinned "the skill architect" 'blob 0c1a1338ff46497bf9086abab9dd9c44d244cd66 skills/architect/SKILL.md'
+pinned "the skill blast-radius" 'blob 1f5c95140597b8aa42fadf165e1aa0bca01639ff skills/blast-radius/SKILL.md'
+pinned "the skill bro" 'blob b1701b778639c08bfc306291d70170c525c66a68 skills/bro/SKILL.md'
+pinned "the skill correct" 'blob c45e06f48a0982ae19f92c6e83a8cd05988097a3 skills/correct/SKILL.md'
+pinned "the skill create-verification-skill" 'blob 140d033a001e8d27acd14b06004506c43053b199 skills/create-verification-skill/SKILL.md'
+pinned "the skill create-verification-skill, README.md" 'blob fb64570cfab3bbe672fe80925651933ebd57aa33 skills/create-verification-skill/references/feature-map-example/README.md'
+pinned "the skill create-verification-skill, create-note.md" 'blob 21357566b69223a503d6780a04fb90ce540eae22 skills/create-verification-skill/references/feature-map-example/create-note.md'
+pinned "the skill create-verification-skill, search.md" 'blob 1f8e57d3aaf19cf27a9464d55fa72e46bcbc8b0f skills/create-verification-skill/references/feature-map-example/search.md'
+pinned "the skill figure-it-out" 'blob 625a53c4d8be54dcca071952859aeaa1e0ccff9c skills/figure-it-out/SKILL.md'
+pinned "the skill in-your-own-words" 'blob 4b2a476a9017863032c8dba9d12f0a2026943292 skills/in-your-own-words/SKILL.md'
+pinned "the skill interrogate" 'blob 169f5b478f4cb53a4c5ab6046576034b4b07cfe8 skills/interrogate/SKILL.md'
+pinned "the skill ketchup" 'blob 9eef27f92f8029137a7bfa7378305b075df9dc4f skills/ketchup/SKILL.md'
+pinned "the skill maintain-verification-skill" 'blob a2680b91fead45a0b4963d8c367a854956bea59d skills/maintain-verification-skill/SKILL.md'
+pinned "the skill tdd" 'blob ca6f24c963001d9d518db2936dfe3d12f29b4e94 skills/tdd/SKILL.md'
+pinned "the skill typescript-best-practices" 'blob e1e5aa7c97ed39c425d60d933a96424a3f14539e skills/typescript-best-practices/SKILL.md'
+pinned "the skill typescript-best-practices, patterns.md" 'blob f8dd99b63ecb469a090b8fa0a7e235d3239cb9ec skills/typescript-best-practices/references/patterns.md'
+pinned "the skill why" 'blob 99397830ddc11c8d7118272a4a3b2e59c8803891 skills/why/SKILL.md'
+for name in arena reflect show-me-your-work technical-writing unslop; do
+  check "skills: $name is not copied" "" "$(find "$COPIES" -name "$name")"
+done
+while IFS='|' read -r name words; do
+  line=$(grep -E "^- \`skills/$name/SKILL\.md\`: [A-Za-z]" "$SKILLS" 2>/dev/null)
+  check "skills: the index rule has a line for $name" 1 "$(printf '%s' "$line" | grep -c '')"
+  check "skills: the index rule says which work $name fits" yes "$(printf '%s' "$line" | grep -qF -e "$words" && echo yes)"
+  check "skills: $name is copied" yes "$([ -f "$COPIES/skills/$name/SKILL.md" ] && echo yes)"
+  case $name in interrogate|maintain-verification-skill)
+    check "skills: the index rule keeps $name to a session" yes "$(printf '%s' "$line" | grep -qF 'In a session only.' && echo yes)" ;;
+  esac
+done <<'EOF'
+architect|two sketches
+figure-it-out|fits no playbook
+why|from the commits
+tdd|failing test first
+blast-radius|outside its diff
+interrogate|stress-test
+in-your-own-words|Restate what Max wants
+ketchup|what waits on him
+bro|plain words
+correct|corrected twice
+create-verification-skill|drive it as a user does
+maintain-verification-skill|audit
+typescript-best-practices|Reading or editing
+EOF
+check "skills: the index rule has a line for these skills and no other" 13 "$(sed -n '/^## Index$/,$p' "$SKILLS" 2>/dev/null | grep -c '^-')"
+for file in skills/typescript-best-practices/references/patterns.md docs/harness/claude-code.md; do
+  check "skills: $file is copied" yes "$([ -f "$COPIES/$file" ] && echo yes)"
+done
+check "skills: the index rule opens with its heading, so no path filter stands before it" "# pstack's skills" "$(head -1 "$SKILLS" 2>/dev/null)"
+check "skills: the index rule holds no marked block" 0 "$(grep -cF 'pstack:begin' "$SKILLS" 2>/dev/null)"
+while IFS= read -r words; do holds "skills: the index rule says: $words" "$SKILLS" "$words"; done <<'EOF'
+Each skill is one file under `~/Code/kitsune/claude/plugins/kitsune/references/pstack/`
+Read it with the Read tool before the work it fits.
+The Skill tool does not load it.
+`~/Code/kitsune/claude/plugins/kitsune/references/pstack-names.md` says what each such name means here.
+Read it with the first skill of a session.
+A rule, a repo's `AGENTS.md`, a gate, the steps of a skill of Kitsune's and an agent's own file outrank a pstack skill wherever they differ.
+No model of another vendor runs, nobody but Max merges, and a pipeline agent asks nobody.
+In your reply, name each skill you read and what it shaped.
+EOF
+SKILL='pstack/skills/[a-z-]+/SKILL\.md'  # a skill pointer
+stray() {  # stray <file>...: the skill pointers in these files that lead to no copy. Files without any pointer are a finding too
+  local p all; all=$(grep -ohE "$SKILL" "$@" 2>/dev/null | sort -u); [ -n "$all" ] || echo "no pointer found"
+  for p in $all; do [ -f "$PLUGIN/references/$p" ] || echo "$p"; done
+}
+check "skills: every pointer in Kitsune's own files is copied" "" "$(stray "$NAMES" "$TEMPLATE" "$PLUGIN"/agents/*.md "$PLUGIN"/skills/*/SKILL.md "$REPO"/claude/rules/*.md)"
+# shellcheck disable=SC2016 # the engine fills the variable, the files hold its name
+check "skills: every pointer in an agent or skill file has the plugin's path in front" \
+  "$(grep -ohE "$SKILL" "$PLUGIN"/agents/*.md "$PLUGIN"/skills/*/SKILL.md | grep -c '')" \
+  "$(grep -ohE '\$\{CLAUDE_PLUGIN_ROOT\}/references/'"$SKILL" "$PLUGIN"/agents/*.md "$PLUGIN"/skills/*/SKILL.md | grep -c '')"
+
+check "names reference: one row for the eight skills that need no translation" 1 "$(awk -F'|' '
+  index($2, "`blast-radius`") && index($2, "`bro`") && index($2, "`correct`") && index($2, "`create-verification-skill`") &&
+  index($2, "`in-your-own-words`") && index($2, "`ketchup`") && index($2, "`maintain-verification-skill`") &&
+  index($2, "`typescript-best-practices`")' "$NAMES" 2>/dev/null | grep -c '')"
+while IFS= read -r words; do holds "names reference: it says: $words" "$NAMES" "$words"; done <<'EOF'
+# What the names in pstack's playbooks and skills mean here
+pstack's skills are byte copies too, in `pstack/skills/<name>/` next to this file.
+Their index is the rule `~/.claude/rules/pstack-skills.md`.
+What this file says of a playbook holds for a copied skill as well.
+- Each of these holds for a copied skill as it holds for a playbook.
+- No model of another vendor runs. Where a copy asks for more than one model, the models are Claude's, named by alias.
+A name with no row is looked up on upstream's page for Claude Code
+A name that is in neither is skipped: go on with the playbook or the skill, and say in one line of your reply which name you skipped.
+`pstack/docs/harness/claude-code.md` next to this file is upstream's own page
+For a name in a playbook or a skill, the table above holds first.
+- Its `<pstack>` folder is `pstack/` next to this file. That folder holds only what its `manifest.txt` names, so a skill file that is not there was not taken.
+- `/pstack:<name>` is no command here. A skill is read as a file, and Max is never told to type one.
+- `TodoWrite` is the session's task list. A pipeline agent keeps the list in its report.
+- `pstack:poteto-agent` and `pstack:comment-sicko` do not exist here. A session uses a general-purpose subagent in their place, and a pipeline run skips the step.
+- `pstack-models.md` and `setup-pstack` are not used. `model-routing.md` next to this file and the agent files name the models.
+- `gh pr create` gives way to the `pr` skill in a session and to the shipper in a pipeline run.
+- There is no Bugbot here. A step that needs it is skipped.
+EOF
+check "names reference: it spells no full model id" "" "$(grep -oE 'claude-[a-z]+-[0-9]|gemini-|gpt-[0-9]' "$NAMES" 2>&1)"
+
+while IFS='|' read -r file pointer words; do wired "$file" "$pointer" "$words"; done <<'EOF'
+agents/verifier.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/blast-radius/SKILL.md|take its steps 1 to 5 for the diff
+agents/verifier.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/blast-radius/SKILL.md|find the one fact the change is safe because of
+agents/verifier.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/blast-radius/SKILL.md|prove it with one script that runs the real code
+agents/verifier.md|Write that script|in the scratchpad directory your environment names
+agents/verifier.md|Write that script|never in the repo
+agents/verifier.md|Write that script|paste its text and its output into the report
+agents/verifier.md|Give the proof about ten minutes|a fact you have not proven by then is `unproven`
+agents/verifier.md|A fact the run disproves|goes under `Blocking`
+agents/verifier.md|A fact the run disproves|an unproven one under `Gaps`
+agents/verifier.md|Blast radius: <|the step of the skill's scale it reached
+agents/verifier.md|Blast radius: <|and the script with its output, or unproven and why
+agents/verifier.md|Skip steps 3 and 4|Its `Blast radius:` line reads `not run, fix check`.
+agents/verifier.md|are the only places you write|That folder, `rulings.md` and the script of step 4
+agents/verifier.md|When the repo has a verification skill|read it first
+agents/verifier.md|When the repo has a verification skill|its launch, drive, evidence and cleanup steps stand for the generic tools named below
+agents/verifier.md|When the repo has a verification skill|The evidence still goes to the folder this step names.
+agents/verifier.md|A step of that skill that fails because of the diff|is an item under `Blocking`, with the step and its output
+agents/verifier.md|A step of that skill that fails because of the diff|the app no longer does what the feature file says
+agents/verifier.md|A step of that skill that fails because of the diff|the diff changed that behaviour and left the feature file as it was
+agents/verifier.md|A step of that skill that fails because of the diff|or the diff wrote that step wrong
+agents/verifier.md|A step that fails for a reason the diff did not cause|is a line under `Gaps` with the step and its output
+agents/verifier.md|When the repo has a verification skill|You fix neither the skill nor the app.
+agents/builder.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/create-verification-skill/SKILL.md|For a plan step that creates it, read `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/create-verification-skill/SKILL.md` in full
+agents/builder.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/create-verification-skill/SKILL.md|do its sections 1 to 4, with `.claude/skills/` where it says `.cursor/skills/`
+agents/builder.md|Answer its questions from the code|what the code does not answer is a row in `rulings.md`, and you ask nobody
+agents/builder.md|Verification skill.|Skip its section 5.
+agents/builder.md|Have the skill's evidence step write|to the folder the caller names, and to a new temp folder when the caller names none.
+agents/builder.md|Have the skill's evidence step write|The skill never picks a path inside the repo by itself.
+agents/builder.md|never touch files outside the repo|but your scratchpad directory, which the proof run of a verification skill writes to.
+agents/builder.md|For your own proof run|that folder is the scratchpad directory your environment names, the one place outside the repo you write to for this step
+agents/builder.md|Verification skill.|Write the files with the Write and Edit tools only.
+agents/builder.md|A write there that is denied is a blocker|go on with the next step that does not depend on it
+agents/builder.md|A write there that is denied is a blocker|never write there with a Bash command in its place
+agents/builder.md|Verification skill.|Stop every process you started for its proof run, and no other.
+agents/builder.md|Verification skill.|name each of pstack's skills you read and the step it shaped, or say that you read none
+agents/builder.md|Docs check|the repo's verification skill under `.claude/skills/`, when it has one
+agents/builder.md|Report, in this order|the playbooks you read, the skills you read
+agents/reviewer.md|pstack's skills, byte copies under|a change that only fails to follow one is no finding, neither blocking nor a nit
+agents/reviewer.md|Docs pass|the repo's verification skill under `.claude/skills/` when it has one
+references/plan-template.md|pstack/skills/create-verification-skill/SKILL.md|the plan's first task creates it
+references/plan-template.md|A verification skill comes first|the repo has no `.claude/skills/verify-<app>/`
+references/plan-template.md|A verification skill comes first|in the feature's own pull request
+references/plan-template.md|A verification skill comes first|A repo with no app to run gets no such task.
+references/plan-template.md|A verification skill comes first|The task ends with the check that git sees the folder, as the paragraph "Verification skill" of the builder's file says (`agents/builder.md`, one folder above this file), also when the session builds the work itself.
+skills/feature/SKILL.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/architect/SKILL.md|Where the shape of the change is open (its types, signatures or module boundaries)
+skills/feature/SKILL.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/architect/SKILL.md|sketch two shapes
+skills/feature/SKILL.md|A shape that is hard to reverse|becomes a question of the round, with both sketches as its options
+skills/feature/SKILL.md|Any other shape you pick|the pick is a row in `rulings.md`
+skills/feature/SKILL.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/figure-it-out/SKILL.md|When the work fits no playbook of the index
+skills/feature/SKILL.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/figure-it-out/SKILL.md|take its phases A and B for the plan's order
+skills/feature/SKILL.md|Show what a reviewer needs|the playbooks and the skills that were read
+skills/pipeline/SKILL.md|Before you write that message|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/ketchup/SKILL.md
+skills/pipeline/SKILL.md|Before you write that message|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/bro/SKILL.md
+skills/pipeline/SKILL.md|Before you write that message|${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md
+skills/pipeline/SKILL.md|Before you write that message|The second line of the message, right after its first part, is one sentence that names what waits on Max, or says that nothing does.
+skills/pipeline/SKILL.md|Before you write that message|Each blocker and each open finding that waits on Max is written as an action item: the call, your pick, what it changes for him, the evidence and the risk.
+skills/pipeline/SKILL.md|Before you write that message|Every line you write yourself is in plain words.
+skills/pipeline/SKILL.md|Before you write that message|A stage report and a line that is copied as it stands stay as they are.
+skills/pipeline/SKILL.md|Before you write that message|The parts above keep their order and their content, and none is cut to save words.
+agents/retro.md|description:|opens pull requests for at most three changes, each tied to one piece of it
+agents/retro.md|description:|A change is a rule change or, at most once, a check for a rule that was missed again.
+agents/retro.md|It opens no rule change.|the one that cost Max the most comments and commits may get one check
+agents/retro.md|It opens no rule change.|that check counts among the three
+agents/retro.md|Change only those files.|The check below is the one exception.
+agents/retro.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/correct/SKILL.md|Before you write it
+agents/retro.md|The check. At most one per run|${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md
+agents/retro.md|The check. At most one per run|Its step that reads commits and review comments adds no evidence: the list above stays the whole of it.
+agents/retro.md|The check. At most one per run|The check is a test, a lint rule or a hook script in this repo, the one the run was in, and never product code.
+agents/retro.md|The check. At most one per run|A fix by architecture or by types is a proposal in your report, with the files it would touch, and you build none of it.
+agents/retro.md|The check. At most one per run|The mistake needs a pushed commit of the PR that held it and that Max's own commit or a send-back later corrected.
+agents/retro.md|The check. At most one per run|A mistake that a fix round removed before the push gets no check, and neither does one that is still in the merge commit: each is a proposal.
+agents/retro.md|The check. At most one per run|Build the check in the folder you run in, which is a worktree of your own, on a branch of its own
+agents/retro.md|The check. At most one per run|git switch -c chore/retro-<feature>-check origin/<default branch>
+agents/retro.md|The check. At most one per run|Never build it in a second worktree, because the review gate counts a review only for the folder it ran in.
+agents/retro.md|The check. At most one per run|Prove the check twice and keep both outputs.
+agents/retro.md|The check. At most one per run|In a new worktree of the commit that held the mistake (`git worktree add --detach`), with the check's files copied in and what the check needs to run installed, it fails
+agents/retro.md|The check. At most one per run|its output names the mistake
+agents/retro.md|The check. At most one per run|A failure for any other reason, such as a missing module, proves nothing.
+agents/retro.md|The check. At most one per run|In your own folder, which holds the merge, it passes.
+agents/retro.md|The check. At most one per run|Then run the repo's test and lint commands from `AGENTS.md`.
+agents/retro.md|The check. At most one per run|Then stage the check, run the `code-review` skill on the staged diff and fix what it finds.
+agents/retro.md|The check. At most one per run|After an edit made for the review, copy the check's files into that worktree again, run both proofs and those commands again, and stage again.
+agents/retro.md|The check. At most one per run|Then commit.
+agents/retro.md|The check. At most one per run|When the proofs are done, bring that worktree back to its commit and remove it: `git restore` each file that was there before, delete each new one, and go on until `git status --porcelain` prints nothing there.
+agents/retro.md|Take the check out again, on disk and in the index|and write it as a proposal in the report
+agents/retro.md|Take the check out again, on disk and in the index|when you cannot show it failing on the mistake
+agents/retro.md|Take the check out again, on disk and in the index|when those commands are not green after one repair
+agents/retro.md|Take the check out again, on disk and in the index|when a gate asks or denies
+agents/retro.md|Take the check out again, on disk and in the index|For a file that was there before, that is `git restore --staged --worktree`.
+agents/retro.md|Take the check out again, on disk and in the index|For a new file, it is `git restore --staged` when the file is staged, and then deleting it.
+agents/retro.md|The check. At most one per run|Note the commit id that `git rev-parse HEAD` prints now.
+agents/retro.md|The check. At most one per run|When the commit was already made, run `git reset --soft <that id>` first, so that no commit holds the check.
+agents/retro.md|The check. At most one per run|The check has its own published PR, opened through the `pr` skill like the others
+agents/retro.md|Group the rule changes by repo|one branch `chore/retro-<feature>` and one published PR per repo
+agents/retro.md|The check. At most one per run|Its commit is `test(<area>): <the mistake it catches>`
+agents/retro.md|The check. At most one per run|or `chore(<area>): <the mistake it catches>` for a lint rule or a hook script
+agents/retro.md|The check. At most one per run|its body holds the evidence and both outputs of the proof
+agents/retro.md|Then whether the run log was there.|Then the check: its PR URL with the two outputs of its proof, or the proposal and why it stayed one, or "no check".
+skills/retro/SKILL.md|description:|Use when the Kitsune mod says "Run the kitsune retro for the feature <feature>", after a pipeline's PR was merged, or when Max asks in words for the cleanup and retro of a merged feature, as after the session that ran it closed.
+skills/retro/SKILL.md|description:|Spawns the retro agent, which proposes at most three changes tied to evidence from the run, rule changes and at most one check.
+skills/retro/SKILL.md|description:|Not for a run that is not merged.
+skills/retro/SKILL.md|Spawn `kitsune:retro` with the Agent tool|and `isolation: worktree` on the call, which gives the agent a folder of its own
+skills/retro/SKILL.md|Pass on its report in one message|Then the check: its PR with the two outputs of its proof, or the proposal, or that there is none.
+skills/retro/SKILL.md|Pass on its report in one message|shows a worktree on the branch `chore/retro-<feature>-check`
+skills/retro/SKILL.md|Pass on its report in one message|remove it with `git worktree remove <path>`, never with `--force`, and say so when that fails
+agents/verifier.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/blast-radius/SKILL.md|`${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md` says what the names in it mean here
+agents/verifier.md|When nothing in the diff runs|because it changes only text such as docs, rules or agent files
+agents/verifier.md|When nothing in the diff runs|the `Blast radius:` line reads `not applicable` with that reason, and nothing goes under `Gaps`
+agents/verifier.md|Blast radius: <|the one fact
+agents/verifier.md|Blast radius: <|or not applicable and why
+agents/verifier.md|Boot and smoke.|When the repo has a verification skill
+agents/verifier.md|When the repo has a verification skill|its launch command for the one `AGENTS.md` names, also when `AGENTS.md` names none
+agents/builder.md|After the first file is written|run `git check-ignore -q .claude/skills/verify-<app>/SKILL.md`
+agents/builder.md|If that is the repo's own `.gitignore`|add the lines `!.claude/skills/`, `.claude/skills/*` and `!.claude/skills/verify-*/` at its end, in this order
+agents/builder.md|A rule in any other file|A rule in any other file is a blocker.
+agents/builder.md|A rule in any other file|So is an exit 0 after the lines were added, and then you take the three lines out again.
+agents/builder.md|After the last file is written|run `git status --porcelain --ignored --untracked-files=all .claude/skills/verify-<app>/`
+agents/builder.md|After the last file is written|A line that starts with `!!` names a file another ignore rule still hides
+agents/builder.md|After the last file is written|rename it or move it inside the skill's folder until no such line is left
+agents/builder.md|Verification skill.|Call a helper script of the skill with `bash <script>`
+agents/builder.md|Verification skill.|Never add the files with `git add -f`.
+references/plan-template.md|A verification skill comes first|When the spec's Acceptance names a state to look at in the running app
+skills/feature/SKILL.md|${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/architect/SKILL.md|in the session and not in a file
+EOF
+for file in agents/retro.md skills/retro/SKILL.md; do  # a strict reader of the frontmatter takes ": " as a second key
+  check "wiring: the description of $file is one plain value" plain "$(sed -n 's/^description: //p' "$PLUGIN/$file" | awk '{ print (/: /) ? "a colon and a space" : "plain" }')"
+done
+
+while IFS='|' read -r file words; do holds "kept: $file says: $words" "$REPO/$file" "$words"; done <<'EOF'
+claude/rules/typescript.md|read `~/Code/kitsune/claude/plugins/kitsune/references/pstack/skills/typescript-best-practices/SKILL.md`
+claude/rules/typescript.md|Before the first edit of a TypeScript file, in a session and in a pipeline run alike, read
+claude/rules/typescript.md|and `references/patterns.md` in its folder for the examples
+claude/rules/typescript.md|The bullets above, the project's lint and its `AGENTS.md` outrank it.
+claude/rules/docs.md|skills/verify-<app>/
+claude/CLAUDE.md|.claude/skills/verify-<app>/
+EOF
+check "kept: the TypeScript rule opens with its path filter" "--- paths:" "$(head -2 "$REPO/claude/rules/typescript.md" | paste -sd ' ' -)"
+IGNORE="$REPO/bootstrap/git/gitignore"
+while IFS= read -r line; do check "kept: the ignore template has the line $line" 1 "$(grep -cxF -e "$line" "$IGNORE")"; done <<'EOF'
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify-*/
+EOF
+git init -q "$T/ignore"; cp "$IGNORE" "$T/ignore/.gitignore"
+while read -r want path; do  # git check-ignore exits 1 for a path git sees, 0 for one it ignores
+  mkdir -p "$T/ignore/$(dirname "$path")"; echo x > "$T/ignore/$path"
+  git -C "$T/ignore" check-ignore -q "$path"; check "kept: the ignore template on $path" "$want" "$?"
+done <<'EOF'
+1 .claude/skills/verify-app/SKILL.md
+1 .claude/skills/verify-app/features/README.md
+0 .claude/skills/other/SKILL.md
+0 .claude/settings.local.json
+1 .claude/settings.json
+0 .claude/agents/a.md
+0 .claude/CLAUDE.md
+EOF
 
 # ── check: a copied file that is not upstream's ──
 fresh; swap 's/text/test/' "$D/$P1"; run_check

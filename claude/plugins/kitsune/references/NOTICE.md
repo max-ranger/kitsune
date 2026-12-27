@@ -39,8 +39,10 @@ The skills in `../skills/` are our own; these files are the reference material t
 - The 24 principle files, the benchmark checklist and the licence file, as byte copies under `references/pstack/`. `references/pstack/manifest.txt` pins each one to its git blob id.
 - Lines 15 and 31 to 72 of `pstack/skills/poteto-mode/SKILL.md`, unchanged between marker lines in `claude/rules/principles.md`. The manifest pins them by sha256.
 - These playbooks, taken on 2026-12-24, as byte copies under `references/pstack/skills/poteto-mode/playbooks/`, each pinned by the manifest: `authoring-a-skill.md`, `autonomous-run.md`, `bug-fix.md`, `feature.md`, `hillclimb.md`, `investigation.md`, `multi-phase-plan.md`, `pause-safely.md`, `perf-issue.md`, `prototype.md`, `refactoring.md`, `runtime-forensics.md`, `session-pickup.md`, `trace-forensics.md`, `visual-parity.md`.
+- These skills, taken on 2026-12-26, as byte copies under `references/pstack/skills/`, each pinned by the manifest: `architect`, `blast-radius`, `bro`, `correct`, `create-verification-skill` with the three files of its `references/feature-map-example/`, `figure-it-out`, `in-your-own-words`, `interrogate`, `ketchup`, `maintain-verification-skill`, `tdd`, `typescript-best-practices` with its `references/patterns.md`, `why`.
+- Upstream's page for Claude Code, `docs/harness/claude-code.md`, taken on 2026-12-26 as a byte copy under `references/pstack/docs/harness/`, pinned by the manifest.
 - Idea only, no text: the pipeline's fix check. Step 4 of `pstack/skills/poteto-mode/playbooks/autopilot-full.md` verifies in full once and sends a single verifier after a small fix.
-- Kitsune's own text about the playbooks, not upstream's: `references/pstack-names.md` says what the names in them mean here, and `claude/rules/pstack-playbooks.md` says which playbook fits which work.
+- Kitsune's own text about the playbooks and the skills, not upstream's: `references/pstack-names.md` says what the names in them mean here, `claude/rules/pstack-playbooks.md` says which playbook fits which work, and `claude/rules/pstack-skills.md` says which skill fits which work.
 
 Not taken, with the reason:
 
@@ -48,18 +50,32 @@ Not taken, with the reason:
 - `shipping` and `autopilot-full`: they merge, and Max merges.
 - `autopilot-stack`: it stops before the merge, but it is the run of `autopilot-full`, which is not taken: Cursor cloud agents that each own one pull request and babysit it. Kitsune's pipeline is that run here, and it ends at one published pull request.
 - `eval`: a judge from another vendor.
-- `opening-a-pr`: the third take from pstack, its skills and its PR template, decides on it.
+- `opening-a-pr`: it waits for the follow-up on the pull request text, with the skills `unslop` and `technical-writing`.
 - `worktree-cleanup`: it needs pstack's audit program and Cursor's folders, and the mod cleans up after a merge.
-- Upstream's `pstack/docs/harness/claude-code.md`: it has entries for some of the names the playbooks use, and it maps to pstack skills Kitsune does not have. The third take can take it with the skills.
 - Lines 106 to 110 of `pstack/skills/poteto-mode/SKILL.md`, which route to a playbook: the index rule does that in Kitsune's words, for the playbooks taken.
+- `arena`: competing builders and a judge that must come from another vendor.
+- `show-me-your-work`: `rulings.md` is the trail here, one of the skill's sections asks a model of another vendor to review the trail, and it ships a shell script.
+- `reflect`: its input is the session transcript, which the retro agent never sees, and the retain hook already mines each turn into the brain.
+- `how`: the Explore agent does this, and `references/pstack-names.md` has a row for it.
+- `swarm`: the Agent tool fans out in a session, and a pipeline agent starts no subagent.
+- `no-comments`: it spawns pstack's own `comment-sicko` agent.
+- `no-prose`: it prunes text through the `eval` playbook, which rests on a judge from another vendor.
+- `recall`: the brain's session notes and its hooks rebuild context.
+- `reframe`, `sharpen`, `teach`: prompts a person types, which no work state calls.
+- `automate-me`: `claude/CLAUDE.md`, the rules and the brain's `me` space are that.
+- `setup-pstack`: `references/model-routing.md` and the agent files name the models.
+- `poteto-help`: help pages for pstack's own commands.
+- `make-bot-ui`, `ketchup-video`: another product, and video tooling.
+- `create-formal-verification-skill`, `maintain-formal-verification-skill`, `statechart`: model checking, with programs that are never copied as text.
+- `setup-benny`, `triage-issue-reports`, `reproduce-and-fix-issues`: Cursor Automations for an issue tracker.
 
 A re-sync is done on purpose, in this order. Commands run from the repo root:
 
 1. Review the new upstream commit and fetch it into a local clone.
 2. Write the manifest anew: the commit, the blob ids from `git ls-tree` and the sha256 of the two blocks.
-3. Bring the lines in `claude/plugins/kitsune/tests/vendor-pstack.test.sh` that call `pinned` in step with the new manifest. They write out the commit, the licence file, the benchmark checklist, the two blocks and each playbook. Bring the test's set of pointers the copied playbooks hold among themselves (`AMONG`) and its list of playbook names, each with words of its index line, in step too.
+3. Bring the lines in `claude/plugins/kitsune/tests/vendor-pstack.test.sh` that call `pinned` in step with the new manifest. They write out the commit, the licence file, the benchmark checklist, the two blocks, each playbook, each copied skill file and upstream's page. Bring the test's set of pointers the copied playbooks hold among themselves (`AMONG`) and its lists of playbook names and of skill names, each with words of its index line, in step too.
 4. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh copy <clone>`. It never fetches. Delete by hand a copy whose line left the manifest, and its folder when the manifest names no other file in it.
-5. Bring the index in `claude/rules/pstack-playbooks.md` and the table in `references/pstack-names.md` in step with the playbooks the manifest names, and with the names they use.
+5. Bring the index in `claude/rules/pstack-playbooks.md` and the table in `references/pstack-names.md` in step with the playbooks the manifest names, and with the names they use. Bring the index in `claude/rules/pstack-skills.md`, and the rows and the last section of `references/pstack-names.md`, in step with the skills the manifest names and with the names they use.
 6. Cut the two blocks into `claude/rules/principles.md` anew with `git show` and `sed -n`, and bring their marker lines in step with the manifest.
 7. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check`.
 
