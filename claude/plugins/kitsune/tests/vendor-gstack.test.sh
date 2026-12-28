@@ -213,7 +213,8 @@ A fault that two reports of a pass name, the same cause in the same file, is one
 An item from a reader names that reader.
 Readers. A reader reads the change against one of gstack's review texts, byte copies under `${CLAUDE_PLUGIN_ROOT}/references/gstack/review/`.
 Its brief starts with `Part: reader`, and its second line is `Text: <path>` with the path of its text written out.
-Pick the readers before the first pass from two commands run in the top folder of the working tree that holds the change: `git diff --numstat --no-renames --merge-base <base branch>` lists the files changed since the branch left the base, with their added and deleted lines, and `git ls-files --others --exclude-standard -z | xargs -0 -r -n 1 git diff --no-index --numstat -- /dev/null` lists the files git does not track yet, each with its lines as added.
+Pick the readers before the first pass from two commands run in the top folder of the working tree that holds the change: `git diff --numstat --no-renames --merge-base origin/<base branch>` lists the files changed since the branch left the base branch as origin has it, with their added and deleted lines, and `git ls-files --others --exclude-standard -z | xargs -0 -r -n 1 git diff --no-index --numstat -- /dev/null` lists the files git does not track yet, each with its lines as added.
+When the first command fails, as it does in a repo that knows no such branch on origin, run it once more with `<base branch>` in place of `origin/<base branch>`, and only a failure of that run is a failed command.
 The exit code of the second command says nothing, because it is not 0 also when it worked: read what it prints, one line with counts for each file it could count.
 In what the second command prints, a `fatal:` line that names a file of the change is a count that failed for that file alone.
 Any other `fatal:` line, such as one that names git's own index, means that `git ls-files` itself failed.
