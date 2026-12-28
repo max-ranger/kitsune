@@ -1,6 +1,7 @@
 #!/bin/bash
-# Checks the byte copies of pstack's files in references/pstack against the pin in its manifest.txt,
-# and copies them out of a local clone of https://github.com/cursor/plugins.
+# Checks the byte copies of a pinned source against the pin in their folder's manifest.txt, and copies them out
+# of a local clone of that source. The source is pstack by default: its files in references/pstack, from
+# https://github.com/cursor/plugins. A manifest with a line `source <word>` names another one.
 #   bash scripts/vendor-pstack.sh check [<dest> [<rule file>]]
 #   bash scripts/vendor-pstack.sh copy <clone> [<dest>]
 # Exit 0 when everything agrees, 1 for a finding with the reason on stderr, 2 for a wrong call.
@@ -43,6 +44,7 @@ MANIFEST="$DEST/manifest.txt"
 
 # ── the manifest: every line is read and judged before any other file is touched ──
 COMMIT=''; COMMITS=0
+SOURCE=pstack; SOURCES=0  # the source's word, which its marker lines carry
 IDS=(); PATHS=(); FILES=0
 SUMS=(); BLOCKS=(); SPANS=0
 path_ok() {
@@ -50,7 +52,7 @@ path_ok() {
   [[ $1 =~ ^[A-Za-z0-9._/-]+$ ]]
 }
 read_manifest() {
-  local line n=0 a_commit='^commit ([0-9a-f]{40})$' a_blob='^blob ([0-9a-f]{40}) (.+)$' a_sum='^sha256 ([0-9a-f]{64}) (.+) ([0-9]+(-[0-9]+)?)$'
+  local line n=0 a_source='^source ([a-z][a-z0-9]*)$' a_commit='^commit ([0-9a-f]{40})$' a_blob='^blob ([0-9a-f]{40}) (.+)$' a_sum='^sha256 ([0-9a-f]{64}) (.+) ([0-9]+(-[0-9]+)?)$'
   # Asked here, because a manifest the loop below cannot open would read as one without a commit line.
   { [ -f "$MANIFEST" ] && [ -r "$MANIFEST" ]; } || { bad "$MANIFEST" "is missing or cannot be read"; return; }
   while IFS= read -r line || [ -n "$line" ]; do
@@ -58,6 +60,8 @@ read_manifest() {
     case "$line" in '#'*) continue ;; esac
     if [[ $line =~ $a_commit ]]; then
       COMMIT=${BASH_REMATCH[1]}; COMMITS=$((COMMITS + 1)); continue
+    elif [[ $line =~ $a_source ]]; then
+      SOURCE=${BASH_REMATCH[1]}; SOURCES=$((SOURCES + 1)); continue
     elif [[ $line =~ $a_blob ]]; then
       IDS[FILES]=${BASH_REMATCH[1]}; PATHS[FILES]=${BASH_REMATCH[2]}; FILES=$((FILES + 1))
     elif [[ $line =~ $a_sum ]]; then
@@ -68,6 +72,7 @@ read_manifest() {
     path_ok "${BASH_REMATCH[2]}" || bad "$line" "names a path that is not allowed (line $n)"
   done < "$MANIFEST"
   [ "$COMMITS" -eq 1 ] || bad "$MANIFEST" "needs one commit line and has $COMMITS"
+  [ "$SOURCES" -le 1 ] || bad "$MANIFEST" "may hold one source line and has $SOURCES"
 }
 
 # The id of a file's raw bytes. Without the flag the repo's attributes give other line endings the same id.
@@ -117,9 +122,9 @@ check_files() {
 # block "<path> <lines>": the lines of the rule file between that block's marker lines, or exit 1.
 block() {
   local begin end
-  begin=$(grep -nxF -e "<!-- pstack:begin $1 -->" "$RULE" | cut -d: -f1)
+  begin=$(grep -nxF -e "<!-- $SOURCE:begin $1 -->" "$RULE" | cut -d: -f1)
   [[ $begin =~ ^[0-9]+$ ]] || return 1
-  end=$(awk -v b="$begin" 'NR > b && $0 == "<!-- pstack:end -->" { print NR; exit }' "$RULE")
+  end=$(awk -v b="$begin" -v e="<!-- $SOURCE:end -->" 'NR > b && $0 == e { print NR; exit }' "$RULE")
   [ -n "$end" ] && [ "$end" -gt $((begin + 1)) ] || return 1
   sed -n "$((begin + 1)),$((end - 1))p" "$RULE"
 }
@@ -142,9 +147,10 @@ check_index() {
   # Every begin marker needs its sha256 line, or its block is text nobody compares.
   if [ -f "$RULE" ] && [ -r "$RULE" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in *pstack:begin*) ;; *) continue ;; esac
-      for ((i = 0; i < SPANS; i++)); do [ "$line" = "<!-- pstack:begin ${BLOCKS[i]} -->" ] && continue 2; done
-      line=${line#*pstack:begin }
+      # At a boundary: the marker of a longer word that ends in this one is another source's.
+      case "$line" in "$SOURCE:begin"* | *[!a-z0-9]"$SOURCE:begin"*) ;; *) continue ;; esac
+      for ((i = 0; i < SPANS; i++)); do [ "$line" = "<!-- $SOURCE:begin ${BLOCKS[i]} -->" ] && continue 2; done
+      line=${line#*"$SOURCE:begin "}
       bad "${line% -->}" "is a marked block that no sha256 line pins"
     done < "$RULE"
   fi
@@ -154,8 +160,9 @@ check_index() {
     text=${text%.}
     [ "$(printf '%s' "$text" | shasum -a 256 | cut -d' ' -f1)" = "${SUMS[i]}" ] || bad "${BLOCKS[i]}" "differs from upstream's lines in the rule file"
     # Through a pipe: a here-string is a temporary file in this bash, and the check writes no file.
-    read_entries < <(printf '%s\n' "$text")
+    [ "$SOURCE" != pstack ] || read_entries < <(printf '%s\n' "$text")
   done
+  [ "$SOURCE" = pstack ] || return  # only pstack has an index of principles
   for ((i = 0; i < COUNT; i++)); do
     for ((j = 0; j < FILES; j++)); do [ "${PATHS[j]}" = "skills/${ENTRIES[i]}/SKILL.md" ] && continue 2; done
     bad "${ENTRIES[i]}" "is named by the index and has no folder"
@@ -189,12 +196,12 @@ copy_files() {
   git -C "$CLONE" cat-file -e "$COMMIT^{commit}" || { bad "$CLONE" "does not hold the commit $COMMIT"; return; }
   for ((i = 0; i < FILES; i++)); do
     path=${PATHS[i]}
-    entry=$(git -C "$CLONE" ls-tree --full-tree "$COMMIT" -- "pstack/$path")
+    entry=$(git -C "$CLONE" ls-tree --full-tree "$COMMIT" -- "$ROOT$path")
     case "$entry" in
-      "100644 blob ${IDS[i]}"$'\t'"pstack/$path" | "100755 blob ${IDS[i]}"$'\t'"pstack/$path")
+      "100644 blob ${IDS[i]}"$'\t'"$ROOT$path" | "100755 blob ${IDS[i]}"$'\t'"$ROOT$path")
         target_ok "$path" || bad "$path" "has a link or a folder in its place here" ;;
       # A link is a blob too, and writing it would leave a file that holds the link's target.
-      *" blob ${IDS[i]}"$'\t'"pstack/$path") bad "$path" "is no plain file in upstream's tree" ;;
+      *" blob ${IDS[i]}"$'\t'"$ROOT$path") bad "$path" "is no plain file in upstream's tree" ;;
       *) bad "$path" "has another id in upstream's tree, or is not in it" ;;
     esac
   done
@@ -225,6 +232,8 @@ copy_files() {
 
 read_manifest
 [ "$RC" -eq 0 ] || exit 1
+ROOT=''  # the folder of upstream's tree the manifest's paths sit in
+[ "$SOURCE" != pstack ] || ROOT=pstack/
 case "$CMD" in
   check) check_files; check_index ;;
   copy) copy_files ;;

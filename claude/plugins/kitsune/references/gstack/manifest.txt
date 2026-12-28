@@ -1,0 +1,19 @@
+# gstack, https://github.com/garrytan/gstack (MIT). The pin of the byte copies in this folder.
+# source: the word of this source. Its paths are read from the root of upstream's tree, and its marker lines carry the word.
+# commit: the upstream commit every line below was read at.
+# blob <git blob id> <path>: a file upstream, copied to the same path in this folder.
+# sha256 <hash> <path> <lines>: lines of a file upstream, copied into references/gstack-names.md.
+source gstack
+commit aedf1bd580711cb44749fab1b477ae25319d0e73
+blob 35029511144443297cad2d26e4bac17d0e352f93 LICENSE
+blob 674cd21dfbd874a361f29fa81947bc00bdd50d9b review/checklist.md
+blob 116d6412fe8a1d24a83a9887c982c8ec69c525e6 review/specialists/api-contract.md
+blob 6ded930b9dec7103e6439583341a946bafa2af99 review/specialists/cross-cutting.md
+blob 6c1c2f8848dc53ae632d19a48c5cca4e05b497af review/specialists/data-migration.md
+blob 612aa285d69a3c73da37e766a8da6de489c41a6d review/specialists/performance.md
+blob 0b29231466fcd277a33033666f8b1f64ec9aa3f2 review/specialists/reliability.md
+blob c3824766a8746fcd50d3eb0aff0d0848cb89dfaf review/specialists/security.md
+blob 3fe247af257e310e381aa4ccd0847fdeb5acd66f review/specialists/targeted.md
+blob 5fb6f8c87eed52c3e8a1d52717c74a28faab69c1 review/specialists/testing.md
+sha256 002e038032021cd1e801cdc2aeed7d3f38d25c85594073c3b71f8794c8bf23aa ship/sections/review-army.md 22-67
+sha256 08a06d0bfb5ccc55295b934809a0f4bda3e071d25e5f1402c953cbf62418098f review/sections/full-workflow.md 516-518
