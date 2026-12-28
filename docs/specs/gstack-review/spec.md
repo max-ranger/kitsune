@@ -99,6 +99,8 @@ Words used below. A **reader** is a reviewer agent that reads the change against
 - R62 The `Checked` section has a line for the readers: each reader that ran with the count of its main-list findings, the count of appendix findings, each chosen reader the cap left out, and each reader that did not report.
 - R63 In a first pass without a reader the line says that none ran and why.
 - R79 The orchestrator picks the readers from the files changed since the branch left the base and the files git does not track yet, without the feature's spec folder. It reads no diff for the pick.
+- R95 The first command of the pick compares against the base branch as origin has it.
+- R96 When the first command of the pick fails against origin's base branch, it is run once more against the local base branch, and only a failure of that run is a failed command.
 - R80 Markdown, plain text, a file under `docs/`, a licence file, a lockfile, a generated file and a byte copy under a `references/` folder are no code files for the pick.
 - R81 A binary file adds no changed lines, and a code file git does not track yet adds every line it has.
 - R82 A path word matches whatever its case.
@@ -116,7 +118,7 @@ Words used below. A **reader** is a reviewer agent that reads the change against
 - R68 The model routing table has a row for a reader: `opus` at `high`.
 - R69 The committed catalogue matches the reviewer's new description.
 - R70 `AGENTS.md` names the new suite among the commands and names gstack's copies in its line about vendored text.
-- R71 The plugin's version is `4.14.0`.
+- R71 The plugin's version is `4.14.1`.
 - R72 `test.sh` runs the new suite.
 - R86 The pull request text names the one run of the readers on this take's own change: which readers ran and what each report showed.
 - R92 The notice file's section on gstack says that the pin is the commit the take was read at, which files upstream changed after it, that a later commit still holds all ten files, and that the later versions were not read.
@@ -203,7 +205,7 @@ Each requirement is proven at the highest seam that reaches it.
 
 - R1 to R6, R19 and R20: the new suite runs the vendoring script's `check` on the repo's own files and compares the manifest's lines with the pins written out in the suite.
 - R7 to R18: the new suite calls the script's two commands on a small upstream repository and target it builds itself, and reads the exit code, the one reason line and the files written. R18 is also the existing pstack suite, which passes with no case changed.
-- R21 to R63, R73 to R85, R87 to R91, R93 and R94: the texts an agent reads. The new suite checks that the file each requirement names holds its sentence, the way the pstack suite checks wired text. For R94 it compares the texts in the readers table with the files the manifest pins under `review/`. No test can run a model, so these checks prove that the instruction is there, not that an agent follows it.
+- R21 to R63, R73 to R85, R87 to R91 and R93 to R96: the texts an agent reads. The new suite checks that the file each requirement names holds its sentence, the way the pstack suite checks wired text. For R94 it compares the texts in the readers table with the files the manifest pins under `review/`. No test can run a model, so these checks prove that the instruction is there, not that an agent follows it.
 - R23 to R41 and R73 to R78, as behaviour, once: the session that runs this take's pipeline starts the readers the table picks for this take's own change and checks each report for the first line, the quoted lines, the confidence numbers and the last line. The pull request names that run and what it showed, which is R86.
 - R64 to R72 and R92: the new suite for the notice, the README, the routing table, `AGENTS.md` and `test.sh`, `scripts/catalogue.sh --check` for the catalogue, and a `grep` of `plugin.json` for the version.
 - The whole: `bash test.sh` is green on the shipped commit.

@@ -57,7 +57,7 @@ The engine fills `${CLAUDE_PLUGIN_ROOT}` in agent files and skill files only. Th
    - Consumes: the names file's path and its headings.
    - Produces: `Part: reader` and its report form, which step 6 names.
 6. The pipeline skill, as the section The first pass says.
-   - Requirements: R42 to R63, R79 to R85, R87, R88, R94.
+   - Requirements: R42 to R63, R79 to R85, R87, R88, R94, R95, R96.
    - Consumes: step 5's first line, its `Text:` and `Classes:` lines, its `Reader:` line and its appendix.
    - Produces: the first pass with readers.
 7. The records, as the section The records says: the notice file, the routing table, the README, `AGENTS.md`, the version, then `bash P/scripts/catalogue.sh` for the catalogue.
@@ -219,7 +219,7 @@ A fault that two reports of a pass name, the same cause in the same file, is one
 A new block stands after the numbered stages and before the line "What a pass leaves open:":
 
 ```markdown
-Readers. A reader reads the change against one of gstack's review texts, byte copies under `${CLAUDE_PLUGIN_ROOT}/references/gstack/review/`. Its brief starts with `Part: reader`, and its second line is `Text: <path>` with the path of its text written out. Pick the readers before the first pass from two commands run in the top folder of the working tree that holds the change: `git diff --numstat --no-renames --merge-base <base branch>` lists the files changed since the branch left the base, with their added and deleted lines, and `git ls-files --others --exclude-standard -z | xargs -0 -r -n 1 git diff --no-index --numstat -- /dev/null` lists the files git does not track yet, each with its lines as added. The exit code of the second command says nothing, because it is not 0 also when it worked: read what it prints, one line with counts for each file it could count. In what the second command prints, a `fatal:` line that names a file of the change is a count that failed for that file alone. Any other `fatal:` line, such as one that names git's own index, means that `git ls-files` itself failed. A file whose counts are `-` is binary and adds no lines. Leave out `docs/specs/<feature>/`. A code file is a changed file that a program runs or reads as code or configuration: Markdown, plain text, a file under `docs/`, a licence file, a lockfile, a generated file and a byte copy under a `references/` folder are none. The changed lines are the added and the deleted lines of the code files, plus every line of a code file git does not track yet. A path word matches when it is part of a code file's path, whatever its case. You pick by the table and read no diff for it.
+Readers. A reader reads the change against one of gstack's review texts, byte copies under `${CLAUDE_PLUGIN_ROOT}/references/gstack/review/`. Its brief starts with `Part: reader`, and its second line is `Text: <path>` with the path of its text written out. Pick the readers before the first pass from two commands run in the top folder of the working tree that holds the change: `git diff --numstat --no-renames --merge-base refs/remotes/origin/<base branch>` lists the files changed since the branch left the base branch as origin has it, with their added and deleted lines, and `git ls-files --others --exclude-standard -z | xargs -0 -r -n 1 git diff --no-index --numstat -- /dev/null` lists the files git does not track yet, each with its lines as added. When the first command fails, as it does in a repo that knows no such branch on origin, run it once more with `<base branch>` in place of `refs/remotes/origin/<base branch>`, and only a failure of that run is a failed command. The exit code of the second command says nothing, because it is not 0 also when it worked: read what it prints, one line with counts for each file it could count. In what the second command prints, a `fatal:` line that names a file of the change is a count that failed for that file alone. Any other `fatal:` line, such as one that names git's own index, means that `git ls-files` itself failed. A file whose counts are `-` is binary and adds no lines. Leave out `docs/specs/<feature>/`. A code file is a changed file that a program runs or reads as code or configuration: Markdown, plain text, a file under `docs/`, a licence file, a lockfile, a generated file and a byte copy under a `references/` folder are none. The changed lines are the added and the deleted lines of the code files, plus every line of a code file git does not track yet. A path word matches when it is part of a code file's path, whatever its case. You pick by the table and read no diff for it.
 
 | Reader | Text | Chosen when |
 |---|---|---|
@@ -340,7 +340,7 @@ bash claude/plugins/kitsune/tests/vendor-gstack.test.sh # the vendoring script o
 The same holds for gstack's review texts and `references/gstack/manifest.txt`, with `references/gstack` as the last argument of `copy`.
 ```
 
-`P/.claude-plugin/plugin.json`: `"version": "4.14.0"`.
+`P/.claude-plugin/plugin.json`: `"version": "4.14.1"`.
 
 `P/references/catalogue.md`: run `bash P/scripts/catalogue.sh`, never edit it by hand.
 
@@ -364,7 +364,7 @@ All in `T`, run by `bash test.sh`. `T` builds a git repository that stands in fo
 - d, the repo's own files: `check` on `P/references/gstack` with the names file exits 0 with nothing on stderr (R5, R6, R19). `check` with no argument exits 0 (R20). One `pinned` line per manifest line that is no comment, the whole line: the source, the commit, ten blobs, two ranges, and the counts 10 and 2 (R1 to R4).
 - e, the names file: one check for each of the thirteen rows of its table with words of both cells, the sentence that it holds over the texts, the sentence on what the copies were written for, the two sentences that say where the blocks come from, the two marker lines, the three sentences on the block's display words, the sentence that the reader part holds over the block, and the sentence on a claim that something is safe (R21, R22, R76, R78, R89 to R91, R93).
 - f, the reader part: `holds` on `P/agents/reviewer.md` for the words of each sentence the requirements R23 to R41 and R73 to R77 name.
-- g, the first pass: `holds` on `P/skills/pipeline/SKILL.md` for the words of each sentence the requirements R42 to R63, R79 to R85, R87 and R88 name, one check per row of the table with the reader, its text and its words, one for the order of the rows, and one that compares the table's texts with the manifest (R94).
+- g, the first pass: `holds` on `P/skills/pipeline/SKILL.md` for the words of each sentence the requirements R42 to R63, R79 to R85, R87, R88, R95 and R96 name, one check per row of the table with the reader, its text and its words, one for the order of the rows, and one that compares the table's texts with the manifest (R94).
 - h, the records: `holds` on the notice file, the README, the routing table, `AGENTS.md` and `test.sh` (R64 to R68, R70, R72, R92). R69 is not in `T`: `bash P/scripts/catalogue.sh --check`, which `test.sh` already runs, proves it. R71 is not in `T`, because a check on the version would fail at the next bump: a `grep` of `plugin.json` proves it. R86 is not in `T` either: the pull request text proves it.
 - R18: `TP` itself, every case, with no change to the file.
 
@@ -460,7 +460,7 @@ Mutation check before the suite is done, by hand, each undone after it: remove t
 | R68 | `T` | records: the routing row |
 | R69 | none | acceptance step: `bash claude/plugins/kitsune/scripts/catalogue.sh --check` exits 0 |
 | R70 | `T` | records: the command line and the sentence in `AGENTS.md` |
-| R71 | none | acceptance step: `grep '"version": "4.14.0"' claude/plugins/kitsune/.claude-plugin/plugin.json` |
+| R71 | none | acceptance step: `grep '"version": "4.14.1"' claude/plugins/kitsune/.claude-plugin/plugin.json` |
 | R72 | `T` | records: the line in `test.sh` |
 | R73 | `T` | reader part: List the files of the real change as the code part does |
 | R74 | `T` | reader part: section by section against the lines the change wrote |
@@ -484,3 +484,5 @@ Mutation check before the suite is done, by hand, each undone after it: remove t
 | R92 | `T` | records, the notice: the commit the take was read at, the three files changed after it, still holds all ten, the later versions were not read |
 | R93 | `T` | names file: the same row, only when no other check of the section has a subject |
 | R94 | `T` | first pass: the table's texts are the manifest's review texts |
+| R95 | `T` | first pass: `--merge-base refs/remotes/origin/<base branch>`, since the branch left the base branch as origin has it |
+| R96 | `T` | first pass: When the first command fails, run it once more with `<base branch>` in place of `refs/remotes/origin/<base branch>`, only a failure of that run is a failed command |
