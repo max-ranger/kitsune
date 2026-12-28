@@ -79,6 +79,41 @@ A re-sync is done on purpose, in this order. Commands run from the repo root:
 6. Cut the two blocks into `claude/rules/principles.md` anew with `git show` and `sed -n`, and bring their marker lines in step with the manifest.
 7. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check`.
 
+## Byte copies of gstack (2026-12-27)
+
+**garrytan/gstack** (https://github.com/garrytan/gstack) at commit `aedf1bd580711cb44749fab1b477ae25319d0e73`. MIT, Copyright (c) 2026 Garry Tan. The licence text is `gstack/LICENSE` in this folder. This is the commit the take was read at. Upstream changed three of the ten files after it (`review/checklist.md`, `review/specialists/cross-cutting.md` and `review/specialists/security.md`) and both files of the pinned ranges. `1c8954f6b92afb38152d7b68f0cbca206bda1092` of 2026-12-23, 68 commits later, still holds all ten, and the commits after it delete most of them by 2026-12-25. The later versions were not read for this take. Taken:
+
+- `review/checklist.md` and eight texts under `review/specialists/` (`testing`, `security`, `reliability`, `targeted`, `api-contract`, `data-migration`, `performance`, `cross-cutting`), as byte copies under `references/gstack/`. `references/gstack/manifest.txt` pins each one to its git blob id.
+- Lines 22 to 67 of `ship/sections/review-army.md` and lines 516 to 518 of `review/sections/full-workflow.md`, unchanged between marker lines in `references/gstack-names.md`. The manifest pins them by sha256.
+- Kitsune's own text, not upstream's: the rest of `references/gstack-names.md`, which says what in the copies does not hold here, the part `Part: reader` of `agents/reviewer.md`, and the table in `skills/pipeline/SKILL.md` that picks the readers. Picking a reader by the changed paths is upstream's idea, from lines 66 to 76 of `review/sections/review-army.md`.
+- Ideas only, no text, from lines 94 to 152 of `review/sections/review-army.md`: a reader reads its text by path, no finding is a full result, and a fault that shows in another file names the changed line.
+- gstack's own notice credits tstack (https://github.com/t3dotgg/tstack, MIT, Copyright Theo Browne) for ideas in `review/checklist.md`, the three severity words and two stop rules. By that notice no sentence of tstack is in the file.
+
+Not taken, with the reason:
+
+- Lines 13 to 20 of `ship/sections/review-army.md`, `docs/review-policy.md` and lines 196 to 215 of `review/sections/review-army.md`: they let a bounded bug ship and ask for four gates before a finding blocks. Max decided the other way. `references/gstack-names.md` names the same rule inside the copied files as not holding.
+- `review/gate-integrity.md`: the checklist has its own section on gates, this file is written around gstack's own commands and programs, such as `/ship` and `gstack-gate-diff`, and it is adapted from a skill of a third party whose licence was not read.
+- The text of lines 94 to 152 of `review/sections/review-army.md`: the prompt of gstack's own dispatcher, with JSON output and a learnings program.
+- The specialist texts `maintainability` and `simplification`: upstream runs both as advice only, the builder's simplify pass does that job, and advice becomes nits that a fix round must close.
+- The specialist text `state-machines`: it covers proposal, hold and approval records only, and its output is a matrix that a gstack program checks.
+- The specialist text `testing-reliability`: a shorter text for upstream's light review. Its eight categories are among the ten of `testing`, which is taken.
+- Lines 58 to 170 and 188 to 237 of `ship/sections/plan-completion.md`: the reviewer's spec part checks every requirement, the plan and the test table, and the second range compares with a committed baseline that a pipeline run does not have before the ship.
+- Lines 175 to 193 of `review/sections/plan-completion.md`: they look for the reason of a missing item in the branch's commits, which a pipeline run does not have before the ship.
+- Lines 10 to 43 of `review/sections/shared-code-reuse.md`: a rubric for extraction advice, which belongs to the two advice texts that were left, and it names a gstack program.
+- Lines 119 to 126 of `review/sections/edge-case-audit.md`: one paragraph built around the rule that a finding needs concrete harm. The `cross-cutting` text is upstream's reader without a checklist.
+- Every program and helper of gstack's, and its reviewer on a second model.
+
+The removal rule, counted per reader: after three pipeline runs in which that reader ran, it is unwired when no fix round closed a finding of its own, and its row leaves the table in `skills/pipeline/SKILL.md`. A reader the cap left out of a run has not run in it. After three runs in which any reader ran, every reader is unwired and the copies go when the readers together reported nothing that a fix round closed and that no other agent of the first pass had.
+
+A re-sync is done on purpose, in this order. Commands run from the repo root:
+
+1. Review the new upstream commit and fetch it into a local clone. Run nothing from the clone.
+2. Write `references/gstack/manifest.txt` anew: the `source gstack` line, the commit, the blob ids from `git ls-tree` and the sha256 of the two ranges.
+3. Bring every place that repeats the pin in step with the new manifest: in this section the commit, the sentences about later upstream versions and the bullet with the two line ranges, the credit line for gstack in `README.md`, and every line of `claude/plugins/kitsune/tests/vendor-gstack.test.sh` that quotes a line of the manifest, a line of this section, a marker line of `references/gstack-names.md` or that credit line. When a file joined or left the manifest, bring in step what names or counts the files too: the first bullet of this section, the count of specialist texts in `references/gstack-names.md` and in `README.md`, the rows of the readers table in `skills/pipeline/SKILL.md`, and the suite's lines that quote them.
+4. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh copy <clone> claude/plugins/kitsune/references/gstack`. It never fetches. Delete by hand a copy whose line left the manifest.
+5. Cut the two ranges into `references/gstack-names.md` anew with `git show` and `sed -n`, bring their marker lines in step with the manifest, and read the copied texts again for sentences the table in that file must name.
+6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check claude/plugins/kitsune/references/gstack claude/plugins/kitsune/references/gstack-names.md`.
+
 ## Ideas only, no vendored text
 
 Rewritten in our own words, so there is no pin to bump. The commit is the state last read, for the next review.
@@ -86,7 +121,7 @@ Rewritten in our own words, so there is no pin to bump. The commit is the state 
 - **ayghri/i-have-adhd** (MIT), `658a9d0ff51e087300d864d8fa3569426337f997` (v0.5.0, 2026-12-10, unchanged on 2026-12-20): `rules/output.md`, and the no-idioms clause in `rules/writing.md` (2026-11-10).
 - **blader/humanizer** (MIT), `772ddef05eaca885ea74a24eb3ff56c96a200a3b` (v5.0.2, 2026-12-20): `rules/writing.md`, including the run-up, restating-closer, staged-fragments and "-ing" tail line (2026-11-10).
 - **affaan-m/ECC** (MIT), `88e768f5966094ce7ee163d205ce61c0a566ae31` (2026-12-23): `scripts/config-protection.sh`.
-- **garrytan/gstack** (MIT), `34db7fa2473e1a5584b733b066e6e01972c12a36` (read 2026-12-27, the idea taken at `aedf1bd580711cb44749fab1b477ae25319d0e73`, read 2026-12-22): the pipeline's fix check, as in pstack, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship.
+- **garrytan/gstack** (MIT), `34db7fa2473e1a5584b733b066e6e01972c12a36` (read 2026-12-27, the idea taken at `aedf1bd580711cb44749fab1b477ae25319d0e73`, read 2026-12-22): the pipeline's fix check, as in pstack, and the table that decides what follows a pass. `review/references/blocker-gate.md` narrows a recheck to the fix and keeps apart the questions of another repair, another broad review and the ship. Its byte copies, taken on 2026-12-27, have their own section above.
 
 ## Re-review (2026-11-10)
 

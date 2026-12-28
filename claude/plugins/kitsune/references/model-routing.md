@@ -10,6 +10,7 @@ One table, aliases only (`fable`, `opus`, `sonnet`, `haiku`), so a new generatio
 | Build, including the simplify pass at its end | `opus` | medium | the SWE-Bench Pro gap between Opus and Sonnet is the metric closest to "implement a plan in a real repo" |
 | Bounded fix: one finding names one cause and the files it is in | `sonnet` | medium | Anthropic's own use case for Sonnet: a well-defined fix |
 | Review, each of the two parts of the first pass (code: `/code-review`, `/security-review`. Spec: requirements, the test table, docs) | `opus` | high | judgment |
+| Review, a reader of the first pass (one of gstack's review texts, at most five a pass) | `opus` | high | the reviewer file's own model and effort. A reader is one more full read of the change |
 | Review of one fix round (the fix part) | `opus` | high | the only look at lines a fix wrote, where most later findings of nine runs sat |
 | Verify, boot and smoke, and the check of a fix round with the full commands | `sonnet` | high | terminal work, where Sonnet leads, and the last judgment before the ship |
 | Ship (`/pr`) | `sonnet` | medium | mechanical |
