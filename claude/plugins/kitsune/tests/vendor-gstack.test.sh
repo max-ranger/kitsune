@@ -213,9 +213,10 @@ A fault that two reports of a pass name, the same cause in the same file, is one
 An item from a reader names that reader.
 Readers. A reader reads the change against one of gstack's review texts, byte copies under `${CLAUDE_PLUGIN_ROOT}/references/gstack/review/`.
 Its brief starts with `Part: reader`, and its second line is `Text: <path>` with the path of its text written out.
-Pick the readers before the first pass from two commands in the folder of the change: `git diff --numstat --no-renames --merge-base <base branch>` lists the files changed since the branch left the base, with their added and deleted lines, and `git ls-files --others --exclude-standard -z | xargs -0 -r -n 1 git diff --no-index --numstat -- /dev/null` lists the files git does not track yet, each with its lines as added.
+Pick the readers before the first pass from two commands run in the top folder of the working tree that holds the change: `git diff --numstat --no-renames --merge-base <base branch>` lists the files changed since the branch left the base, with their added and deleted lines, and `git ls-files --others --exclude-standard -z | xargs -0 -r -n 1 git diff --no-index --numstat -- /dev/null` lists the files git does not track yet, each with its lines as added.
 The exit code of the second command says nothing, because it is not 0 also when it worked: read what it prints, one line with counts for each file it could count.
-When `git ls-files` itself fails, the command prints a line that starts with `fatal:` and no line with counts.
+In what the second command prints, a `fatal:` line that names a file of the change is a count that failed for that file alone.
+Any other `fatal:` line, such as one that names git's own index, means that `git ls-files` itself failed.
 A file whose counts are `-` is binary and adds no lines.
 Leave out `docs/specs/<feature>/`.
 A code file is a changed file that a program runs or reads as code or configuration: Markdown, plain text, a file under `docs/`, a licence file, a lockfile, a generated file and a byte copy under a `references/` folder are none.
@@ -245,11 +246,13 @@ row "first pass" "$PIPELINE" '`api-contract`' '| `specialists/api-contract.md` |
 row "first pass" "$PIPELINE" '`data-migration`' '| `specialists/data-migration.md` | a path word matches: `migration`, `migrate`, `schema`. Or a code file ends in `.sql` |'
 row "first pass" "$PIPELINE" '`performance`' '| `specialists/performance.md` | a path word matches: `query`, `cache`, `pool`, `worker`, `queue`, `store`, `repository`, `search` |'
 row "first pass" "$PIPELINE" '`cross-cutting`' '| `specialists/cross-cutting.md` | more than 200 changed lines |'
+# cells <column>: that cell of every row under the table's header, without spaces and backticks, so a row in any style counts
+cells() { sed -n '/^| Reader |/,/^$/p' "$PIPELINE" | awk -F'|' -v c="$1" 'NR > 2 && NF { gsub(/[` ]/, "", $c); print $c }'; }
 # The cap keeps the first five, so the order of the rows decides which readers run.
 check "first pass: the order of the table" "checklist reliability testing security targeted api-contract data-migration performance cross-cutting" \
-  "$(sed -n '/^| Reader |/,/^$/p' "$PIPELINE" | sed -n 's/^| `\([a-z-]*\)`.*/\1/p' | paste -sd ' ' -)"
+  "$(cells 2 | paste -sd ' ' -)"
 check "first pass: the table's texts are the manifest's review texts" "$(sed -n 's/^blob [0-9a-f]* review\///p' "$PIN" | sort | paste -sd ' ' -)" \
-  "$(sed -n '/^| Reader |/,/^$/p' "$PIPELINE" | sed -n 's/^| `[^`]*` | `\([^`]*\)`.*/\1/p' | sort | paste -sd ' ' -)"
+  "$(cells 3 | sort | paste -sd ' ' -)"
 each "checked" "$PIPELINE" <<'EOF'
 - Readers, in the first pass only: <reader> <n> findings, for each one that ran. Appendix: <n> findings, counted and not fixed. Left out by the cap: <readers, or none>. Did not report: <readers, or none>.
 A first pass on a change without a code file has the line `- Readers: none, no code file changed.` in place of the readers line.
@@ -280,15 +283,16 @@ The later versions were not read for this take.
 - Lines 10 to 43 of `review/sections/shared-code-reuse.md`: a rubric for extraction advice
 - Lines 119 to 126 of `review/sections/edge-case-audit.md`: one paragraph built around the rule that a finding needs concrete harm.
 - Every program and helper of gstack's, and its reviewer on a second model.
-The removal rule, counted per reader: after three pipeline runs in which that reader ran, it is unwired when no fix round closed a finding of its own, and its row leaves the table in `skills/pipeline/SKILL.md`.
+The removal rule, counted per reader: after three pipeline runs in which that reader ran, it is unwired when no fix round closed a finding of its own.
+Then its row leaves the table in `skills/pipeline/SKILL.md`, its `blob` line leaves the manifest, its copy is deleted, and steps 3 and 6 of the re-sync below follow.
 A reader the cap left out of a run has not run in it.
 After three runs in which any reader ran, every reader is unwired and the copies go when the readers together reported nothing that a fix round closed and that no other agent of the first pass had.
 1. Review the new upstream commit and fetch it into a local clone. Run nothing from the clone.
 2. Write `references/gstack/manifest.txt` anew: the `source gstack` line, the commit, the blob ids from `git ls-tree` and the sha256 of the two ranges.
-3. Bring every place that repeats the pin in step with the new manifest: in this section the commit, the sentences about later upstream versions and the bullet with the two line ranges, the credit line for gstack in `README.md`, and every line of `claude/plugins/kitsune/tests/vendor-gstack.test.sh` that quotes a line of the manifest, a line of this section, a marker line of `references/gstack-names.md` or that credit line. When a file joined or left the manifest, bring in step what names or counts the files too: the first bullet of this section, the count of specialist texts in `references/gstack-names.md` and in `README.md`, the rows of the readers table in `skills/pipeline/SKILL.md`, and the suite's lines that quote them.
+3. Bring every place that repeats the pin in step with the new manifest: in this section the commit, the sentences about later upstream versions and the bullet with the two line ranges, the credit line for gstack in `README.md`, and every line of `claude/plugins/kitsune/tests/vendor-gstack.test.sh` that quotes a line of the manifest, a line of this section, a marker line of `references/gstack-names.md` or that credit line. When a file joined or left the manifest, read every file that `git grep -l gstack` lists outside `references/gstack/`, and bring in step each sentence, table row and check that counts the files or speaks of that file, by its name or in other words.
 4. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh copy <clone> claude/plugins/kitsune/references/gstack`.
 5. Cut the two ranges into `references/gstack-names.md` anew with `git show` and `sed -n`, bring their marker lines in step with the manifest, and read the copied texts again for sentences the table in that file must name.
-6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check claude/plugins/kitsune/references/gstack claude/plugins/kitsune/references/gstack-names.md`.
+6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check claude/plugins/kitsune/references/gstack claude/plugins/kitsune/references/gstack-names.md` and `bash claude/plugins/kitsune/tests/vendor-gstack.test.sh`. A red check names what is not in step yet.
 EOF
 check "records: the notice's line on ideas from gstack points at the section" yes \
   "$(grep '^- \*\*garrytan/gstack\*\* (MIT)' "$PLUGIN/references/NOTICE.md" | grep -qF 'Its byte copies, taken on 2026-12-27, have their own section above.' && echo yes)"

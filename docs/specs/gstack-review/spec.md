@@ -164,7 +164,7 @@ Words used below. A **reader** is a reviewer agent that reads the change against
 |---|---|
 | Max merges | Nothing in the change merges. The run ends at a published pull request |
 | No judge from another vendor, no second model | A reader is the reviewer agent on its own model. gstack's second-model reviewer is not taken |
-| gstack's programs stay out | Ten text files and a licence are copied. The names file says that no program of gstack's runs |
+| gstack's programs stay out | Nine text files and a licence are copied. The names file says that no program of gstack's runs |
 | A requirement without a test blocks, no finding is lowered | R28 to R30. The names file names each sentence of the texts that says otherwise. The ranges that carry the opposite rule are not taken |
 | Upstream wording is exact | Blob ids and sha256 pins, checked by the suite. The copy script writes the files |
 | A pull request closes its own nits | A reader's bounded nit is a fix item like any other |

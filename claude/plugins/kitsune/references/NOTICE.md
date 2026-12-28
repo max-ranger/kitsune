@@ -103,16 +103,16 @@ Not taken, with the reason:
 - Lines 119 to 126 of `review/sections/edge-case-audit.md`: one paragraph built around the rule that a finding needs concrete harm. The `cross-cutting` text is upstream's reader without a checklist.
 - Every program and helper of gstack's, and its reviewer on a second model.
 
-The removal rule, counted per reader: after three pipeline runs in which that reader ran, it is unwired when no fix round closed a finding of its own, and its row leaves the table in `skills/pipeline/SKILL.md`. A reader the cap left out of a run has not run in it. After three runs in which any reader ran, every reader is unwired and the copies go when the readers together reported nothing that a fix round closed and that no other agent of the first pass had.
+The removal rule, counted per reader: after three pipeline runs in which that reader ran, it is unwired when no fix round closed a finding of its own. Then its row leaves the table in `skills/pipeline/SKILL.md`, its `blob` line leaves the manifest, its copy is deleted, and steps 3 and 6 of the re-sync below follow. A reader the cap left out of a run has not run in it. After three runs in which any reader ran, every reader is unwired and the copies go when the readers together reported nothing that a fix round closed and that no other agent of the first pass had.
 
 A re-sync is done on purpose, in this order. Commands run from the repo root:
 
 1. Review the new upstream commit and fetch it into a local clone. Run nothing from the clone.
 2. Write `references/gstack/manifest.txt` anew: the `source gstack` line, the commit, the blob ids from `git ls-tree` and the sha256 of the two ranges.
-3. Bring every place that repeats the pin in step with the new manifest: in this section the commit, the sentences about later upstream versions and the bullet with the two line ranges, the credit line for gstack in `README.md`, and every line of `claude/plugins/kitsune/tests/vendor-gstack.test.sh` that quotes a line of the manifest, a line of this section, a marker line of `references/gstack-names.md` or that credit line. When a file joined or left the manifest, bring in step what names or counts the files too: the first bullet of this section, the count of specialist texts in `references/gstack-names.md` and in `README.md`, the rows of the readers table in `skills/pipeline/SKILL.md`, and the suite's lines that quote them.
+3. Bring every place that repeats the pin in step with the new manifest: in this section the commit, the sentences about later upstream versions and the bullet with the two line ranges, the credit line for gstack in `README.md`, and every line of `claude/plugins/kitsune/tests/vendor-gstack.test.sh` that quotes a line of the manifest, a line of this section, a marker line of `references/gstack-names.md` or that credit line. When a file joined or left the manifest, read every file that `git grep -l gstack` lists outside `references/gstack/`, and bring in step each sentence, table row and check that counts the files or speaks of that file, by its name or in other words.
 4. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh copy <clone> claude/plugins/kitsune/references/gstack`. It never fetches. Delete by hand a copy whose line left the manifest.
 5. Cut the two ranges into `references/gstack-names.md` anew with `git show` and `sed -n`, bring their marker lines in step with the manifest, and read the copied texts again for sentences the table in that file must name.
-6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check claude/plugins/kitsune/references/gstack claude/plugins/kitsune/references/gstack-names.md`.
+6. Run `bash claude/plugins/kitsune/scripts/vendor-pstack.sh check claude/plugins/kitsune/references/gstack claude/plugins/kitsune/references/gstack-names.md` and `bash claude/plugins/kitsune/tests/vendor-gstack.test.sh`. A red check names what is not in step yet.
 
 ## Ideas only, no vendored text
 
