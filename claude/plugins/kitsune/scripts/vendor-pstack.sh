@@ -2,8 +2,10 @@
 # Checks the byte copies of a pinned source against the pin in their folder's manifest.txt, and copies them out
 # of a local clone of that source. The source is pstack by default: its files in references/pstack, from
 # https://github.com/cursor/plugins. A manifest with a line `source <word>` names another one.
-#   bash scripts/vendor-pstack.sh check [<dest> [<rule file>]]
+#   bash scripts/vendor-pstack.sh check [<dest> [<host file>...]]
 #   bash scripts/vendor-pstack.sh copy <clone> [<dest>]
+# A host file is a file of Kitsune's that holds pinned lines between marker lines. Each pinned range has its block
+# in exactly one of the host files given. Without one, check reads pstack's: claude/rules/principles.md.
 # Exit 0 when everything agrees, 1 for a finding with the reason on stderr, 2 for a wrong call.
 # It never fetches. The clone has to hold the manifest's commit already.
 set -u
@@ -22,16 +24,17 @@ leave() {
 }
 trap leave EXIT
 
-usage() { echo "usage: vendor-pstack.sh copy <clone> [<dest>] | check [<dest> [<rule file>]]" >&3; RC=2; exit 2; }
+usage() { echo "usage: vendor-pstack.sh copy <clone> [<dest>] | check [<dest> [<host file>...]]" >&3; RC=2; exit 2; }
 CMD=${1:-}; CLONE=
 case "$CMD" in
-  check) [ $# -le 3 ] || usage; shift ;;
+  check) shift ;;
   copy) { [ $# -ge 2 ] && [ $# -le 3 ]; } || usage; CLONE=$2; shift 2 ;;
   *) usage ;;
 esac
 PLUGIN=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 DEST=${1:-$PLUGIN/references/pstack}
-RULE=${2:-$PLUGIN/../../rules/principles.md}
+HOSTS=("${2:-$PLUGIN/../../rules/principles.md}")
+[ $# -le 2 ] || HOSTS=("${@:2}")
 
 # bad <outside text> <reason>: one finding, one line. %q escapes a control character in the outside text.
 bad() { printf 'vendor-pstack: %q %s\n' "$1" "$2" >&3; RC=1; }
@@ -119,14 +122,23 @@ check_files() {
   done
 }
 
-# block "<path> <lines>": the lines of the rule file between that block's marker lines, or exit 1.
+# Every tool below reads a host file on its standard input and never gets the name, which it could take for an option.
+# block "<path> <lines>" <host file>: the lines of the file between that block's marker lines, or exit 1.
 block() {
   local begin end
-  begin=$(grep -nxF -e "<!-- $SOURCE:begin $1 -->" "$RULE" | cut -d: -f1)
+  begin=$(grep -nxF -e "<!-- $SOURCE:begin $1 -->" < "$2" | cut -d: -f1)
   [[ $begin =~ ^[0-9]+$ ]] || return 1
-  end=$(awk -v b="$begin" -v e="<!-- $SOURCE:end -->" 'NR > b && $0 == e { print NR; exit }' "$RULE")
+  end=$(awk -v b="$begin" -v e="<!-- $SOURCE:end -->" 'NR > b && $0 == e { print NR; exit }' < "$2")
   [ -n "$end" ] && [ "$end" -gt $((begin + 1)) ] || return 1
-  sed -n "$((begin + 1)),$((end - 1))p" "$RULE"
+  sed -n "$((begin + 1)),$((end - 1))p" < "$2"
+}
+
+# absent <file>: nothing has that name. A link to nothing is there, and so is what a closed folder hides.
+absent() {
+  local err
+  [ ! -e "$1" ] && [ ! -L "$1" ] || return 1
+  err=$( { : < "$1"; } 2>&1 )
+  [[ $err == *": No such file or directory" ]]
 }
 
 # The folder of every index entry, by upstream's rule: the name the entry gives, or its title in kebab case.
@@ -143,22 +155,37 @@ read_entries() {
 }
 
 check_index() {
-  local i j n text folder line
+  local i j n text folder line file host nowhere changed why unread=0
   # Every begin marker needs its sha256 line, or its block is text nobody compares.
-  if [ -f "$RULE" ] && [ -r "$RULE" ]; then
+  for file in "${HOSTS[@]}"; do
+    if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+      # A single host file needs no line here: its ranges have no block below, and that line names it.
+      [ "${#HOSTS[@]}" -eq 1 ] || absent "$file" || { bad "$file" "is a host file that cannot be read"; unread=1; }
+      continue
+    fi
     while IFS= read -r line || [ -n "$line" ]; do
       # At a boundary: the marker of a longer word that ends in this one is another source's.
       case "$line" in "$SOURCE:begin"* | *[!a-z0-9]"$SOURCE:begin"*) ;; *) continue ;; esac
       for ((i = 0; i < SPANS; i++)); do [ "$line" = "<!-- $SOURCE:begin ${BLOCKS[i]} -->" ] && continue 2; done
       line=${line#*"$SOURCE:begin "}
       bad "${line% -->}" "is a marked block that no sha256 line pins"
-    done < "$RULE"
-  fi
+    done < "$file"
+  done
+  # Which file holds which block is unknown while one of them is unread.
+  [ "$unread" -eq 0 ] || return
+  nowhere="in the rule file $(printf '%q' "${HOSTS[0]}")"; changed="in the rule file"
+  [ "${#HOSTS[@]}" -eq 1 ] || { nowhere="in any of the files given"; changed="in the file that holds its block"; }
   for ((i = 0; i < SPANS; i++)); do
+    n=0; host=${HOSTS[0]}; why="has no block between marker lines $nowhere"
+    for file in "${HOSTS[@]}"; do
+      grep -qxF -e "<!-- $SOURCE:begin ${BLOCKS[i]} -->" < "$file" && { n=$((n + 1)); host=$file; }
+    done
+    [ "${#HOSTS[@]}" -eq 1 ] || [ "$n" -eq 0 ] || why="has its begin marker, but not exactly one whole block, in the file $(printf '%q' "$host")"
+    [ "$n" -le 1 ] || { bad "${BLOCKS[i]}" "has a block in more than one file"; continue; }
     # The dot keeps the line breaks at the block's end, which $(...) would cut.
-    text=$(block "${BLOCKS[i]}" && echo .) || { bad "${BLOCKS[i]}" "has no block between marker lines in the rule file $(printf '%q' "$RULE")"; continue; }
+    text=$(block "${BLOCKS[i]}" "$host" && echo .) || { bad "${BLOCKS[i]}" "$why"; continue; }
     text=${text%.}
-    [ "$(printf '%s' "$text" | shasum -a 256 | cut -d' ' -f1)" = "${SUMS[i]}" ] || bad "${BLOCKS[i]}" "differs from upstream's lines in the rule file"
+    [ "$(printf '%s' "$text" | shasum -a 256 | cut -d' ' -f1)" = "${SUMS[i]}" ] || bad "${BLOCKS[i]}" "differs from upstream's lines $changed"
     # Through a pipe: a here-string is a temporary file in this bash, and the check writes no file.
     [ "$SOURCE" != pstack ] || read_entries < <(printf '%s\n' "$text")
   done

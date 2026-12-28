@@ -813,7 +813,7 @@ check "copy: an executable file in upstream's tree" "0 $WANT" "$rc $(bytes "$D")
 CLONE="$B"
 
 # ── a wrong call ──
-for args in "" "fetch" "copy" "copy a b c" "check a b c"; do
+for args in "" "fetch" "copy" "copy a b c"; do
   # shellcheck disable=SC2086 # the words are the arguments
   bash "$SCRIPT" $args >/dev/null 2>"$T/err"; check "a wrong call: '$args'" 2 "$?"; says "a wrong call: '$args', the usage" usage
   one_line "a wrong call: '$args'"
