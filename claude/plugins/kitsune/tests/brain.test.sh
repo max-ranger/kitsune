@@ -79,6 +79,20 @@ chmod +x "$T/bin/claude"
 echo '{"answer":"canned"}' > "$FAKE/default.json"
 calls() { cat "$FAKE/count" 2>/dev/null || echo 0; }
 
+# The day is pinned. brain-retain.sh and brain-import.sh read it with `date +%F` on each run, so a
+# suite run that crossed midnight met two days and failed every case that names the day. This date
+# answers that one call with TODAY and hands every other call to the real date. TODAY is a fixed
+# day that no fixture names and that is not the real day (but for one day in 2027), so a script
+# that reads the day in any other way fails those cases on every run, not only around midnight.
+TODAY=2027-02-03
+REAL_DATE=$(command -v date)
+cat > "$T/bin/date" <<EOF
+#!/bin/bash
+[ "\$*" = +%F ] && { echo $TODAY; exit 0; }
+exec "$REAL_DATE" "\$@"
+EOF
+chmod +x "$T/bin/date"
+
 # hook <script> <json> [args]: runs a brain script. OUT is its stdout, RC its exit code,
 # CTX the additionalContext it injects.
 ctx() { jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null; }
@@ -764,7 +778,6 @@ ok "R6 the guard ignores KITSUNE_INNER" "[ \"\$(KITSUNE_INNER=1 decide Bash \"\$
 
 # ── R4, R13 to R16: the retain ──
 TR="$T/transcript.jsonl"; cp "$HERE/fixtures/transcript.jsonl" "$TR"
-TODAY=$(date +%F)
 retain_in() { jq -nc --arg d "$DEMO" --arg t "$TR" --arg e "${2:-Stop}" --arg s "$1" '{session_id:$s,cwd:$d,hook_event_name:$e,transcript_path:$t}'; }
 OLD_CMD='- [command] npm run smoke checks the deploy (session t, 2026-11-01)'
 NEW_CMD="- [command] npm run smoke:prod checks the deploy (session ret1, $TODAY)"
