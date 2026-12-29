@@ -1,6 +1,6 @@
 # Where guidance belongs
 
-Read this before you add or change a line that tells an agent what to do, in a rule file, an agent file, a skill or a reference. The two sections between the marker lines are gstack's, unchanged, from `write-skill/SKILL.md`, pinned by `gstack/manifest.txt` next to this file. gstack adapted them from skill-diet (https://github.com/nicobailon/skill-diet, MIT, Copyright (c) 2026 Nico Bailon), whose licence text is `gstack/licenses/MIT-skill-diet.txt` next to this file. Everything outside the marker lines is Kitsune's own text. Where the two differ, Kitsune's holds.
+Read this before you add or change a line that tells an agent what to do, in a rule file, a repo's `AGENTS.md`, an agent file, a skill or a reference. The two sections between the marker lines are gstack's, unchanged, from `write-skill/SKILL.md`, pinned by `gstack/manifest.txt` next to this file. gstack adapted them from skill-diet (https://github.com/nicobailon/skill-diet, MIT, Copyright (c) 2026 Nico Bailon), whose licence text is `gstack/licenses/MIT-skill-diet.txt` next to this file. Everything outside the marker lines is Kitsune's own text. Where the two differ, Kitsune's holds.
 
 ## How it reads here
 

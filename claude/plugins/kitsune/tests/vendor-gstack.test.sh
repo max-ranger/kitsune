@@ -456,7 +456,7 @@ part "$PLUGIN/skills/retro/SKILL.md" '^3\. Pass on its report'
 holds "retro skill, the report" "$T/part.md" 'Then each rule change the ladder ruled out, with its quoted evidence, or that the ladder ruled out none.'
 part "$BUILDER" '^Guidance text\. '
 each "builder, guidance text" "$T/part.md" <<'EOF'
-For a step that adds or changes a line that tells an agent what to do, in a rule file, an agent file, a skill or a reference an agent reads, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` first, and for such a step only.
+For a step that adds or changes a line that tells an agent what to do, in a rule file, a repo's `AGENTS.md`, an agent file, a skill or a reference an agent reads, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` first, and for such a step only.
 The plan decides what the text says and where it goes.
 The ladder's third and fifth step shape how you write it: change the line that already covers the idea, and write one positive rule.
 EOF
