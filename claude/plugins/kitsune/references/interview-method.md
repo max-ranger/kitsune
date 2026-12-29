@@ -122,8 +122,8 @@ The restatement is the first check. Compare it with what the author meant. Where
 
 When a plan exists beside the spec, the subagent gets both paths and this addition to the prompt:
 
-> Then compare the two files and list: each requirement no plan step builds or tests, each plan step no requirement asks for, each thing the two files call by different names, and each requirement whose pass or fail rests on an adjective without a number or an example (fast, simple, secure).
+> Then compare the two files and list: each requirement no plan step builds or tests, each plan step no requirement asks for, each thing the two files call by different names, each requirement whose pass or fail rests on an adjective without a number or an example (fast, simple, secure), each requirement that is not true in every case it covers (a first run, a send-back and a plain session), and each requirement that leaves an outcome open, such as one that says what happens for one value of a choice (one kind, status or mode) while no requirement says it for another value.
 
 A plan step no requirement asks for is removed, or the requirement is added to the spec. A check that comes back empty, or without the restatement, did not run: start it once more, and if it fails again record that in `rulings.md`. It is never "nothing important left".
 
-(the restatement and the empty-check rule are ideas from google/elephant-goldfish-model, Apache-2.0, and the two-way comparison is an idea from github/spec-kit `templates/commands/analyze.md`, MIT, all in our own words)
+(the restatement and the empty-check rule are ideas from google/elephant-goldfish-model, Apache-2.0, and the two-way comparison is an idea from github/spec-kit `templates/commands/analyze.md`, MIT, all in our own words. The two items on cases and on an open outcome are Kitsune's own)

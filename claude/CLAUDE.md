@@ -40,7 +40,8 @@ layout, per-stack conventions) and load on their own.
   success signal and a bound first. Reference: `~/.claude/docs/loop-engineering.md`.
 - **The Bash tool runs zsh.** Quote every argument that holds `*` or `?` (`--include='*.md'`):
   a glob that matches nothing fails the command. Never start a word with `=` (`echo ===`):
-  zsh reads it as a command lookup and skips the rest of the line.
+  zsh reads it as a command lookup and skips the rest of the line. Print a match with the text
+  around it through `rg -o '.{0,200}word.{0,200}'`: `grep` there can refuse such a pattern.
 - **A session isolated in a worktree runs plain commands.** Bash refuses a command it cannot
   verify stays inside the worktree, such as one that sets a shell variable, uses `$(...)` or
   `git -C`, runs an inline script with `python3 -`, or `cd`s out of the worktree. Write each
