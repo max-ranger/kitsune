@@ -27,7 +27,7 @@ bash claude/plugins/kitsune/tests/vendor-gstack.test.sh # the vendoring script o
 bash claude/plugins/kitsune/tests/install-dotnet.test.sh # the .NET SDK install against a stub curl and a throwaway HOME
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
-bash claude/plugins/kitsune/tests/catalogue.test.sh
+bash claude/plugins/kitsune/tests/catalogue.test.sh     # the catalogue, and the frontmatter of every skill and agent under a strict YAML reader, which needs ruby
 bash claude/plugins/kitsune/scripts/catalogue.sh --check # the committed catalogue matches the skills and agents
 bash claude/plugins/kitsune/scripts/router-eval.sh       # by hand, not in test.sh: the router's picks for its fixture prompts, one Haiku call each
 bash bootstrap/install.sh --dry-run                      # what the machine setup would change, changes nothing
