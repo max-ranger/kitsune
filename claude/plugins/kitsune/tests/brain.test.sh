@@ -447,8 +447,28 @@ ok "R8 a slash command gets nothing" "[ $RC -eq 0 ] && [ -z \"\$OUT\" ]"
 rm -f "$FAKE/bm.calls"
 KITSUNE_BM="$T/fakebm" hook brain-prompt.sh "$(prompt_in r6 'where does the shared postgres back up to heron ledger')"
 ok "R8 a query that matches a relation row gets hits from the index" "printf '%s' \"\$CTX\" | grep -q 'infrastructure/shared-postgres.md' && [ ! -s '$FAKE/bm.calls' ]"
-KITSUNE_BRAIN_DB="$T/missing.db" hook brain-prompt.sh "$(prompt_in r4 'the zsh glob says no matches found again')"
-skip_win "R8 the bm search fallback" "one bm search takes longer than the prompt hook's 20 s timeout, the index read covers recall" || ok "R8 without the index the recall falls back to bm search" "printf '%s' \"\$CTX\" | grep -q 'learnings/zsh-globs.md'"
+# Without the index the recall asks Basic Memory's own search, and the prompt hook cuts that call
+# at four seconds. A real search takes 2.7 s on an idle Mac and 6 s under load (36 busy loops on
+# 18 cores), so a case that waits for it inside the hook fails on a loaded machine. The real search
+# runs once here, through the recall with a bound of two minutes. The hook then gets that answer
+# from a bm that replays it at once, and only for the call that was recorded.
+cat > "$T/recordbm" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" > "$FAKE/search.args"
+bm "$@" | tee "$FAKE/search.json"
+EOF
+cat > "$T/replaybm" <<'EOF'
+#!/bin/bash
+[ "$*" = "$(cat "$FAKE/search.args")" ] && cat "$FAKE/search.json"
+EOF
+chmod +x "$T/recordbm" "$T/replaybm"
+FALLBACK_P='the zsh glob says no matches found again'
+skip_win "R8 the bm search fallback" "one bm search takes about 30 s and the replay of its answer was never run here, the index read covers recall" || {
+  FOUND=$(KITSUNE_BRAIN_DB="$T/missing.db" KITSUNE_BM="$T/recordbm" unit brain_recall "$FALLBACK_P" 12 120)
+  ok "R8 without the index the recall falls back to bm search" "printf '%s' \"\$FOUND\" | grep -q 'learnings/zsh-globs.md'"
+  KITSUNE_BRAIN_DB="$T/missing.db" KITSUNE_BM="$T/replaybm" hook brain-prompt.sh "$(prompt_in r4 "$FALLBACK_P")"
+  ok "R8 the prompt hook injects what the fallback found" "printf '%s' \"\$CTX\" | grep -q 'learnings/zsh-globs.md'"
+}
 
 # ── F1 to F13: the floor of the recall on a prompt ──
 # Five notes in people/ (the brief's space map is checked above, the learnings count below),
