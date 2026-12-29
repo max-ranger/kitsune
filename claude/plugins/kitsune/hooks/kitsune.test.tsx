@@ -155,6 +155,11 @@ type World = {
   file?: Record<string, unknown>
   pr?: Record<string, unknown>
   inline?: unknown[]
+  // The repo on GitHub: its owner's login and the host in its url. max-ranger and github.com unless the test says otherwise.
+  repoOwner?: string
+  host?: string
+  // What `gh api user` answers on each host. Unset, github.com names max-ranger. A host that is not named fails the call.
+  logins?: Record<string, unknown>
   dirty?: boolean
   head?: string
   toplevel?: string
@@ -375,8 +380,17 @@ function setup(on: On, world: World) {
       })
     }
     if (e.argv[0] === 'gh' && e.argv[1] === 'pr') return run(JSON.stringify(world.pr ?? { state: 'OPEN' }))
-    if (e.argv[0] === 'gh' && e.argv[1] === 'repo') return run('{"owner":{"login":"max-ranger"},"name":"app"}')
-    if (line === 'gh api repos/max-ranger/app/pulls/7/comments?per_page=100&sort=created&direction=desc') return run(JSON.stringify(world.inline ?? []))
+    const host = world.host ?? 'github.com'
+    const repoOwner = world.repoOwner ?? 'max-ranger'
+    if (e.argv[0] === 'gh' && e.argv[1] === 'repo') {
+      return run(JSON.stringify({ name: 'app', owner: { login: repoOwner }, url: `https://${host}/${repoOwner}/app` }))
+    }
+    if (line.startsWith('gh api --hostname ') && e.argv[4] === 'user' && e.argv.length === 5) {
+      const user = (world.logins ?? { 'github.com': { login: 'max-ranger' } })[e.argv[3] ?? '']
+      // As gh answers a token GitHub refuses: the error's JSON on stdout and exit code 1.
+      return user === undefined ? run('{"message":"Bad credentials","status":"401"}', 1) : run(JSON.stringify(user))
+    }
+    if (line === `gh api --hostname ${host} repos/${repoOwner}/app/pulls/7/comments?per_page=100&sort=created&direction=desc`) return run(JSON.stringify(world.inline ?? []))
     if (e.argv[0] === 'gh') return run('[]')
     if (line === 'git status --porcelain') {
       return world.failing?.includes('git status') ? run('', 128) : run(world.dirty ? ' M a.ts\n' : '')
@@ -517,6 +531,74 @@ for (const [name, comment] of [
     expect(seen.submitted).toEqual([])
   })
 }
+
+// Whose comment counts is the account gh is signed in as on the PR's host. The repo's owner is an organisation in a repo Max does not own.
+const INLINE_COMMENT = { user: { login: 'max-ranger' }, body: 'here', created_at: '2026-10-30T12:01:00Z' }
+const TWO_HOSTS = { 'github.com': { login: 'max-ranger' }, 'ghe.example.com': { login: 'mranger' } }
+
+for (const [name, world] of [
+  ['a comment under the gh login', { repoOwner: 'acme', pr: { state: 'OPEN', comments: [OWNER_COMMENT] } }],
+  ['an inline comment under the gh login', { repoOwner: 'acme', pr: { state: 'OPEN' }, inline: [INLINE_COMMENT] }],
+  [
+    'a comment under the login gh has on the host of the PR',
+    { host: 'ghe.example.com', logins: TWO_HOSTS, pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: { login: 'mranger' } }] } },
+  ],
+] as Array<[string, World]>) {
+  test(`in a repo the gh login does not own, ${name} starts a send-back`, async ($, on) => {
+    const { clock, seen, own } = setup(on, { file: DONE, ...world })
+    await own($)
+    await clock.advance(TWO_MINUTES)
+    expect(seen.submitted).toEqual([SEND_BACK])
+  })
+}
+
+for (const [name, world] of [
+  ["under the repo owner's login, which is not the gh login", { repoOwner: 'acme', pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: { login: 'acme' } }] } }],
+  ['under the gh login in other letter case', { pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: { login: 'Max-Ranger' } }] } }],
+  [
+    'under the login gh has on another host',
+    { host: 'ghe.example.com', logins: TWO_HOSTS, pr: { state: 'OPEN', comments: [OWNER_COMMENT] } },
+  ],
+  ["under the gh login, when the repo's url names no host", { host: '', pr: { state: 'OPEN', comments: [OWNER_COMMENT] } }],
+  ['without an author, when gh names an empty login', { logins: { 'github.com': { login: '' } }, pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: undefined }] } }],
+  ['without an author, when gh names no login', { logins: { 'github.com': {} }, pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: undefined }] } }],
+  ['by an account named null, when gh answers null for the login', { logins: { 'github.com': { login: null } }, pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: { login: 'null' } }] } }],
+  ['by an account named null, when gh answers null', { logins: { 'github.com': null }, pr: { state: 'OPEN', comments: [{ ...OWNER_COMMENT, author: { login: 'null' } }] } }],
+] as Array<[string, World]>) {
+  test(`a comment ${name} starts nothing`, async ($, on) => {
+    const { clock, seen, own } = setup(on, { file: DONE, ...world })
+    await own($)
+    await clock.advance(2 * TWO_MINUTES)
+    expect(seen.submitted).toEqual([])
+  })
+}
+
+test('a gh login that cannot be read starts nothing and says so once, and the comment starts the run after a good read', async ($, on) => {
+  const world: World = { file: DONE, logins: {}, pr: { state: 'OPEN', comments: [OWNER_COMMENT] } }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.submitted).toEqual([])
+  expect(seen.toasts.length).toBe(1)
+  expect(seen.toasts[0]).toContain('gh login could not be read')
+  world.logins = undefined
+  await clock.advance(TWO_MINUTES)
+  expect(seen.submitted).toEqual([SEND_BACK])
+})
+
+test('a gh login that cannot be read a second time says so a second time', async ($, on) => {
+  const world: World = { file: DONE, logins: {}, pr: { state: 'OPEN' } }
+  const { clock, seen, own } = setup(on, world)
+  await own($)
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.toasts.length).toBe(1)
+  world.logins = undefined
+  await clock.advance(TWO_MINUTES)
+  world.logins = {}
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.toasts.length).toBe(2)
+  expect(seen.submitted).toEqual([])
+})
 
 test('an empty approval starts nothing', async ($, on) => {
   const reviews = [{ author: { login: 'max-ranger' }, body: '', state: 'APPROVED', submittedAt: '2026-10-30T12:01:00Z' }]
