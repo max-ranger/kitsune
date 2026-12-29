@@ -1105,16 +1105,30 @@ const toastOnce = ($: EngineInterface, feature: string, text: string): void => {
 
 type Comment = { login: string; body: string; at: string }
 
-const newestNewComment = (comments: Comment[], owner: string, since: string): string | null => {
+// A comment counts only under `me`, the login gh is signed in as, compared exactly. The caller never passes an empty one.
+const newestNewComment = (comments: Comment[], me: string, since: string): string | null => {
   const sinceMs = Date.parse(since)
   let newest: string | null = null
   for (const { login, body, at } of comments) {
     const atMs = Date.parse(at)
-    if (login.toLowerCase() !== owner.toLowerCase() || !body.trim() || body.includes(MARKER)) continue
+    if (login !== me || !body.trim() || body.includes(MARKER)) continue
     if (!(atMs > sinceMs)) continue
     if (newest === null || atMs > Date.parse(newest)) newest = at
   }
   return newest
+}
+
+// The login gh is signed in as on `host`, or null when gh does not name one: a failed call, no JSON, no login text.
+// A failed call can print an error's JSON on stdout, so the exit code is read first.
+async function ghLogin($: EngineInterface, host: string): Promise<string | null> {
+  const user = await $.process.run(['gh', 'api', '--hostname', host, 'user'])
+  if (user.exitCode !== 0) return null
+  try {
+    const login = (JSON.parse(user.stdout) as { login?: unknown }).login
+    return typeof login === 'string' && login ? login : null
+  } catch {
+    return null
+  }
 }
 
 async function patch($: EngineInterface, feature: string, fields: Partial<Run>, now: number): Promise<void> {
@@ -1287,13 +1301,25 @@ async function watchOne($: EngineInterface, run: Run, now: number): Promise<Pend
   }
   if (!idle) return null
 
-  const repo = await $.process.run(['gh', 'repo', 'view', '--json', 'owner,name'])
+  const repo = await $.process.run(['gh', 'repo', 'view', '--json', 'owner,name,url'])
   if (repo.exitCode !== 0) return null
-  const { owner, name } = JSON.parse(repo.stdout) as { owner: { login: string }; name: string }
+  const { owner, name, url } = JSON.parse(repo.stdout) as { owner: { login: string }; name: string; url?: string }
+  // Whose comments count: the account gh is signed in as, never the repo's owner, who is an organisation in a
+  // repo Max does not own. gh api asks its default host unless told, so the host of the PR is named in each call.
+  // No login means nobody's comment counts.
+  const host = /^https:\/\/([^/]+)\//.exec(url ?? '')?.[1]
+  const me = host ? await ghLogin($, host) : null
+  const noLogin = `Kitsune: the gh login could not be read, so no comment on ${feature} starts a send-back.`
+  if (!host || !me) {
+    toastOnce($, feature, noLogin)
+    return null
+  }
+  // A good read forgets that toast, so the next failure says so again. Any other toast stays remembered.
+  if (toasted.get(feature) === noLogin) toasted.delete(feature)
   // Newest first, so one page always holds what is new. A failed read retries: moving
   // lastSeenAt past inline comments nobody read would lose them.
   const inline = await $.process.run([
-    'gh', 'api', `repos/${owner.login}/${name}/pulls/${n}/comments?per_page=100&sort=created&direction=desc`,
+    'gh', 'api', '--hostname', host, `repos/${owner.login}/${name}/pulls/${n}/comments?per_page=100&sort=created&direction=desc`,
   ])
   if (inline.exitCode !== 0) return null
   const inlineComments = JSON.parse(inline.stdout) as Array<{ user?: { login?: string }; body?: string; created_at?: string }>
@@ -1308,7 +1334,7 @@ async function watchOne($: EngineInterface, run: Run, now: number): Promise<Pend
   const seen = run.lastSeenAt ?? run.started
   const file = await readPipelineFile($)
   const brief = file?.feature === feature ? file.briefThrough : undefined
-  const newest = newestNewComment(comments, owner.login, brief && Date.parse(brief) > Date.parse(seen) ? brief : seen)
+  const newest = newestNewComment(comments, me, brief && Date.parse(brief) > Date.parse(seen) ? brief : seen)
   if (!newest) return null
   if (run.sendBacks >= MAX_SEND_BACKS) {
     await patch($, feature, { lastSeenAt: newest }, now)
