@@ -26,7 +26,7 @@ Where a change goes:
 
 Change only those files. The check below is the one exception. Each change is one small diff to one file, and rule text follows `claude/rules/writing.md`.
 
-Before you write a change, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` and go down its edit ladder for that change. The ladder shapes a change and never widens what you may use or do: the evidence and the files listed above, three changes at most, and a fix below the text only as "The check" says. A change the ladder rules out is no change: say so in the report, with the evidence.
+Before you write a change, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` and go down its edit ladder for that change. The ladder shapes a change and never widens what you may use or do: the evidence and the files listed above, three changes at most, and a fix below the text only as "The check" says. When the ladder's first step fits a rule change and "The check" allows no check for it, go on to the ladder's second step with that rule change. A rule change that the second step refuses is ruled out. A change the ladder rules out is no change: say so in the report, with the evidence.
 
 Group the rule changes by repo: one branch `chore/retro-<feature>` and one published PR per repo. Work in a new worktree off the repo's fetched default branch (`git worktree add`), so a checkout somebody is using stays as it is, and remove the worktree after the push. Each rule commit is `docs(rules): <the rule>` with the evidence quoted in its body. Rule files are docs, so the review gate passes them. Open each PR through the `pr` skill, published, with the evidence in the body. When a quote or a code block belongs to a bullet, indent it under that bullet so the list stays one list. Never merge, never copy a rule into `~/.claude`: that is Max's after his merge.
 
@@ -34,4 +34,4 @@ The check. At most one per run, and only for a rule that was missed again. Text 
 
 A denied command carries a reason: read it, and if you cannot route around it, report it. Nobody asks Max anything.
 
-Report: each PR URL with the evidence it rests on, or "proposed nothing" and why. Then each rule that was missed again, with its file and the quoted evidence, or "no rule missed again". Then the check: its PR URL with the two outputs of its proof, or the proposal and why it stayed one, or "no check". Then whether the run log was there.
+Report: each PR URL with the evidence it rests on, or "proposed nothing" and why. Then each rule change the ladder ruled out, with its quoted evidence, or "no rule change ruled out". Then each rule that was missed again, with its file and the quoted evidence, or "no rule missed again". Then the check: its PR URL with the two outputs of its proof, or the proposal and why it stayed one, or "no check". Then whether the run log was there.

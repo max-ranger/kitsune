@@ -105,6 +105,20 @@ pair; sed -n '3,5p' "$S" > "$T/again"; cat "$T/again" >> "$S"; check_with "$R" "
 reason "several files: a block twice in one file" "$broken $(printf '%q' "$S")"
 pair; swap '/gstack:end/d' "$S"; check_with "$R" "$S"; check "several files: a block that lost its end marker" 1 "$rc"
 reason "several files: a block that lost its end marker" "$broken $(printf '%q' "$S")"
+# A file with two blocks, in which the first lost its end marker and would run on to the end marker of the second.
+two_blocks() { pair; cat "$S" >> "$R"; echo 'Our words only.' > "$S"; }
+two_blocks; check_with "$R" "$S"; passes "two blocks in one file"
+open_first() { pair; swap '/gstack:end/d' "$R"; cat "$S" >> "$R"; echo 'Our words only.' > "$S"; }
+open_first; check_with "$R" "$S"; check "several files: the first of two blocks lost its end marker" 1 "$rc"
+reason "several files: the first of two blocks lost its end marker" "ship/sections/army.md\\ 2-5 has its begin marker, but not exactly one whole block, in the file $(printf '%q' "$R")"
+open_first; check_with "$R"; check "check: the first of two blocks in the only host file lost its end marker" 1 "$rc"
+reason "check: the first of two blocks in the only host file lost its end marker" "ship/sections/army.md\\ 2-5 differs from upstream's lines in the rule file"
+# A mangled second begin marker ends no block: the first runs into it, and the line on the marker names it.
+open_first; swap "s|^<!-- gstack:begin $TWO|<!--gstack:begin $TWO|" "$R"; check_with "$R" "$S"
+check "several files: the first of two blocks runs into a mangled marker" 1 "$rc"
+check "several files: the first of two blocks runs into a mangled marker, the whole output" "vendor-pstack: ship/sections/army.md\\ 6 is a marked block that no sha256 line pins
+vendor-pstack: ship/sections/army.md\\ 2-5 differs from upstream's lines in the file that holds its block
+vendor-pstack: ship/sections/army.md\\ 6 has no block between marker lines in any of the files given" "$(cat "$T/err")"
 # A host file that is there and cannot be read is a finding. Each extra file below would be one if it were read.
 extra() { pair; X="$W/extra.md"; { cat "$S"; printf '<!-- gstack:begin ship/sections/army.md 9 -->\n'; } > "$X"; }
 unread() { check "several files: $1" 1 "$rc"; reason "several files: $1" "$(printf '%q' "$X") is a host file that cannot be read"; }  # unread <label>
@@ -349,7 +363,7 @@ Two passages of gstack's, copied unchanged from `garrytan/gstack` (MIT, pinned i
 The passage under each heading below is upstream's text and is never edited here.
 Both hold for every report: an answer in a chat, a subagent's report and a pull request text.
 Where a passage and a rule in this folder or a repo's `AGENTS.md` differ, the rule holds.
-The human who makes a decision that the passage on gates names is Max, and a step that the spec or the plan names, as he approved it, is decided already.
+The human who makes a decision that the passage on gates names is Max, and a step is decided already when he names that step himself (in a comment on the pull request, in a message or in words of his that a brief carries) or when the spec or the plan names it, as he approved it.
 In a run that asks nobody, any other step that needs such a decision is a blocker, never a ruling: in `rulings.md`, or in the run's report when the run has no such file.
 EOF
 
@@ -431,8 +445,14 @@ part "$PLUGIN/agents/retro.md" '^Before you write a change, '
 each "retro, the edit ladder" "$T/part.md" <<'EOF'
 Before you write a change, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` and go down its edit ladder for that change.
 The ladder shapes a change and never widens what you may use or do: the evidence and the files listed above, three changes at most, and a fix below the text only as "The check" says.
+When the ladder's first step fits a rule change and "The check" allows no check for it, go on to the ladder's second step with that rule change.
+A rule change that the second step refuses is ruled out.
 A change the ladder rules out is no change: say so in the report, with the evidence.
 EOF
+part "$PLUGIN/agents/retro.md" '^Report: '
+holds "retro, the report" "$T/part.md" 'Then each rule change the ladder ruled out, with its quoted evidence, or "no rule change ruled out".'
+part "$PLUGIN/skills/retro/SKILL.md" '^3\. Pass on its report'
+holds "retro skill, the report" "$T/part.md" 'Then each rule change the ladder ruled out, with its quoted evidence, or that the ladder ruled out none.'
 part "$BUILDER" '^Guidance text\. '
 each "builder, guidance text" "$T/part.md" <<'EOF'
 For a step that adds or changes a line that tells an agent what to do, in a rule file, an agent file, a skill or a reference an agent reads, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` first, and for such a step only.

@@ -41,7 +41,7 @@ Words used below. `P` stands for `claude/plugins/kitsune`. The **manifest** is `
 - R25 `copy` is unchanged: every case of the two suites that calls it passes unchanged.
 - R87 A host file that does not exist is no finding by itself. A pinned range that has its block in no other host file is the finding of R17.
 - R90 With several host files, one that is there and cannot be read, a folder or a link to nothing included, is a finding, in one line that names the file. No range is judged in that run, since which file holds which block is not known.
-- R91 With several host files, a pinned range whose begin marker stands in exactly one of them without exactly one whole block there is a finding, in one line that names the range and that file and does not say that no file holds a block.
+- R91 With several host files, a pinned range whose begin marker stands in exactly one of them without exactly one whole block there is a finding, in one line that names the range and that file and does not say that no file holds a block. With several host files, a block with another begin marker of the manifest's source before its end marker is not a whole block.
 - R92 A host file is read as a file whatever its name, also when the name starts with a dash.
 
 ### Evidence and gates
@@ -54,7 +54,7 @@ Words used below. `P` stands for `claude/plugins/kitsune`. The **manifest** is `
 - R31 Its own text says that the human who makes a decision the passage on gates names is Max.
 - R32 Its own text says that in a run that asks nobody, any other step that needs such a decision is a blocker in `rulings.md` and never a ruling.
 - R93 Its own text says that a rule in its folder or in a repo's `AGENTS.md` holds where a passage differs from it.
-- R94 Its own text says that a step the spec or the plan names, as Max approved it, is decided already.
+- R94 Its own text says that a step is decided already when Max names that step himself, in a comment on the pull request, in a message or in words of his that a brief carries, or when the spec or the plan names it, as he approved it.
 - R95 Its own text says that in a run without a `rulings.md` such a blocker goes into the run's report.
 
 ### The contract map
@@ -101,7 +101,9 @@ Words used below. `P` stands for `claude/plugins/kitsune`. The **manifest** is `
 - R60 The file names skill-diet with its address, its author, its licence and the place of the licence text.
 - R61 `P/agents/retro.md` says: before you write a change, read the file and go down its edit ladder for that change.
 - R62 `P/agents/retro.md` says that the ladder never widens what the retro may use or do: its own list of evidence, the files it may change, three changes at most, and a fix below the text only as its section on the check says.
-- R63 `P/agents/retro.md` says that a change the ladder rules out is no change, and that the report says so with the evidence.
+- R63 `P/agents/retro.md` says that a change the ladder rules out is no change, and that the report says so with the evidence. When the ladder's first step fits a rule change and the section on the check allows no check for it, the retro goes on to the ladder's second step with that rule change. A rule change that the second step refuses is ruled out.
+- R102 The report that `P/agents/retro.md` asks for has a part for each rule change the ladder ruled out, with its quoted evidence, and a fixed phrase when there is none.
+- R103 The step of `P/skills/retro/SKILL.md` that passes the report on passes that part on, also when there is none.
 - R64 `P/agents/builder.md` says: for a step that adds or changes guidance text, read the file first.
 - R65 `P/agents/builder.md` says that the plan decides what the text says and where it goes, and that the ladder's third and fifth step shape how it is written.
 - R66 `P/agents/builder.md` says that the file is read for such a step only.
@@ -191,7 +193,7 @@ Each requirement is proven at the highest seam that reaches it.
 
 - R1 to R14: the gstack suite runs the vendoring script's `check` on the repo's own files with the five host files, compares the manifest's lines with the pins written out in the suite, and counts the blocks of each host file.
 - R15 to R25, R87 and R90 to R92: the gstack suite calls `check` on the small upstream repository and target it builds itself, with one host file and with several, and reads the exit code and the one reason line. R22, R23 and R25 are also the cases of both suites that exist today, which pass unchanged but for the one wrong call that is no wrong call any more.
-- R26 to R53, R55 to R67, R85, R86 and R93 to R99: the texts an agent reads. The gstack suite checks that the file each requirement names holds its sentence, and for R27 and R28 it counts lines and bytes. No test can run a model, so these checks prove that the instruction is there, not that an agent follows it.
+- R26 to R53, R55 to R67, R85, R86, R93 to R99, R102 and R103: the texts an agent reads. The gstack suite checks that the file each requirement names holds its sentence, and for R27 and R28 it counts lines and bytes. No test can run a model, so these checks prove that the instruction is there, not that an agent follows it.
 - R54: `wc -l claude/rules/testing.md` prints 12.
 - R34 to R45, R85, R86 and R96 to R98, as behaviour: the trial agent that runs next to the check of the last fix round that changed `P/agents/verifier.md` or `P/references/contract-map.md` reads those files and reports a `Contracts:` part for this take's change. The session checks that part for one line for each row of the table and one for each contract that is not `pass`, each with its outcome.
 - R68 to R76, R88, R89, R100 and R101: the gstack suite for the notice, the README and `AGENTS.md`.

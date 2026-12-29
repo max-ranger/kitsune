@@ -124,11 +124,14 @@ check_files() {
 
 # Every tool below reads a host file on its standard input and never gets the name, which it could take for an option.
 # block "<path> <lines>" <host file>: the lines of the file between that block's marker lines, or exit 1.
+# With several host files, lines that run into another begin marker of the source are not one whole block.
 block() {
-  local begin end
+  local begin end next=''
   begin=$(grep -nxF -e "<!-- $SOURCE:begin $1 -->" < "$2" | cut -d: -f1)
   [[ $begin =~ ^[0-9]+$ ]] || return 1
-  end=$(awk -v b="$begin" -v e="<!-- $SOURCE:end -->" 'NR > b && $0 == e { print NR; exit }' < "$2")
+  [ "${#HOSTS[@]}" -eq 1 ] || next="<!-- $SOURCE:begin "
+  end=$(awk -v b="$begin" -v e="<!-- $SOURCE:end -->" -v n="$next" \
+    'NR > b && n != "" && index($0, n) == 1 { exit } NR > b && $0 == e { print NR; exit }' < "$2")
   [ -n "$end" ] && [ "$end" -gt $((begin + 1)) ] || return 1
   sed -n "$((begin + 1)),$((end - 1))p" < "$2"
 }

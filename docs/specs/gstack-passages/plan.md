@@ -30,7 +30,8 @@ Every file of Kitsune's own follows `claude/rules/writing.md`: no semicolons, no
 | `P/references/pstack-names.md` | The row for `create-skill` |
 | `P/agents/verifier.md` | Step 2, the step 6 sentence on where it writes, the fix check paragraph, the report form |
 | `P/agents/builder.md` | One sentence on the value bar, one paragraph on guidance text |
-| `P/agents/retro.md` | One paragraph on the edit ladder |
+| `P/agents/retro.md` | One paragraph on the edit ladder, and one sentence in the report |
+| `P/skills/retro/SKILL.md` | One sentence in the step that passes the report on |
 | `P/references/NOTICE.md` | The section on gstack's byte copies |
 | `README.md`, `AGENTS.md` | The lines the spec names |
 | `P/.claude-plugin/plugin.json` | The version |
@@ -59,7 +60,7 @@ One agent builds this, so the order is the checkpoint. Each step ends with the g
    - Requirements: R5, R12, R46 to R55, R99.
    - Consumes: steps 1 and 2, the clone.
 6. **The levels and the edit ladder.** Its `sha256` line, `P/references/guidance-levels.md`, the retro's paragraph, the builder's paragraph and the names row, as the section The levels says.
-   - Requirements: R6, R13, R56 to R67.
+   - Requirements: R6, R13, R56 to R67, R102, R103.
    - Consumes: steps 1 and 2, the clone.
    - Produces: every pinned range has its block, and the suite's check of the repo's own files runs with all five host files. R14 and R16 are proven here.
 7. **The records.** The notice, the README, `AGENTS.md` and the version, as the section The records says.
@@ -81,7 +82,7 @@ Today `check [<dest> [<rule file>]]` holds one file in `RULE`. `block` reads a r
 - With one host file every reason line is today's line, byte for byte, the file's path included: a case of the pstack suite removes the only rule file and wants its name in the reason. With several host files a range without a block gets one line that starts with the range and `has no block`, and says that none of the files given holds it. A path in a reason line goes through `bad` like every outside text.
 - A host file that does not exist holds no block and no marker. It is no finding by itself.
 - With several host files, one that is there and cannot be read (no read permission, a folder, a link to nothing, a file in a folder that cannot be searched) is one line with its name and `is a host file that cannot be read`. The ranges are not judged in that run. With one host file such a file holds no block, as on `main`.
-- With several host files, a range whose begin marker stands in one of them without exactly one whole block (the block twice, no end marker, nothing between the markers) is one line with the range, `has its begin marker, but not exactly one whole block, in the file` and that file's name.
+- With several host files, a range whose begin marker stands in one of them without exactly one whole block (the block twice, no end marker, nothing between the markers, another begin marker of the source before the end marker) is one line with the range, `has its begin marker, but not exactly one whole block, in the file` and that file's name.
 - `grep`, `awk` and `sed` read a host file on their standard input and never get its name, so no name is read as an option.
 - The usage line becomes `usage: vendor-pstack.sh copy <clone> [<dest>] | check [<dest> [<host file>...]]`. `check a b c` is a call with two host files now, so it leaves the wrong calls of the pstack suite. It ends with exit 1, because the folder `a` has no manifest.
 - The script's header comment shows the new form.
@@ -138,7 +139,7 @@ After a block is cut, read it and check that Kitsune's text around it still name
 ```
 # Evidence and gates
 
-Two passages of gstack's, copied unchanged from `garrytan/gstack` (MIT, pinned in the kitsune plugin's `references/gstack/manifest.txt`). The passage under each heading below is upstream's text and is never edited here. Both hold for every report: an answer in a chat, a subagent's report and a pull request text. Where a passage and a rule in this folder or a repo's `AGENTS.md` differ, the rule holds. The human who makes a decision that the passage on gates names is Max, and a step that the spec or the plan names, as he approved it, is decided already. In a run that asks nobody, any other step that needs such a decision is a blocker, never a ruling: in `rulings.md`, or in the run's report when the run has no such file.
+Two passages of gstack's, copied unchanged from `garrytan/gstack` (MIT, pinned in the kitsune plugin's `references/gstack/manifest.txt`). The passage under each heading below is upstream's text and is never edited here. Both hold for every report: an answer in a chat, a subagent's report and a pull request text. Where a passage and a rule in this folder or a repo's `AGENTS.md` differ, the rule holds. The human who makes a decision that the passage on gates names is Max, and a step is decided already when he names that step himself (in a comment on the pull request, in a message or in words of his that a brief carries) or when the spec or the plan names it, as he approved it. In a run that asks nobody, any other step that needs such a decision is a blocker, never a ruling: in `rulings.md`, or in the run's report when the run has no such file.
 
 <!-- gstack:begin references/preamble-full.md 224-230 -->
 (lines 224 to 230, cut from the clone. The first of them is upstream's own heading)
@@ -239,7 +240,15 @@ Read this before you add or change a line that tells an agent what to do, in a r
 
 `P/agents/retro.md`: a new paragraph after the one that starts with "Change only those files.":
 
-"Before you write a change, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` and go down its edit ladder for that change. The ladder shapes a change and never widens what you may use or do: the evidence and the files listed above, three changes at most, and a fix below the text only as "The check" says. A change the ladder rules out is no change: say so in the report, with the evidence."
+"Before you write a change, read `${CLAUDE_PLUGIN_ROOT}/references/guidance-levels.md` and go down its edit ladder for that change. The ladder shapes a change and never widens what you may use or do: the evidence and the files listed above, three changes at most, and a fix below the text only as "The check" says. When the ladder's first step fits a rule change and "The check" allows no check for it, go on to the ladder's second step with that rule change. A rule change that the second step refuses is ruled out. A change the ladder rules out is no change: say so in the report, with the evidence."
+
+`P/agents/retro.md`, in the paragraph that starts with "Report:", a new sentence after the first one:
+
+"Then each rule change the ladder ruled out, with its quoted evidence, or "no rule change ruled out"."
+
+`P/skills/retro/SKILL.md`, in step 3 of "The retro", a new sentence after the first one:
+
+"Then each rule change the ladder ruled out, with its quoted evidence, or that the ladder ruled out none."
 
 `P/agents/builder.md`: a new paragraph after the one that starts with "Verification skill.":
 
@@ -302,7 +311,7 @@ All in the gstack suite, run by `bash test.sh`.
 - The repo's own files: `check` with the folder and the five host files exits 0 with no line. Each host file holds the begin marker of its range once, and `gstack-names.md` holds two begin markers.
 - The pins, as the section The pin file says.
 - The rule file: first line, at most 26 lines, at most 2,500 bytes, and one check for each of R29 to R32 and R93 to R95.
-- The texts: one `holds` check for each sentence a requirement from R33 to R67, R85, R86 or R96 to R99 names, on the file the requirement names. A check looks for words on one line. The verifier's step 5 sentence is still there.
+- The texts: one `holds` check for each sentence a requirement from R33 to R67, R85, R86, R96 to R99, R102 or R103 names, on the file the requirement names. A check looks for words on one line. The verifier's step 5 sentence is still there.
 - The records: the notice's new bullets and changed steps in the suite's quoted list, the README's and `AGENTS.md`'s lines.
 - R54, R77 and R78 have no test in the suite, because each is a fact of this one take. The spec's Acceptance section names the step that proves each.
 
@@ -352,7 +361,7 @@ The gstack suite and the pstack suite are the files the Overview names. `...` st
 | R19 | gstack suite | `several files: a changed line in the first`, `... in the second` and `... in the second, the whole reason` |
 | R20 | gstack suite | `several files: a begin marker in the first that no line pins` and `... in the second that no line pins` |
 | R21 | gstack suite | `several files: a block of another source's word in the second` |
-| R22 | gstack suite and pstack suite | every case that goes through `run_check`, among them `check: no block for a pinned range` and `check: no rule file, its name`, and the gstack suite's checks `check: ..., the whole reason`, among them `check: a folder in place of the only host file` and `check: a block twice in the only host file` |
+| R22 | gstack suite and pstack suite | every case that goes through `run_check`, among them `check: no block for a pinned range` and `check: no rule file, its name`, and the gstack suite's checks `check: ..., the whole reason`, among them `check: a folder in place of the only host file`, `check: a block twice in the only host file` and `check: the first of two blocks in the only host file lost its end marker` |
 | R23 | gstack suite and pstack suite | `the repo's copies: check with no argument`, `the repo's copies: check of pstack's folder with no host file` and `check: the repo's own files` |
 | R24 | gstack suite and pstack suite | `a wrong call` and `a wrong call, the usage`, and the pstack suite's cases `a wrong call: ...` |
 | R25 | gstack suite and pstack suite | every case whose label starts with `copy:` |
@@ -393,7 +402,9 @@ The gstack suite and the pstack suite are the files the Overview names. `...` st
 | R60 | gstack suite | `guidance levels: gstack adapted them from skill-diet ...` |
 | R61 | gstack suite | `retro, the edit ladder: Before you write a change, ...` |
 | R62 | gstack suite | `retro, the edit ladder: The ladder shapes a change ...` |
-| R63 | gstack suite | `retro, the edit ladder: A change the ladder rules out ...` |
+| R63 | gstack suite | `retro, the edit ladder: A change the ladder rules out ...`, `retro, the edit ladder: When the ladder's first step fits ...` and `retro, the edit ladder: A rule change that the second step refuses ...` |
+| R102 | gstack suite | `retro, the report: Then each rule change the ladder ruled out, ...` |
+| R103 | gstack suite | `retro skill, the report: Then each rule change the ladder ruled out, ...` |
 | R64 | gstack suite | `builder, guidance text: For a step that adds or changes a line ...` |
 | R65 | gstack suite | `builder, guidance text: The plan decides ...` and `builder, guidance text: The ladder's third and fifth step ...` |
 | R66 | gstack suite | `builder, guidance text: For a step that adds or changes a line ...`, which ends in `for such a step only` |
@@ -421,7 +432,7 @@ The gstack suite and the pstack suite are the files the Overview names. `...` st
 | R88 | gstack suite | `records, AGENTS.md: gstack's pinned ranges stand between marker lines in five host files, ...` |
 | R89 | gstack suite | `records, the notice: - Kitsune's own text of the take of 2026-12-28, ...` |
 | R90 | gstack suite | `several files: an extra one without read permission`, `... a folder in place of an extra one`, `... an extra one that is a link to nothing`, `... an extra one in a folder that cannot be searched` and `... one without read permission that holds a block`, each with its whole reason |
-| R91 | gstack suite | `several files: a block twice in one file` and `several files: a block that lost its end marker`, each with its whole reason |
+| R91 | gstack suite | `several files: a block twice in one file`, `several files: a block that lost its end marker` and `several files: the first of two blocks lost its end marker`, each with its whole reason, `several files: two blocks in one file`, and `several files: the first of two blocks runs into a mangled marker` with its whole output |
 | R92 | gstack suite | `several files: one with the name -v` and `several files: one with the name a=b` |
 | R93 | gstack suite | `rule file: Where a passage and a rule in this folder ...` |
 | R94 | gstack suite | `rule file: The human who makes a decision ...`, whose second half is the sentence |
