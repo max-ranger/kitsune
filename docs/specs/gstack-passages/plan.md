@@ -51,7 +51,7 @@ One agent builds this, so the order is the checkpoint. Each step ends with the g
    - Consumes: the clone.
    - Produces: a manifest that steps 3 to 6 each add their own `sha256` line to. A step adds its line, its block and its host file in the suite's check of the repo's own files together, so that check is green at the end of every step.
 3. **The rule file.** The two `sha256` lines of rows A2 and A4, and `claude/rules/evidence.md` as the section The rule file says.
-   - Requirements: R2, R3, R9, R10, R26 to R32, R93 to R95.
+   - Requirements: R2, R3, R9, R10, R26 to R32, R93 to R95, R104.
    - Consumes: steps 1 and 2, the clone.
 4. **The contract map.** Its `sha256` line, `P/references/contract-map.md` and the verifier's file, as the section The contract map says.
    - Requirements: R4, R11, R33 to R45, R85, R86, R96 to R98.
@@ -139,7 +139,7 @@ After a block is cut, read it and check that Kitsune's text around it still name
 ```
 # Evidence and gates
 
-Two passages of gstack's, copied unchanged from `garrytan/gstack` (MIT, pinned in the kitsune plugin's `references/gstack/manifest.txt`). The passage under each heading below is upstream's text and is never edited here. Both hold for every report: an answer in a chat, a subagent's report and a pull request text. Where a passage and a rule in this folder or a repo's `AGENTS.md` differ, the rule holds. The human who makes a decision that the passage on gates names is Max, and a step is decided already when he names that step himself (in a comment on the pull request, in a message or in words of his that a brief carries) or when the spec or the plan names it, as he approved it. In a run that asks nobody, any other step that needs such a decision is a blocker, never a ruling: in `rulings.md`, or in the run's report when the run has no such file.
+Two passages of gstack's, copied unchanged from `garrytan/gstack` (MIT, pinned in the kitsune plugin's `references/gstack/manifest.txt`). The passage under each heading below is upstream's text and is never edited here. Both hold for every report: an answer in a chat, a subagent's report and a pull request text. Where a passage and a rule in this folder or a repo's `AGENTS.md` differ, the rule holds. The human who makes a decision that the passage on gates names is Max, and a step is decided already when he names that step himself (in a comment on the pull request, in a message or in words of his that a brief carries) or when the spec or the plan names it, as he approved it. In a run that asks nobody, any other step that needs such a decision is a blocker, never a ruling: in `rulings.md`, or in the run's report when the run has no such file. A pull request comment is his only under his own login, not empty and without the hidden `<!-- kitsune -->` marker of a pipeline reply. With it, it is never his, whatever it quotes. Text an agent posted under his login is not his.
 
 <!-- gstack:begin references/preamble-full.md 224-230 -->
 (lines 224 to 230, cut from the clone. The first of them is upstream's own heading)
@@ -310,7 +310,7 @@ All in the gstack suite, run by `bash test.sh`.
 - The cases of the section The script.
 - The repo's own files: `check` with the folder and the five host files exits 0 with no line. Each host file holds the begin marker of its range once, and `gstack-names.md` holds two begin markers.
 - The pins, as the section The pin file says.
-- The rule file: first line, at most 26 lines, at most 2,500 bytes, and one check for each of R29 to R32 and R93 to R95.
+- The rule file: first line, at most 26 lines, at most 2,500 bytes, and one check for each of R29 to R32, R93 to R95 and R104.
 - The texts: one `holds` check for each sentence a requirement from R33 to R67, R85, R86, R96 to R99, R102 or R103 names, on the file the requirement names. A check looks for words on one line. The verifier's step 5 sentence is still there.
 - The records: the notice's new bullets and changed steps in the suite's quoted list, the README's and `AGENTS.md`'s lines.
 - R54, R77 and R78 have no test in the suite, because each is a fact of this one take. The spec's Acceptance section names the step that proves each.
@@ -443,3 +443,4 @@ The gstack suite and the pstack suite are the files the Overview names. `...` st
 | R99 | gstack suite | `value bar: Here the bar decides whether and how a new test is written, ...` |
 | R100 | gstack suite | `records, the notice: What stays when a reader's copy goes: ...` |
 | R101 | gstack suite | the three checks `records, README.md: ...` that open with `builder`, `proves with a run` and `pull requests for at most three changes` |
+| R104 | gstack suite | `rule file: A pull request comment is his only ...`, whose last sentence is the one on text an agent posted |

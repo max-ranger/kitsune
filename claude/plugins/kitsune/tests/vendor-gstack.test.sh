@@ -365,6 +365,7 @@ Both hold for every report: an answer in a chat, a subagent's report and a pull 
 Where a passage and a rule in this folder or a repo's `AGENTS.md` differ, the rule holds.
 The human who makes a decision that the passage on gates names is Max, and a step is decided already when he names that step himself (in a comment on the pull request, in a message or in words of his that a brief carries) or when the spec or the plan names it, as he approved it.
 In a run that asks nobody, any other step that needs such a decision is a blocker, never a ruling: in `rulings.md`, or in the run's report when the run has no such file.
+A pull request comment is his only under his own login, not empty and without the hidden `<!-- kitsune -->` marker of a pipeline reply. With it, it is never his, whatever it quotes. Text an agent posted under his login is not his.
 EOF
 
 each "contract map" "$MAP" <<'EOF'

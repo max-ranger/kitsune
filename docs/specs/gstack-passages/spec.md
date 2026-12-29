@@ -56,6 +56,7 @@ Words used below. `P` stands for `claude/plugins/kitsune`. The **manifest** is `
 - R93 Its own text says that a rule in its folder or in a repo's `AGENTS.md` holds where a passage differs from it.
 - R94 Its own text says that a step is decided already when Max names that step himself, in a comment on the pull request, in a message or in words of his that a brief carries, or when the spec or the plan names it, as he approved it.
 - R95 Its own text says that in a run without a `rulings.md` such a blocker goes into the run's report.
+- R104 Its own text says that a pull request comment is Max's only under his own login, not empty and without the `<!-- kitsune -->` marker of a pipeline reply, that a comment with the marker is never his, whatever it quotes, and that text an agent posted under his login is not his.
 
 ### The contract map
 
@@ -149,7 +150,7 @@ Take four's check reads one file for the blocks of a manifest. Blocks now stand 
 
 A probe showed that the always-on rule files are in the context of a plugin agent without a tool call. So one rule file reaches the sessions and the agents, and no agent file repeats it.
 
-Each host file but the rule file says in Kitsune's own words what in its block does not hold here. The rule file says who the human is, what he decided already, that a rule holds where a passage differs from it, and that a run that asks nobody records a blocker where the passage on gates asks for a human's decision. Without that last sentence the pipeline's rule that a stage takes the recommended answer and records a ruling would let a builder rule on skipping a test.
+Each host file but the rule file says in Kitsune's own words what in its block does not hold here. The rule file says who the human is, what he decided already, which pull request comments are his, that a rule holds where a passage differs from it, and that a run that asks nobody records a blocker where the passage on gates asks for a human's decision. Without that last sentence the pipeline's rule that a stage takes the recommended answer and records a ruling would let a builder rule on skipping a test.
 
 The engine removes HTML comments from a rule file before it reaches a session, so a reader of `evidence.md` does not see the marker lines. Its own text therefore speaks of the passage under each heading.
 
@@ -193,7 +194,7 @@ Each requirement is proven at the highest seam that reaches it.
 
 - R1 to R14: the gstack suite runs the vendoring script's `check` on the repo's own files with the five host files, compares the manifest's lines with the pins written out in the suite, and counts the blocks of each host file.
 - R15 to R25, R87 and R90 to R92: the gstack suite calls `check` on the small upstream repository and target it builds itself, with one host file and with several, and reads the exit code and the one reason line. R22, R23 and R25 are also the cases of both suites that exist today, which pass unchanged but for the one wrong call that is no wrong call any more.
-- R26 to R53, R55 to R67, R85, R86, R93 to R99, R102 and R103: the texts an agent reads. The gstack suite checks that the file each requirement names holds its sentence, and for R27 and R28 it counts lines and bytes. No test can run a model, so these checks prove that the instruction is there, not that an agent follows it.
+- R26 to R53, R55 to R67, R85, R86, R93 to R99 and R102 to R104: the texts an agent reads. The gstack suite checks that the file each requirement names holds its sentence, and for R27 and R28 it counts lines and bytes. No test can run a model, so these checks prove that the instruction is there, not that an agent follows it.
 - R54: `wc -l claude/rules/testing.md` prints 12.
 - R34 to R45, R85, R86 and R96 to R98, as behaviour: the trial agent that runs next to the check of the last fix round that changed `P/agents/verifier.md` or `P/references/contract-map.md` reads those files and reports a `Contracts:` part for this take's change. The session checks that part for one line for each row of the table and one for each contract that is not `pass`, each with its outcome.
 - R68 to R76, R88, R89, R100 and R101: the gstack suite for the notice, the README and `AGENTS.md`.
