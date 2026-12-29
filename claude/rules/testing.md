@@ -9,4 +9,4 @@ The verify gate proves tests ran. These rules decide whether they were worth wri
 - No mock drift: a boundary mock returns, raises and writes only what the real dependency does. Take its behaviour from a recorded response, the dependency's docs or types, or a contract test, never from what the code under test expects.
 - A time read back from a database is compared within the database's precision, never exactly with the clock value that was saved. Postgres keeps microseconds and the clock on Linux is finer, so an exact compare passes on macOS and fails in CI.
 - Trivial code (constructors, getters, forwarding) earns no test; the first consumer-visible result that depends on it does.
-- Before finishing a test file, run the mutation check in the plugin's `references/writing-good-tests.md`: for each realistic mutation at least one test must fail.
+- Before writing a test, answer the value bar in the plugin's `references/writing-good-tests.md`. Before finishing a test file, run the mutation check there: for each realistic mutation at least one test must fail.

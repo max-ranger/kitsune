@@ -2,7 +2,7 @@
 # source: the word of this source. Its paths are read from the root of upstream's tree, and its marker lines carry the word.
 # commit: the upstream commit every line below was read at.
 # blob <git blob id> <path>: a file upstream, copied to the same path in this folder.
-# sha256 <hash> <path> <lines>: lines of a file upstream, copied into references/gstack-names.md.
+# sha256 <hash> <path> <lines>: lines of a file upstream, copied between marker lines into one file of Kitsune's. references/NOTICE.md names the file of each.
 source gstack
 commit aedf1bd580711cb44749fab1b477ae25319d0e73
 blob 35029511144443297cad2d26e4bac17d0e352f93 LICENSE
@@ -15,5 +15,11 @@ blob 0b29231466fcd277a33033666f8b1f64ec9aa3f2 review/specialists/reliability.md
 blob c3824766a8746fcd50d3eb0aff0d0848cb89dfaf review/specialists/security.md
 blob 3fe247af257e310e381aa4ccd0847fdeb5acd66f review/specialists/targeted.md
 blob 5fb6f8c87eed52c3e8a1d52717c74a28faab69c1 review/specialists/testing.md
+blob 2389b2cb8871401b345202edc39c23bbbdce5f39 licenses/MIT-skill-diet.txt
 sha256 002e038032021cd1e801cdc2aeed7d3f38d25c85594073c3b71f8794c8bf23aa ship/sections/review-army.md 22-67
 sha256 08a06d0bfb5ccc55295b934809a0f4bda3e071d25e5f1402c953cbf62418098f review/sections/full-workflow.md 516-518
+sha256 a383d67622e97eee3e94829cd4915697ea04876b924da562292f885c5a05b294 references/preamble-full.md 224-230
+sha256 df19ea96848606c2b9e3cb182109195b6ddcd348fb4c4464fbc96256581f6110 ETHOS.md 168-173
+sha256 742ab6b00a71d3aed05b6f5b2988d162548b102c16f667140d260005aa6e6a0c qa/sections/system-functional.md 25-45
+sha256 fc6838ed893ff6bdb397e8ab9a6ed7630fb1476543e18e79af06a2aceddbd9ea test-audit/SKILL.md 80-87
+sha256 61a165a728cc90640e6feebc36f6ef401674f853acabb08aa606148c23c37126 write-skill/SKILL.md 71-95

@@ -1,6 +1,21 @@
 # Writing good tests
 
-Distilled from obra/superpowers `skills/test-driven-development/writing-good-tests.md` (MIT). The always-on rules are in `~/.claude/rules/testing.md`; this is the checklist the verifier and the author run.
+The value bar below is gstack's and is for the author of a test. The rest of this file is distilled from obra/superpowers `skills/test-driven-development/writing-good-tests.md` (MIT) and is the checklist the verifier and the author run. The always-on rules are in `~/.claude/rules/testing.md`.
+
+## Value bar, before a test is written
+
+For whoever writes a test. The lines between the marker lines are gstack's, unchanged, from `test-audit/SKILL.md`, pinned by `gstack/manifest.txt` next to this file. Here the bar decides whether and how a new test is written, and it never removes a test that exists. A requirement of the spec keeps its test or its acceptance step, whatever the four answers are. For such a test the bar decides its shape, a row in an existing test or a test at the real boundary. Only a new test that no requirement asks for is dropped. The verifier judges tests by the gates and the mutation check below, not by this bar.
+
+<!-- gstack:begin test-audit/SKILL.md 80-87 -->
+**Test value bar.** Propose or write a test only with all four answers; otherwise extend an existing test or drop it:
+
+1. What observable behavior, invariant or independent contract does it protect?
+2. What credible regression makes it fail?
+3. Why does existing coverage not already catch that? Prefer adding a row to an existing table-driven test or shared fixture over a near-duplicate.
+4. Does it need a production seam (export, flag, wrapper, injection hook) that no production caller needs? If yes, test at the real boundary instead.
+
+A test that breaks under a behavior-preserving refactor asserts implementation: rewrite it at the owning boundary, unless exact output is the declared contract (goldens, prompt bytes, wire formats).
+<!-- gstack:end -->
 
 ## Gate before writing the test body
 
