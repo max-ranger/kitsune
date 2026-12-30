@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests the pipeline's own send-back: scripts/pr-open-findings.sh against a stub gh, and
 # the sentences that carry the rest in the pipeline skill, the shipper's file and the docs.
+# The filter that says who wrote a PR text is taken from the skill and run with jq.
 # The stub logs every call, prints the text file for `pr view` byte for byte and keeps what
 # `pr edit` was given. As the real gh does, it prints the PR's URL on stdout after an edit.
 #   bash claude/plugins/kitsune/tests/own-send-back.test.sh
@@ -161,6 +162,7 @@ opens() { awk -v words="$2" 'index($0, words) == 1' "$1"; }  # opens <file> <wor
 each "shipper, send-back mode" <(opens "$SHIPPER" "Send-back mode, when your brief says so") <<'EOF'
 R28 Make one more commit, `fix(<scope>): <the comments' gist>`. Push it with the same `git push -u origin <branch>`. Then reply with `gh pr comment <n> --body-file <file>`, not a new PR
 R28 and the last line `<!-- kitsune -->`.
+R161 The reply also holds each answer to a comment that your brief gives.
 R119 Write that file outside the repo, in the session scratchpad or the temp folder, never in the working tree.
 R29 With the line `No round changed a file` in your brief, make no commit and push nothing, say in the reply that no file was changed, and write the rest of the reply as it stands.
 R112 Your brief then holds no verify report, and the "Not verified" list says that no check ran in this send-back, because no round changed a file.
@@ -187,7 +189,7 @@ R101 A finding the brief gives as an action item is written as the brief gives i
 R34 In send-back mode the reply starts with the same section without its two marker lines, and in an own send-back the section comes right after the reply's first line.
 R36 In a reply the section's last sentence is always that a comment on the PR starts the next fix.
 R2 A brief that lists none gets no such section and no sentence about open findings anywhere in the body.
-R37 The same holds for a reply, where only the first line of an own send-back still names the findings the PR named as open.
+R37,R144,R162 The same holds for a reply, with three exceptions: the first line of an own send-back still names the findings the PR named as open, what the brief says on a PR text that was not read, or on what a comment asked for and was not done, stands in the reply as given, and so does each answer to a comment that the brief gives.
 R45 The section that the pipeline rewrites at the top of the PR text after a send-back is none of your work.
 EOF
 
@@ -229,27 +231,84 @@ each "pipeline, a send-back's state" <(opens "$PIPELINE" "The PR is the conversa
 R74 A comment send-back, which a comment of Max's or a request by hand starts, writes the file without `ownSendBack` and removes one that is there.
 EOF
 each "pipeline, a send-back's fix round" <(opens "$PIPELINE" "2. **Fix round** as in stage 3") <<'EOF'
-R98 Before its first fix round a comment send-back reads the section at the top of the PR text: `gh pr view <n> --json body --jq .body`, the lines between `<!-- open-findings:start -->` and `<!-- open-findings:end -->`.
+R145 with those of the comments that are items as the whole brief.
+R98,R131 Before its first fix round a comment send-back checks who wrote the PR text, and it reads the section at the top of that text only when the check passes.
+R131 The check is one command, with the values step 1 uses: `gh api graphql --hostname <host> -f query='query { repository(owner: "<owner>", name: "<repo>") { pullRequest(number: <n>) { author { login } userContentEdits(first: 100) { totalCount nodes { editor { login } } } } } }' --jq '.data.repository.pullRequest | (.author.login == "<login>") and (.userContentEdits.totalCount == (.userContentEdits.nodes | length)) and ([.userContentEdits.nodes[] | .editor.login] | all(. == "<login>"))'`.
+R150 A call that exits with another code than 0 is run once more, and the answer of that second call counts.
+R151,R152 A call that exits 0 is not run again, whatever it prints, and neither is a call that a permission gate denies.
+R131 It passes only when the command exits 0 and prints the one line `true`: the PR was opened under Max's login, every edit of its text is under that login, and every edit was read.
+R98 Then read the section: `gh pr view <n> --json body --jq .body`, the lines between `<!-- open-findings:start -->` and `<!-- open-findings:end -->`.
+R163,R164 This read is run once more, as the check is, only after an exit code other than 0 that no permission gate caused, and the answer of that second call counts.
 R98 The findings those lines name are the carried findings.
 R98 The sentences of the section that name no finding (on a comment, on the own send-back, the counts) are none.
 R98 A text with no marker line and no line `## Open findings` has no section and so no carried finding.
 R99 A carried finding is no item of the brief unless a comment of the brief asks for its fix.
+R145 In a comment send-back a comment is an item only when it asks for a change that its own words or a carried finding name.
+R145,R148 Any other comment, as one that asks a question, is no item: the reply answers it, and the shipper's brief gives that answer.
+R146 With no item left, no fix round runs: the run goes to its ship with the line `No round changed a file` in the shipper's brief.
+R159 In the run state of a comment send-back with no fix round, `fix`, `review` and `verify` stay in `stages` with `todo`, `ship` gets `running` and then `done` as in any run, and `fixRounds` stays 0.
+R147 A comment send-back with no fix round runs the check all the same, and reads the section when the check passes.
+R137 When the check did not pass, the run has no carried finding and no agent of the run reads the section.
+R137 Every brief of the run then says that no section `Open findings` was read and that no agent reads one.
+R141 A comment that asks for the fix of the open findings then counts with its own words alone: a change they name is an item, and without one the comment is no item.
+R141 What it asks for beyond them is no item and is not done, and the reply says so.
+R143 An own send-back reads no section, so it runs no such check.
 EOF
+
+each "pipeline, a send-back's brief" <(opens "$PIPELINE" "1. **The brief.**") <<'EOF'
+R158 When no fix round runs, write it before the ship.
+EOF
+
+# The filter of that command, as the skill has it, on answers of the shape GitHub gives. The logins are made up.
+FILTER=$(opens "$PIPELINE" "2. **Fix round** as in stage 3" | sed -n "s/.*gh api graphql .* --jq '\([^']*\)'.*/\1/p" | sed 's/<login>/me/g')
+wrote() {  # wrote <label> <want> <author> <count of edits> <the edits read>
+  check "$1" "$2" "$(printf '{"data":{"repository":{"pullRequest":{"author":%s,"userContentEdits":{"totalCount":%s,"nodes":%s}}}}}' "$3" "$4" "$5" | jq "${FILTER:-empty}" 2>&1)"
+}
+ME='{"login":"me"}'; MINE='{"editor":{"login":"me"}}'; OTHERS='{"editor":{"login":"other"}}'
+HUNDRED="[$MINE$(printf ",$MINE%.0s" $(seq 99))]"
+wrote "R132 opened under the login, never edited" true "$ME" 0 '[]'
+wrote "R132 every edit under the login" true "$ME" 2 "[$MINE,$MINE]"
+wrote "R132 100 edits, all read" true "$ME" 100 "$HUNDRED"
+wrote "R133 one edit under another login, the newest under the login again" false "$ME" 3 "[$MINE,$OTHERS,$MINE]"
+wrote "R133 an edit under a login that differs only in case" false "$ME" 1 '[{"editor":{"login":"Me"}}]'
+wrote "R134 opened under another login, never edited" false '{"login":"other"}' 0 '[]'
+wrote "R134 opened under another login, every edit under the login" false '{"login":"other"}' 1 "[$MINE]"
+wrote "R134 opened under an account GitHub no longer names" false null 0 '[]'
+wrote "R135 101 edits, 100 read" false "$ME" 101 "$HUNDRED"
+wrote "R136 an edit without an editor" false "$ME" 2 "[$MINE,{\"editor\":null}]"
+
 each "pipeline, a send-back's ship" <(opens "$PIPELINE" '4. **Ship**: `kitsune:shipper` in send-back mode') <<'EOF'
+R149 When step 2 left a comment send-back no item, the shipper only replies, with no commit and no push, and its brief says that no check ran, in place of the verify reports.
 R45 After every send-back that ships, once the shipper has reported, rewrite the section `Open findings` at the top of the PR text: write its text with the Write tool to a file in the session scratchpad and run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/pr-open-findings.sh <PR number> <file>`.
 R62 The script writes that text under the heading `## Open findings` between the two marker lines, and replaces that block and nothing else.
 R46 The text is `None.` when nothing is open.
 R47 Otherwise it is one line per open finding, as the reply names them, and the sentence that a comment on the PR starts the next fix.
 R49 After a comment send-back it has no sentence on an own send-back.
 R49 The sentence with the counts is such a sentence and goes too.
-R50 A PR text without the section gets one, also when it then holds `None.`.
+R50,R138 A PR text without the section gets one, also when it then holds `None.`, unless the rewrite is left out.
 R100 In a comment send-back a carried finding is still open at the ship, with two exceptions: one that a comment asked to fix and the fix check closed, and one that a comment of Max's settled.
 R100 A comment settles a finding when it speaks against it, as item 7 of the own send-back's section says.
 R101 The open findings in the shipper's brief and in the rewritten section are then the carried findings still open, as the section named them, and what this send-back's own checks left open.
 R114 They are in the brief also when the table ships with nothing open, so the reply and the section name the same findings.
 R101 A finding the section gave as an action item is written as it stands.
 R102 When the text could not be read, or its section has no clean pair of marker lines, the carried findings are not known: leave the rewrite out, and have the reply and the report say so.
+R165 When the text could not be read and a comment asked for the fix of the open findings, the shipper's brief and the report also say what of it was not done.
+R138 When the check of step 2 did not pass, a comment send-back leaves the rewrite out too, also when the PR text has no section.
+R142 Its open findings are then what its own checks left open.
+R139,R140,R142 The shipper's brief gives one sentence for the reply, and the report has it too: the run did not read the PR text for open findings and did not rewrite a section `Open findings` there, so the text may name findings the reply does not, and the reason.
+R139 After exit 0 and the one line `false`, the reason is that the check did not show that the PR was opened under Max's login and that every edit of its text is under it.
+R140 After anything else, a denied call included, the reason is that the read of who edited the text failed.
+R166,R167,R168 Only after a check that did not pass or a read of the text that failed, and only where a comment asked for the fix of the open findings and something of it was not done, what the shipper's brief says on what was not done also holds what Max can do, and the report has it too.
+R166 After exit 0 and the one line `false` it is that a comment on the PR starts the next fix when it names the change in its own words, since this run and each later one do not read the PR text for open findings.
+R167 After a read that failed, of who edited the text or of the text itself, it is that a new comment on the PR starts the next fix.
 R52 A script that is denied or exits with a code other than 0 undoes nothing: the push and the reply stay, and the report names the denial, or the code and what the script printed.
+EOF
+each "pipeline, a send-back's stop" <(opens "$PIPELINE" 'A run that stops on `COMMANDS: fail`') <<'EOF'
+R154 A comment send-back whose shipper stops on a changed file though its brief has the line `No round changed a file` also replies on the PR through `gh pr comment` with the marker.
+R154 That reply says what stopped it, that a file in the checkout is changed and that the next send-back starts only once the tree is clean.
+R155 It holds each answer and each sentence that the shipper's brief gave for the reply.
+R156 The run made no fix, so the reply names no uncommitted one.
+R157 The run then sets `stage` to `stopped`.
 EOF
 each "pipeline, own send-back" <(between "$PIPELINE" "## The own send-back" "## Rules that hold the whole run") <<'EOF'
 R1 A first run that ships with an open finding that is no decision finding goes on in the same turn, once the shipper has reported, with one send-back for it, and asks Max nothing.
@@ -286,7 +345,7 @@ R16 Every finding open at the ship that is no decision finding is an item, with 
 R18 Where a comment speaks against a finding, the comment holds: the finding is no item and is not open afterwards, and the reply names it with the comment that settled it.
 R18 A comment speaks against a finding when doing what both say is not possible, as with a finding that asks for a new name and a comment that says the name stays.
 R104 A decision finding whose decision a comment of Max's makes is an item through that comment, and it is not open afterwards when the fix check closed it.
-R22 The items are the whole brief of the first fix round. Step 2's words that the comments are the whole brief hold for a comment send-back.
+R22 The items are the whole brief of the first fix round. Step 2's words on the comments as the whole brief hold for a comment send-back.
 R106 With no item left, no fix round runs: the run goes to its ship with the line `No round changed a file` in the shipper's brief, and the reply and the rewrite follow.
 R23 The bound is that of any run: two fix rounds and one more for nits alone, each with its fix check.
 R24 Every fix round is narrow, the first one included: its brief says so in the words stage 3 has for it.
@@ -349,6 +408,8 @@ R78 When findings were open and no own send-back started, or it ended without a 
 R79 No sentence of it asks Max whether the pipeline should fix a finding. A decision finding is written as an action item with the pipeline's pick.
 R116 One that a fix round recorded as a blocker is written as that action item, and not again among the blockers.
 R117 When a comment of Max's settled a finding, it also names how many he settled.
+R153 After a check of step 2 of the Send-back section that did not pass, the run has not read the PR text for open findings: the message never says that the PR names none, but names what the run's own checks left open and has the sentence that step 4 of that section gives.
+R160 A comment send-back that shipped with no fix round because no comment was an item has no verify run: the message says in that place that no verify run ran in this run, and that it is because no comment was an item.
 EOF
 
 each "README, the pipeline skill" <(opens "$ROOT/README.md" '**Skills** (`skills/`)') <<'EOF'
@@ -356,8 +417,10 @@ R89 A finding still open after the last check is named at the top of the PR. A f
 EOF
 each "README, unattended work" <(opens "$ROOT/README.md" "Unattended:") <<'EOF'
 R89 A first run that ships with open findings starts one send-back by itself, in the same turn, for those that wait on no decision of Max's.
+R146 A comment starts a send-back on the same PR, one more commit and a reply, or a reply alone when no fix round has anything to do.
 EOF
 each "README, the shipper" <(opens "$ROOT/README.md" '**Agents** (`agents/`)') <<'EOF'
+R149 or on a send-back one more commit and a reply, or the reply alone when its brief says no file was changed,
 R90 with the findings still open named first, and the reply of a send-back the pipeline started by itself starts with who started it)
 EOF
 each "README, the run card" <(opens "$ROOT/README.md" '**Mod** (`hooks/register.tsx`') <<'EOF'

@@ -13,7 +13,7 @@ Intent: ./intent.md
 - **Open at the ship:** the findings the first run's pull request text named as open when it was published.
 - **Item:** one entry of the own send-back's brief. It is a finding open at the ship that is no decision finding and that no comment of Max's speaks against, or it is a comment of Max's that asks for a change.
 - **The section:** the section `Open findings` at the top of a pull request text. The pipeline writes it as a block between two marker lines, `<!-- open-findings:start -->` and `<!-- open-findings:end -->`.
-- **Carried finding:** a finding the section names when a comment send-back starts.
+- **Carried finding:** a finding the section names when a comment send-back reads it (R98).
 - **Settled finding:** a finding a comment of Max's speaks against (R18).
 - **The section script:** the new script that rewrites the section.
 
@@ -49,7 +49,7 @@ Intent: ./intent.md
 - R106 With no item left no fix round runs. The own send-back goes to its ship as one whose rounds changed no file (R29).
 - R20 The own send-back writes `briefThrough`, set to the time the pull request was created, as soon as it has read the state `OPEN` and that time, before its other checks. So the brief of a later send-back reads every comment no brief took, also after an end before the own send-back began.
 - R21 With a comment found it raises `briefThrough` to the newest comment time when it writes its state.
-- R22 The brief of the own send-back's first fix round is the items. The Send-back section's words that the comments are the whole brief hold for a comment send-back.
+- R22 The brief of the own send-back's first fix round is the items. The Send-back section's words on the comments as the whole brief hold for a comment send-back.
 
 ### Its rounds
 
@@ -100,18 +100,56 @@ Intent: ./intent.md
 
 ### The section after a send-back
 
-- R45 After every send-back that ships, the own send-back and a comment send-back alike, except in the case of R102, the run rewrites the section with the section script, after the shipper has reported its reply.
+- R45 After every send-back that ships, the own send-back and a comment send-back alike, except in the cases of R102 and R138, the run rewrites the section with the section script, after the shipper has reported its reply.
 - R46 The rewritten section holds `None.` when nothing is open.
 - R47 With a finding open it holds one line per open finding, as the reply names them, and the sentence that a comment on the pull request starts the next fix.
 - R48 After the own send-back it also holds, after `None.` too, one sentence with three counts: the findings open at the ship, how many of them the own send-back took up, and how many of those it closed. When a comment of Max's settled a finding, the sentence has a fourth count: how many he settled.
 - R49 After a comment send-back it holds no sentence on the own send-back, the sentence with the counts of R48 included.
-- R50 A pull request text that had no section gets one after a send-back that ships, also when the section then holds `None.`.
-- R98 Before its first fix round a comment send-back reads the section of the pull request text. The findings between its marker lines are the carried findings. A sentence of the section that names no finding is none, and a text without a section has none.
+- R50 A pull request text that had no section gets one after a send-back that ships, also when the section then holds `None.`, except in the case of R138.
+- R98 Before its first fix round a comment send-back whose check of R131 passed reads the section of the pull request text. The findings between its marker lines are the carried findings. A sentence of the section that names no finding is none, and a text without a section has none.
 - R99 A carried finding is no item of the brief unless a comment of the brief asks for its fix.
 - R100 At the ship of a comment send-back a carried finding is still open, except one that a comment asked to fix and the fix check closed, and one that a comment of Max's settled. A comment settles a finding when it speaks against it (R18).
 - R101 The open findings of a comment send-back, in the shipper's brief and in the section, are the carried findings still open, as the section named them, and what its own checks left open. A finding given as an action item is written as it stands, in the reply too.
 - R114 The carried findings still open are in the shipper's brief also when the table ships with nothing open.
 - R102 When the text could not be read, or its section has no clean pair of marker lines, the comment send-back leaves the rewrite out, and its reply and its report say so.
+- R131 Before a comment send-back reads the section, it runs one command that checks who wrote the pull request text. The check passes only when the command exits 0 and prints the one line `true`, and only then does the run read the section.
+- R132 The command prints `true` for a pull request opened under Max's login whose text was never edited, or was edited only under that login with every edit read.
+- R133 It prints `false` when one edit is under another login, also when the last edit is under Max's login again.
+- R134 It prints `false` when the pull request was not opened under Max's login.
+- R135 It prints `false` when the text has more than 100 edits, because the command reads 100.
+- R136 It prints `false` when an edit has no editor that GitHub still names.
+- R137 When the check did not pass, the comment send-back has no carried finding, no agent of the run reads the section, and every brief of the run says both that no section was read and that no agent reads one.
+- R138 When the check did not pass, the comment send-back leaves the rewrite out, also when the text has no section.
+- R139 After exit 0 and the one line `false`, the reply and the report say that the run did not read the text for open findings and did not rewrite a section, because the check did not show that the pull request was opened under Max's login and that every edit of its text is under it.
+- R140 After any other end of the command, a denied call included, they say that the run did not read the text for open findings and did not rewrite a section, because the read of who edited the text failed.
+- R141 When the check did not pass, a comment that asks for the fix of the open findings counts with its own words alone. A change they name is an item, and without one the comment is no item. What it asks for beyond them is not done, and the reply says so.
+- R142 When the check did not pass, the open findings of the comment send-back are what its own checks left open. The reply names them, and the reply and the report say that the text may name findings the reply does not.
+- R143 An own send-back reads no section, so it runs no such check.
+- R144 The shipper writes into the reply what its brief says on a pull request text that was not read, or on what a comment asked for and was not done, also when nothing is open.
+- R161 A send-back's reply holds each answer to a comment that the shipper's brief gives.
+- R162 Such an answer stands in the reply also when nothing is open, also one that speaks of open findings.
+- R145 In a comment send-back a comment is an item only when it asks for a change that its own words or a carried finding name. Any other comment is no item, and the reply answers it.
+- R146 When a comment send-back is left with no item, no fix round runs, and it goes to its ship with the line `No round changed a file` in the shipper's brief.
+- R147 A comment send-back with no fix round runs the check of R131 all the same, and reads the section when the check passes.
+- R148 The shipper's brief gives the reply's answer to each comment that is no item.
+- R149 A comment send-back with no item ships with no commit and no push, and its brief says that no check ran, in place of the verify reports.
+- R150 A call of the check that exits with a code other than 0 is run once more, and the answer of that second call counts.
+- R151 A call of the check that exits 0 is not run again, whatever it prints.
+- R152 A call of the check that a permission gate denies is not run again.
+- R153 After a check that did not pass, the final report does not say that the pull request names no open finding. It names what the run's own checks left open and has the sentence of R139 or R140.
+- R154 When the shipper of a comment send-back stops on a changed file though its brief has the line `No round changed a file`, the run replies on the pull request with the marker. The reply says what stopped it, that a file in the checkout is changed and that the next send-back starts only once the tree is clean.
+- R155 That reply holds each answer and each sentence that the shipper's brief gave for the reply.
+- R156 That reply says nothing of an uncommitted fix.
+- R157 The run of R154 sets `stage` to `stopped`.
+- R158 A comment send-back with no fix round writes `briefThrough` before its ship.
+- R159 In the run state of a comment send-back with no fix round, `fix`, `review` and `verify` stay in `stages` with `todo`, `ship` goes from `running` to `done` as in any run, and `fixRounds` stays 0.
+- R160 The final report of a comment send-back that shipped with no fix round because no comment was an item says that no verify run ran in this run, and that this is why.
+- R163 A read of the pull request text that exits with a code other than 0 is run once more, and the answer of that second call counts.
+- R164 A read that exits 0 or that a permission gate denies is not run again.
+- R165 When the text could not be read and a comment asked for the fix of the open findings, the reply and the report say what of it was not done.
+- R166 After exit 0 and the one line `false` of R131, and with something of a comment's ask for the fix of the open findings not done, the reply and the report say that a comment starts the next fix when it names the change in its own words, since this run and each later one do not read the text for open findings.
+- R167 After a failed read of who edited the text or of the text, and with something of such an ask not done, they say that a new comment starts the next fix.
+- R168 A run gets the sentence of R166 or R167 in no other case.
 - R51 An own send-back that ships without a commit (R29) still gets its reply and the rewrite.
 - R52 A rewrite that is denied or fails undoes nothing: the push and the reply stay, and the final report names the failure.
 
@@ -228,7 +266,6 @@ The mod reads the new field from the run state file and draws two words. Its lim
 - What a comment send-back does when its pull request is merged or closed while it runs. That stays as it is today.
 - A new sentence or a new start by the mod.
 - The feature skill's text.
-- A check of who edited the text of the pull request before a comment send-back reads its section. It is a follow-up task of its own.
 - The brain's project note, which the retro writes after the merge, and the decision note, which Max approves first.
 
 ## Areas of concern
@@ -246,11 +283,11 @@ None.
 
 ## Acceptance
 
-- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R130) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`.
+- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R131, R137 to R168) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`. It proves R132 to R136 by taking the filter of the command from the pipeline skill and running it with `jq` on made-up answers.
 - **The mod's tests**, on the terminal CLI's engine and on the desktop app's, prove R80 to R86.
 - **The catalogue check** and the strict frontmatter read of the catalogue suite prove R87 and R88.
 - **R2** rests on four things together: the mod test for R86, the check that the pipeline skill says a run with nothing open starts none, the shipper's sentence on a brief that lists no finding, which stays, and the fresh agent's case below.
 - **R95** is proven by reading the version line in the verify run. No test pins the number, because the next change moves it.
 - **A fresh agent** gets the built pipeline skill and the built shipper's file and says, with the sentence it rests on, what the orchestrator does in eleven cases: a first run with two items, a first run with nothing open, a first run whose open findings are all decision findings, a comment send-back that ends with findings open, a tree that is not clean after the ship, a comment of Max's that speaks against an item, a pull request merged while the own send-back ran, a `gh` login that cannot be read after the ship, no comment found and then a comment of Max's during a fix round, rounds that changed no file, and a state that cannot be read before the ship stage. The session runs it next to the first pass. A case it gets wrong is an item of the fix round.
 - **A live run of the section script** on this feature's own pull request, after the ship: `gh pr view <n> --json state --jq .state` prints `OPEN`, the script adds the section, a second call with another text replaces it, the text is read back, and then the first text is put back and compared byte for byte. The shipper of `main` opens this pull request, so a section it wrote has no marker lines. In that case the script has to refuse the text first, and the session then puts the two marker lines around the section and goes on with the replace. The session runs it and names the result in the final report.
-- **The commands** were tried before the build. The git commands of the Send-back section ran in throwaway repos in five states after a ship. `gh pr view <n> --json state,createdAt --jq '.state, .createdAt'` printed the state and one UTC time, each on its own line, for a merged pull request of this repo. `rulings.md` holds the results.
+- **The commands** were tried before the build. The git commands of the Send-back section ran in throwaway repos in five states after a ship. `gh pr view <n> --json state,createdAt --jq '.state, .createdAt'` printed the state and one UTC time, each on its own line, for a merged pull request of this repo. The command of R131 was tried against the real `gh` in seven states before its sentence was written. `rulings.md` holds the results.
