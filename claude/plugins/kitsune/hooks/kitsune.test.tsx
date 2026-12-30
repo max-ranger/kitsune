@@ -1004,6 +1004,62 @@ test('after three send-backs a comment gets a toast and no run, and the merge is
   expect(seen.submitted.length).toBe(4)
 })
 
+// A first run up to its ship, in one main turn: the shipper has reported and the file says done with PR 7. The run then
+// starts its own send-back in the same turn: the file gets a new `started` and a builder works.
+const ownSendBack = async ($: Engine, on: On, briefThrough: string) => {
+  const world: World = { file: { feature: 'alpha', stage: 'ship', started: at('11:00'), stages: [entry('build', '11:00', '11:20'), entry('ship', '11:20')] }, pr: { state: 'OPEN' }, agentIds: ['s1', 'f1'] }
+  const { clock, seen } = setup(on, world)
+  await start($)
+  await $.turn.start({ text: 'run the pipeline', turnId: 'main' })
+  await $.tool.call({ tool: 'Agent', description: 'ship', prompt: 'p', subagent_type: 'kitsune:shipper' })
+  world.file = { ...DONE, stages: [entry('build', '11:00', '11:20'), entry('ship', '11:20', '11:25')] }
+  await clock.advance(5000)
+  const file = { ...DONE, started: at('12:00'), ownSendBack: true, briefThrough }
+  world.file = { ...file, stage: 'fix', stages: [entry('fix', '12:00')] }
+  await clock.advance(5000)
+  await $.tool.call({ tool: 'Agent', description: 'fix', prompt: 'p', subagent_type: 'kitsune:builder' })
+  const complete = (turnId: string) => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer' })
+  const end = async (): Promise<void> => {
+    world.file = { ...file, stages: [entry('fix', '12:00', '12:01'), entry('ship', '12:01', '12:02')] }
+    await clock.advance(5000)
+    await complete('main')
+  }
+  return { world, clock, seen, complete, end }
+}
+
+test('a send-back the run starts itself submits nothing in its turn and does not count: three comments after it still start one each, the fourth none', async ($, on) => {
+  const { world, clock, seen, complete, end } = await ownSendBack($, on, at('11:25'))
+  world.pr = comment(1)
+  await clock.advance(TWO_MINUTES)
+  expect(seen.views.length).toBeGreaterThan(0)
+  expect(seen.submitted).toEqual([])
+
+  await end()
+  await clock.advance(TWO_MINUTES)
+  expect(seen.submitted).toEqual([SEND_BACK])
+  for (const minute of [2, 3]) {
+    await complete('t')
+    world.pr = comment(minute)
+    await clock.advance(TWO_MINUTES)
+  }
+  expect(seen.submitted).toEqual([SEND_BACK, SEND_BACK, SEND_BACK])
+
+  await complete('t')
+  world.pr = comment(4)
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.submitted.length).toBe(3)
+  expect(seen.toasts.filter(toast => toast.includes('3 send-backs')).length).toBe(1)
+})
+
+test('a comment the brief of the run\'s own send-back read starts no send-back after it', async ($, on) => {
+  const { world, clock, seen, end } = await ownSendBack($, on, at('12:01'))
+  world.pr = comment(1)
+  await end()
+  await clock.advance(2 * TWO_MINUTES)
+  expect(seen.submitted).toEqual([])
+  expect(seen.views.length).toBeGreaterThan(0)
+})
+
 test('a refused send-back is not lost and does not count against the cap', async ($, on) => {
   const world: World = { file: DONE, pr: comment(1), drops: 1 }
   const { clock, seen, own } = setup(on, world)
@@ -6049,6 +6105,48 @@ test('a live send-back draws four steps in the band', async ($, on) => {
   const ui = await mountBand($)
   expect(await bandRows(ui)).toEqual(['alpha  running   30m', 'fix ✔ 10m', 'review 20m', 'verify', 'ship'])
   await ui.unmount()
+})
+
+const OWN_LIVE = { feature: 'alpha', stage: 'review', started: at('11:30'), ownSendBack: true, stages: [entry('fix', '11:30', '11:40'), entry('review', '11:40')] }
+const OWN_DONE = { ...DONE, started: at('11:30'), ownSendBack: true, stages: [entry('fix', '11:30', '11:40')] }
+const cardTitle = async ($: Engine, surface: 'terminal' | 'desktop'): Promise<string | undefined> => {
+  const ui = await $.ui.mount({ ...PANE, surface })
+  const title = await runTitle(ui)
+  await ui.unmount()
+  return title
+}
+const bandTitleRow = async ($: Engine): Promise<string | undefined> => {
+  const ui = await mountBand($)
+  const [title] = await bandRows(ui)
+  await ui.unmount()
+  return title
+}
+
+test('a send-back the run started itself says own send-back in the title row of the band and of the card, live and ended', async ($, on) => {
+  const world: World = { file: OWN_LIVE }
+  const { clock } = setup(on, world)
+  await start($)
+  for (const surface of SURFACES) expect(await cardTitle($, surface)).toBe('alpha  running   own send-back · 30m')
+  expect(await bandTitleRow($)).toBe('alpha  running   own send-back · 30m')
+
+  world.file = OWN_DONE
+  await clock.advance(5000)
+  for (const surface of SURFACES) expect(await cardTitle($, surface)).toBe(`alpha  done   own send-back · PR 7  ${ran(at('11:30'), at('11:40'))}`)
+  expect(await bandTitleRow($)).toContain('  done   own send-back · ')
+})
+
+test('a run whose file has no ownSendBack does not say own send-back, also when the file had it before', async ($, on) => {
+  const { ownSendBack: _live, ...live } = OWN_LIVE
+  const { ownSendBack: _done, ...done } = OWN_DONE
+  const world: World = { file: OWN_LIVE }
+  const { clock } = setup(on, world)
+  await start($)
+  for (const [file, card] of [[live, 'alpha  running   30m'], [done, `alpha  done   PR 7  ${ran(at('11:30'), at('11:40'))}`]] as const) {
+    world.file = file
+    await clock.advance(5000)
+    for (const surface of SURFACES) expect(await cardTitle($, surface)).toBe(card)
+    expect(await bandTitleRow($)).not.toContain('own send-back')
+  }
 })
 
 for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
