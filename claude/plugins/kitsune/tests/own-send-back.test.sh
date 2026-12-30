@@ -206,8 +206,24 @@ each "pipeline, the ship" <(opens "$PIPELINE" "5. **Ship**") <<'EOF'
 R40,R44 In a first run with open findings the brief also has the line `Own send-back follows: yes` or `Own send-back follows: no`, as the section on the own send-back decides it, and it marks each decision finding and gives the parts that section names for it.
 EOF
 each "pipeline, Checked" <(opens "$PIPELINE" 'The words after `security review`') <<'EOF'
-R39 It says instead that this run checked its own fix rounds and nothing else. The `Checked` section of an own send-back also says that the pipeline started this send-back by itself.
-R111 When the shipper's brief of an own send-back has the line `No round changed a file`, the section says that no round changed a file and that nothing was checked, in place of the words that the run checked its own fix rounds, and it has no `Fix check` line.
+R120 A fix round is checked when both agents of its fix check reported with their contract lines, whatever `COMMANDS:` said.
+R120 One `Fix check` line for each checked round.
+R120,R122 Each other fix round has a line in its place: `- Fix round <n>: not checked, it changed no file.` when it got no fix check because its two snapshot ids are equal, else `- Fix round <n>: not checked, no complete fix check.`
+R120 A run without a fix round has neither line.
+R123 The `Checked` section of a send-back also has no `Reviewed once` line, and the words on what the send-back checked stand in its place.
+R124 The first pass of a first run is complete when the code part, the spec part and the verifier each reported with their contract lines, whether or not every reader did.
+R124 A first run whose first pass is complete keeps the `Reviewed once` line, also when it stopped later.
+R126 A first run whose first pass is not complete, also one that ended before its first pass began, has no `Reviewed once` line, and its section says in that place that the first pass was not complete.
+R39 When a send-back ran a fix round and checked each one, it says that this run checked its own fix rounds and nothing else.
+R121 When it checked some of its fix rounds and not others, it says that the only fix rounds this run checked are those with a `Fix check` line.
+R125 When it checked no fix round, also when none ran, it says that this run checked no fix round.
+R127 An own send-back that ended before item 6 of "The own send-back" wrote its state has no `Checked` section of its own, and the final report then carries the first run's section alone.
+R39 The `Checked` section of an own send-back also says that the pipeline started this send-back by itself.
+R111 When no round of an own send-back changed a file, also when no round ran, and whether or not a shipper started, the section says that no round changed a file and that nothing was checked.
+R111 Those words stand in place of any other words on what the send-back checked, and the section then has no `Fix check` line and no `not checked` line.
+EOF
+each "pipeline, the Checked template" <(between "$PIPELINE" "## Checked" 'The words after `security review`') <<'EOF'
+R124 - Reviewed once: every line that no fix round changed. No second full review ran.
 EOF
 each "pipeline, a send-back's state" <(opens "$PIPELINE" "The PR is the conversation") <<'EOF'
 R74 A comment send-back, which a comment of Max's or a request by hand starts, writes the file without `ownSendBack` and removes one that is there.

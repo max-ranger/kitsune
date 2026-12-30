@@ -77,8 +77,16 @@ Intent: ./intent.md
 - R36 With a finding open the reply has one sentence that a comment on the pull request starts the next fix.
 - R37 With nothing open the reply has no `Open findings` section.
 - R38 No sentence of the reply asks Max whether the pipeline should fix a finding.
-- R39 The `Checked` section of the own send-back says that the pipeline started this send-back by itself and that the run checked its own fix rounds and nothing else, except as R111 says.
-- R111 When the shipper's brief of an own send-back has the line `No round changed a file`, the `Checked` section says that no round changed a file and that nothing was checked, in place of the words that the run checked its own fix rounds, and it has no `Fix check` line.
+- R39 The `Checked` section of the own send-back says that the pipeline started this send-back by itself and that the run checked its own fix rounds and nothing else, except as R111, R121, R125 and R127 say.
+- R111 When no round of an own send-back changed a file, also when no round ran, and whether or not a shipper started, the `Checked` section says that no round changed a file and that nothing was checked. Those words stand in place of the words on what the run checked, and the section then has no `Fix check` line and no line on a round that was not checked. All of this holds unless R127 does.
+- R120 In every run a fix round is checked when both agents of its fix check reported with their contract lines, whatever `COMMANDS:` said. The `Checked` section has one `Fix check` line for each checked round. It names each other fix round as not checked, in place of such a line, with no complete fix check as the reason, except as R122 says and unless R111 holds.
+- R121 A send-back that checked some of its fix rounds and not others says in its `Checked` section that the only fix rounds it checked are those with a `Fix check` line, in place of the words that it checked its own fix rounds, unless R111 holds.
+- R122 A fix round that got no fix check because its two snapshot ids are equal is named as not checked because it changed no file, unless R111 holds.
+- R123 The `Checked` section of a send-back has no `Reviewed once` line. The words on what the send-back checked stand in its place.
+- R124 The `Checked` section of a first run whose first pass is complete keeps the `Reviewed once` line, also in a run that stopped later. The first pass is complete when the code part, the spec part and the verifier each reported with their contract lines, whether or not every reader did.
+- R125 A send-back that checked no fix round, also one that ran none, says in its `Checked` section that it checked no fix round, unless R111 or R127 holds.
+- R126 The `Checked` section of a first run whose first pass is not complete, also one that ended before its first pass began, has no `Reviewed once` line and says in that place that the first pass was not complete.
+- R127 An own send-back that ends before its state is written has no `Checked` section of its own, and the final report carries the first run's section alone.
 
 ### The pull request text at the ship of a first run
 
@@ -143,7 +151,7 @@ Intent: ./intent.md
 - R74 A comment send-back writes the run state file without `ownSendBack` and removes one that is there.
 - R75 Once the own send-back's state is written and its brief is known, the run writes one line in chat: the pull request's URL, the count of open findings, and for how many of them the own send-back runs.
 - R76 The final report comes once, after the own send-back ended. It names what was open at the ship, that the pipeline started one send-back by itself, how many findings that send-back took up and closed, and what is open now.
-- R77 It carries the `Checked` section and the stage reports of both runs, the first run's before the own send-back's.
+- R77 It carries the `Checked` section and the stage reports of both runs, the first run's before the own send-back's, except as R127 says.
 - R78 When findings were open and no own send-back started, or it ended without a ship, the final report names the reason.
 - R79 No sentence of the final report asks Max whether the pipeline should fix a finding. A decision finding is written there as an action item with the pipeline's pick.
 - R116 A decision finding that a fix round recorded as a blocker is written in the final report as that action item, and not again among the blockers.
@@ -234,7 +242,7 @@ None.
 
 ## Acceptance
 
-- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R119) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`.
+- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R127) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`.
 - **The mod's tests**, on the terminal CLI's engine and on the desktop app's, prove R80 to R86.
 - **The catalogue check** and the strict frontmatter read of the catalogue suite prove R87 and R88.
 - **R2** rests on four things together: the mod test for R86, the check that the pipeline skill says a run with nothing open starts none, the shipper's sentence on a brief that lists no finding, which stays, and the fresh agent's case below.

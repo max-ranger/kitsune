@@ -350,7 +350,7 @@ check "first pass: the table's texts are the manifest's review texts" "$(sed -n 
 each "checked" "$PIPELINE" <<'EOF'
 - Readers, in the first pass only: <reader> <n> findings, for each one that ran. Appendix: <n> findings, counted and not fixed. Left out by the cap: <readers, or none>. Did not report: <readers, or none>.
 A first pass on a change without a code file has the line `- Readers: none, no code file changed.` in place of the readers line.
-A send-back has no first-pass line and no readers line. It says instead that this run checked its own fix rounds and nothing else.
+A send-back has no first-pass line and no readers line. The `Checked` section of a send-back also has no `Reviewed once` line, and the words on what the send-back checked stand in its place.
 EOF
 
 # ── the passages: Kitsune's own text around each block, and the sentences that send an agent to it ──
