@@ -303,6 +303,7 @@ R33 each comment of Max's that was read and how many there were
 R18 each finding a comment settled, with that comment
 R34,R35 the findings open now, with each decision finding marked and given as item 3 says
 R34,R104,R110 The findings open now are the decision findings, except any that item 7 says is not open afterwards, and what the last fix check left open, or every item when no fix check ran, a comment of Max's that asks for a change included, named with what it asked for.
+R34,R128 After a nit round, a `Blocking` item that the second fix check left open is open now too.
 R28,R39 the verify report of each fix check and the `Checked` section.
 R29,R51,R106 When no round of the own send-back changed a file, the brief also has the line `No round changed a file`: the shipper then makes no commit and no push, and its reply says so.
 R112 That brief holds no verify report, since no fix check ran, and says so in their place.
@@ -321,12 +322,15 @@ R56 For an end before the send-back's state was written, the reply says that the
 R56 For an end after it, the reply says that the pipeline had started this send-back by itself and that it ended without a ship.
 R57 Where the Send-back section already replies on that stop, that reply is this one with those words added, and no second reply follows.
 R57 For a rejected push the reply names the fix as a local commit origin lacks and says that the branches have to agree, in place of that section's words on an uncommitted fix.
+R130 When `git status --porcelain` prints nothing at that stop, the reply leaves out that section's words on an uncommitted fix.
 R53 The rewrite is the script call of step 4 of the Send-back section.
 R54 The section's text is the findings open at the ship as the first run named them, because the pushed code still has them, one sentence with the reason,
-R55 and one sentence that says what has to hold before a comment on the PR starts the next fix.
+R55,R129 and one sentence that says what has to hold before a comment on the PR starts the next fix. That is one of these:
 R55 A clean tree, after an end that left files changed or a tree that was not clean.
 R55 Branches that agree, after a failed fetch or fast-forward, or with a local commit origin lacks, as a rejected push leaves one.
-R55 A `gh` that answers, after a login or comments that could not be read.
+R55 A `gh` that answers, after a repo, a login or comments that could not be read.
+R129 Nothing, when none of the lines above applies.
+R129 The sentence then says that a comment on the PR starts the next fix.
 R59,R60 A PR that is not `OPEN` is none of them: the run writes neither the reply nor the section, and the report says that the section still announces the own send-back.
 R59,R60 The same holds for a state that could not be read and for a first call of item 5 that gave no time.
 R109 An end after the send-back's state was written sets `stage` to `stopped`.

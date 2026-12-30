@@ -66,6 +66,7 @@ Intent: ./intent.md
 - R119 In every send-back the shipper writes the file of its reply outside the repo, in the session scratchpad or the temp folder, never in the working tree.
 - R29 When no round of the own send-back changed a file, the shipper's brief has the line `No round changed a file`. The shipper then makes no commit and no push, and its reply says that no file was changed.
 - R110 When no fix check ran, the own send-back names every item as open, a comment of Max's that asks for a change included, with what it asked for.
+- R128 After a nit round, a `Blocking` item that the second fix check left open is still open at the ship of the own send-back.
 - R112 With the line `No round changed a file` the shipper's brief holds no verify report and says so, and the reply's "Not verified" list says that no check ran in this send-back because no round changed a file.
 - R103 With that line in the brief and a changed file in the tree, the shipper stops, reports it and commits nothing.
 - R30 In the own send-back a fix round whose two snapshot ids are equal changed no file, so it gets no fix check and no further round follows, and the run goes to its ship, unless R107 holds. A round without ids counts as one that changed a file.
@@ -118,10 +119,12 @@ Intent: ./intent.md
 
 - R53 When the section announced the own send-back and it ends without a ship while the pull request is `OPEN`, the run rewrites the section itself, with the section script. That covers a tree that is not clean (R9), each stop of R12, a read of the comments that failed (R108), each stop the Send-back section has after a fix round, the stop of R107, a shipper that reports no push though a round changed a file, and a shipper that stopped on a changed file (R103). The exception is a first call of R10 that printed `OPEN` and no time: then nothing is written to the pull request.
 - R54 The section then holds the findings open at the ship as the first run named them, because the pushed code still has them, and one sentence with the reason.
-- R55 It also holds one sentence that says what has to hold before a comment on the pull request starts the next fix: a clean tree after an end that left files changed or a tree that was not clean, branches that agree after a failed fetch or fast-forward or a local commit origin lacks, and a `gh` that answers after a login or comments that could not be read.
+- R55 It also holds one sentence that says what has to hold before a comment on the pull request starts the next fix: a clean tree after an end that left files changed or a tree that was not clean, branches that agree after a failed fetch or fast-forward or a local commit origin lacks, and a `gh` that answers after a repo, a login or comments that could not be read, unless R129 holds.
+- R129 When no case of R55 applies, nothing has to hold first, and that sentence says that a comment on the pull request starts the next fix.
 - R56 In the case of R53 one reply on the pull request names the reason and ends with the marker. For an end before the state was written it says that the pipeline had announced one send-back by itself and that it did not start. For an end after it, that the pipeline had started this send-back by itself and that it ended without a ship.
 - R115 The text of that reply is written to a file in the session scratchpad, never in the repo.
 - R57 Where the Send-back section already replies on a stop, that reply is the one of R56 and no second reply follows. For a rejected push it names the fix as a local commit origin lacks and says that the branches have to agree, in place of that section's words on an uncommitted fix.
+- R130 When `git status --porcelain` prints nothing at a stop on which the Send-back section replies, that reply leaves out the section's words on an uncommitted fix.
 - R58 An own send-back that ends before a fix round rests on the read of its first check. One that ends after a fix round, or after the shipper was started, reads the pull request's state again before it writes the reply or the section.
 - R59 When the pull request is not `OPEN` (R10, R11, R26, R58) the run writes neither the reply nor the section.
 - R60 When the pull request is not `OPEN` or its state could not be read, the final report says that the section still announces the own send-back.
@@ -225,6 +228,7 @@ The mod reads the new field from the run state file and draws two words. Its lim
 - What a comment send-back does when its pull request is merged or closed while it runs. That stays as it is today.
 - A new sentence or a new start by the mod.
 - The feature skill's text.
+- A check of who edited the text of the pull request before a comment send-back reads its section. It is a follow-up task of its own.
 - The brain's project note, which the retro writes after the merge, and the decision note, which Max approves first.
 
 ## Areas of concern
@@ -242,7 +246,7 @@ None.
 
 ## Acceptance
 
-- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R127) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`.
+- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R130) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`.
 - **The mod's tests**, on the terminal CLI's engine and on the desktop app's, prove R80 to R86.
 - **The catalogue check** and the strict frontmatter read of the catalogue suite prove R87 and R88.
 - **R2** rests on four things together: the mod test for R86, the check that the pipeline skill says a run with nothing open starts none, the shipper's sentence on a brief that lists no finding, which stays, and the fresh agent's case below.
