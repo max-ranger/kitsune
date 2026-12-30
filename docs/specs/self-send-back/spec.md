@@ -122,13 +122,20 @@ Intent: ./intent.md
 - R138 When the check did not pass, the comment send-back leaves the rewrite out, also when the text has no section.
 - R139 After exit 0 and the one line `false`, the reply and the report say that the run did not read the text for open findings and did not rewrite a section, because the check did not show that the pull request was opened under Max's login and that every edit of its text is under it.
 - R140 After any other end of the command, a denied call included, they say that the run did not read the text for open findings and did not rewrite a section, because the read of who edited the text failed.
-- R141 When the check did not pass, a comment that asks for the fix of the open findings counts with its own words alone. A change they name is an item, and without one the comment is no item. What it asks for beyond them is not done, and the reply says so.
+- R141 When a comment send-back knows of no carried finding, whatever the reason, a comment's ask for the fix of the open findings, or of one of them, is an item only where the comment's own words name the change. What of that ask they do not name is not done, and the reply and the report say so.
 - R142 When the check did not pass, the open findings of the comment send-back are what its own checks left open. The reply names them, and the reply and the report say that the text may name findings the reply does not.
 - R143 An own send-back reads no section, so it runs no such check.
 - R144 The shipper writes into the reply what its brief says on a pull request text that was not read, or on what a comment asked for and was not done, also when nothing is open.
+- R173 It also writes there what its brief says on carried findings that are not known or on the next comment, also when nothing is open.
 - R161 A send-back's reply holds each answer to a comment that the shipper's brief gives.
 - R162 Such an answer stands in the reply also when nothing is open, also one that speaks of open findings.
-- R145 In a comment send-back a comment is an item only when it asks for a change that its own words or a carried finding name. Any other comment is no item, and the reply answers it.
+- R145 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, except as R141, R175 and R176 say.
+- R174 What a comment points at is an item, whatever the check of R131 and the read of the text gave, when the run finds it in the repo, in the feature's `rulings.md` with its blockers or in the comments and replies under Max's login. R177 has the one exception.
+- R175 The run looks for it in the pull request text too, but only when the check passed and the read of the text worked. After a check that did not pass or a read that failed, what a comment asks for by pointing at that text is an item only where the comment's own words name the change.
+- R176 What a comment points at and the run finds nowhere it may read is an item only where the comment's own words name the change.
+- R177 The ask for the fix of the open findings, or of one of them in whatever words, counts through the carried findings alone, also when the run finds them in an earlier reply or in a section without a clean pair of marker lines. A blocker that `rulings.md` holds is an item by R174, also when it is an open finding too.
+- R178 The shipper's brief says for the reply what of a comment's ask is not done by R141, R175 or R176, also when the comment is an item through another part of its ask, and the report says it too.
+- R169 In a comment send-back a comment that asks for no change is no item.
 - R146 When a comment send-back is left with no item, no fix round runs, and it goes to its ship with the line `No round changed a file` in the shipper's brief.
 - R147 A comment send-back with no fix round runs the check of R131 all the same, and reads the section when the check passes.
 - R148 The shipper's brief gives the reply's answer to each comment that is no item.
@@ -137,6 +144,8 @@ Intent: ./intent.md
 - R151 A call of the check that exits 0 is not run again, whatever it prints.
 - R152 A call of the check that a permission gate denies is not run again.
 - R153 After a check that did not pass, the final report does not say that the pull request names no open finding. It names what the run's own checks left open and has the sentence of R139 or R140.
+- R171 After a read of the text that failed, the final report does not say that the pull request names no open finding. It names what the run's own checks left open and says that the carried findings are not known.
+- R172 The same two sentences hold when the section has no clean pair of marker lines.
 - R154 When the shipper of a comment send-back stops on a changed file though its brief has the line `No round changed a file`, the run replies on the pull request with the marker. The reply says what stopped it, that a file in the checkout is changed and that the next send-back starts only once the tree is clean.
 - R155 That reply holds each answer and each sentence that the shipper's brief gave for the reply.
 - R156 That reply says nothing of an uncommitted fix.
@@ -146,10 +155,12 @@ Intent: ./intent.md
 - R160 The final report of a comment send-back that shipped with no fix round because no comment was an item says that no verify run ran in this run, and that this is why.
 - R163 A read of the pull request text that exits with a code other than 0 is run once more, and the answer of that second call counts.
 - R164 A read that exits 0 or that a permission gate denies is not run again.
-- R165 When the text could not be read and a comment asked for the fix of the open findings, the reply and the report say what of it was not done.
-- R166 After exit 0 and the one line `false` of R131, and with something of a comment's ask for the fix of the open findings not done, the reply and the report say that a comment starts the next fix when it names the change in its own words, since this run and each later one do not read the text for open findings.
-- R167 After a failed read of who edited the text or of the text, and with something of such an ask not done, they say that a new comment starts the next fix.
-- R168 A run gets the sentence of R166 or R167 in no other case.
+- R166 After exit 0 and the one line `false` of R131, every reply and the report of the run say that a comment starts the next fix when it names the change in its own words, since this run and each later one do not read the text.
+- R170 When the text was read and its section has no clean pair of marker lines, every reply and the report say the same on the next comment, with the reason that neither this run nor a later one knows which findings the section names as long as those lines are not put right.
+- R167 After a failed read of who edited the text or of the text, and with something of a comment's ask not done by R141, R175 or R176, they say that a new comment starts the next fix.
+- R168 A comment send-back gets the sentence of R166, R167 or R170 in no other case.
+- R179 When a comment send-back stops on `COMMANDS: fail`, on a report that came twice without its contract line or on a rejected push, the reply that the run writes itself also holds each answer to a comment that is no item, what was not done (R178) and each sentence of R102, R139, R140, R142, R166, R167 and R170 that applies to the run.
+- R180 With a check that passed and a section that names findings or none, or a text without a section, that reply holds none of the sentences of R102, R139, R140, R142, R166, R167 and R170.
 - R51 An own send-back that ships without a commit (R29) still gets its reply and the rewrite.
 - R52 A rewrite that is denied or fails undoes nothing: the push and the reply stay, and the final report names the failure.
 
@@ -283,7 +294,7 @@ None.
 
 ## Acceptance
 
-- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R131, R137 to R168) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`. It proves R132 to R136 by taking the filter of the command from the pipeline skill and running it with `jq` on made-up answers.
+- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R131, R137 to R164, R166 to R180) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`. It proves R132 to R136 by taking the filter of the command from the pipeline skill and running it with `jq` on made-up answers.
 - **The mod's tests**, on the terminal CLI's engine and on the desktop app's, prove R80 to R86.
 - **The catalogue check** and the strict frontmatter read of the catalogue suite prove R87 and R88.
 - **R2** rests on four things together: the mod test for R86, the check that the pipeline skill says a run with nothing open starts none, the shipper's sentence on a brief that lists no finding, which stays, and the fresh agent's case below.

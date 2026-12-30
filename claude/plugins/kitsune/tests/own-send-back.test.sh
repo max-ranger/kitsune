@@ -189,7 +189,7 @@ R101 A finding the brief gives as an action item is written as the brief gives i
 R34 In send-back mode the reply starts with the same section without its two marker lines, and in an own send-back the section comes right after the reply's first line.
 R36 In a reply the section's last sentence is always that a comment on the PR starts the next fix.
 R2 A brief that lists none gets no such section and no sentence about open findings anywhere in the body.
-R37,R144,R162 The same holds for a reply, with three exceptions: the first line of an own send-back still names the findings the PR named as open, what the brief says on a PR text that was not read, or on what a comment asked for and was not done, stands in the reply as given, and so does each answer to a comment that the brief gives.
+R37,R144,R162,R173 The same holds for a reply, with three exceptions: the first line of an own send-back still names the findings the PR named as open, what the brief says on a PR text that was not read, on carried findings that are not known, on the next comment or on what a comment asked for and was not done, stands in the reply as given, and so does each answer to a comment that the brief gives.
 R45 The section that the pipeline rewrites at the top of the PR text after a send-back is none of your work.
 EOF
 
@@ -243,15 +243,20 @@ R98 The findings those lines name are the carried findings.
 R98 The sentences of the section that name no finding (on a comment, on the own send-back, the counts) are none.
 R98 A text with no marker line and no line `## Open findings` has no section and so no carried finding.
 R99 A carried finding is no item of the brief unless a comment of the brief asks for its fix.
-R145 In a comment send-back a comment is an item only when it asks for a change that its own words or a carried finding name.
-R145,R148 Any other comment, as one that asks a question, is no item: the reply answers it, and the shipper's brief gives that answer.
+R145,R174 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, as long as the run finds what it points at somewhere it may read.
+R174 It may always read the repo, `docs/specs/<feature>/rulings.md` with its `## Blockers` included, and the comments and replies under Max's login.
+R175 It may read the PR text only when the check passed and the read of the text worked.
+R177 The ask for the fix of the open findings, or of one of them in whatever words, counts through the carried findings alone, also when the run finds them in an earlier reply or in a section without a clean pair of marker lines.
+R174,R177 Only a blocker that `rulings.md` holds is an item without them, also when it is an open finding too.
+R141,R176 What the run finds nowhere it may read, and that ask when the run knows of no carried finding, as with a section that is missing, names none or has no clean pair of marker lines, is an item only where the comment's own words name the change.
+R141,R178 What of a comment's ask is no item by these rules is not done: the shipper's brief says so for the reply, and the report says it too.
+R169 A comment that asks for no change, as one does that only asks for a reason or only speaks against a finding, is no item.
+R148 The reply answers each comment that is no item, and the shipper's brief gives that answer.
 R146 With no item left, no fix round runs: the run goes to its ship with the line `No round changed a file` in the shipper's brief.
 R159 In the run state of a comment send-back with no fix round, `fix`, `review` and `verify` stay in `stages` with `todo`, `ship` gets `running` and then `done` as in any run, and `fixRounds` stays 0.
 R147 A comment send-back with no fix round runs the check all the same, and reads the section when the check passes.
 R137 When the check did not pass, the run has no carried finding and no agent of the run reads the section.
 R137 Every brief of the run then says that no section `Open findings` was read and that no agent reads one.
-R141 A comment that asks for the fix of the open findings then counts with its own words alone: a change they name is an item, and without one the comment is no item.
-R141 What it asks for beyond them is no item and is not done, and the reply says so.
 R143 An own send-back reads no section, so it runs no such check.
 EOF
 
@@ -292,18 +297,20 @@ R101 The open findings in the shipper's brief and in the rewritten section are t
 R114 They are in the brief also when the table ships with nothing open, so the reply and the section name the same findings.
 R101 A finding the section gave as an action item is written as it stands.
 R102 When the text could not be read, or its section has no clean pair of marker lines, the carried findings are not known: leave the rewrite out, and have the reply and the report say so.
-R165 When the text could not be read and a comment asked for the fix of the open findings, the shipper's brief and the report also say what of it was not done.
 R138 When the check of step 2 did not pass, a comment send-back leaves the rewrite out too, also when the PR text has no section.
 R142 Its open findings are then what its own checks left open.
 R139,R140,R142 The shipper's brief gives one sentence for the reply, and the report has it too: the run did not read the PR text for open findings and did not rewrite a section `Open findings` there, so the text may name findings the reply does not, and the reason.
 R139 After exit 0 and the one line `false`, the reason is that the check did not show that the PR was opened under Max's login and that every edit of its text is under it.
 R140 After anything else, a denied call included, the reason is that the read of who edited the text failed.
-R166,R167,R168 Only after a check that did not pass or a read of the text that failed, and only where a comment asked for the fix of the open findings and something of it was not done, what the shipper's brief says on what was not done also holds what Max can do, and the report has it too.
-R166 After exit 0 and the one line `false` it is that a comment on the PR starts the next fix when it names the change in its own words, since this run and each later one do not read the PR text for open findings.
-R167 After a read that failed, of who edited the text or of the text itself, it is that a new comment on the PR starts the next fix.
+R166,R168,R170 In two states, and in no other, every reply and the report of a comment send-back also say that a comment on the PR starts the next fix when it names the change in its own words, with the reason.
+R166 After exit 0 and the one line `false` the reason is that this run and each later one do not read the PR text.
+R170 With a section that was read and has no clean pair of marker lines, the reason is that neither this run nor a later one knows which findings the section names as long as those lines are not put right.
+R167,R168 After a read that failed, of who edited the text or of the text itself, they say that a new comment on the PR starts the next fix, and only where something of a comment's ask was not done, as step 2 says.
+R102,R166,R167,R170 The shipper's brief gives each sentence that this step has the reply say.
 R52 A script that is denied or exits with a code other than 0 undoes nothing: the push and the reply stay, and the report names the denial, or the code and what the script printed.
 EOF
 each "pipeline, a send-back's stop" <(opens "$PIPELINE" 'A run that stops on `COMMANDS: fail`') <<'EOF'
+R179,R180 In a comment send-back that reply also holds each answer and each sentence that steps 2 and 4 have a reply give in the state of the run.
 R154 A comment send-back whose shipper stops on a changed file though its brief has the line `No round changed a file` also replies on the PR through `gh pr comment` with the marker.
 R154 That reply says what stopped it, that a file in the checkout is changed and that the next send-back starts only once the tree is clean.
 R155 It holds each answer and each sentence that the shipper's brief gave for the reply.
@@ -409,6 +416,7 @@ R79 No sentence of it asks Max whether the pipeline should fix a finding. A deci
 R116 One that a fix round recorded as a blocker is written as that action item, and not again among the blockers.
 R117 When a comment of Max's settled a finding, it also names how many he settled.
 R153 After a check of step 2 of the Send-back section that did not pass, the run has not read the PR text for open findings: the message never says that the PR names none, but names what the run's own checks left open and has the sentence that step 4 of that section gives.
+R171,R172 When the carried findings are not known, as step 4 of that section says, the message never says that the PR names none either: it names what the run's own checks left open and says that the carried findings are not known.
 R160 A comment send-back that shipped with no fix round because no comment was an item has no verify run: the message says in that place that no verify run ran in this run, and that it is because no comment was an item.
 EOF
 
