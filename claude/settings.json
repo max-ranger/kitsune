@@ -75,6 +75,7 @@
       "Bash(flutter analyze)",
       "Bash(flutter test *)",
       "Bash(flutter test)",
+      "Bash(gh api *)",
       "Bash(gh issue close *)",
       "Bash(gh issue comment *)",
       "Bash(gh issue create *)",
