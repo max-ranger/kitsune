@@ -263,6 +263,7 @@ EOF
 
 each "pipeline, a send-back's brief" <(opens "$PIPELINE" "1. **The brief.**") <<'EOF'
 R158 When no fix round runs, write it before the ship.
+R184 Then read only the text under that login, compared exactly and filtered with `--jq` before it reaches you, so nobody else's comment is ever read
 EOF
 
 # The filter of that command, as the skill has it, on answers of the shape GitHub gives. The logins are made up.

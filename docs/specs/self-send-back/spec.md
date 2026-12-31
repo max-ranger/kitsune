@@ -131,7 +131,8 @@ Intent: ./intent.md
 - R162 Such an answer stands in the reply also when nothing is open, also one that speaks of open findings.
 - R145 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, wherever what it points at is written. Two parts of an ask are left out, by R175 and R176.
 - R174 No list of places bounds where the run looks for what a comment points at. It is an item also when it is written outside the repo and the pull request, as in an issue or in the output of a check.
-- R183 What a comment points at is an item whoever wrote it, also someone outside the repository. Max decided this on 2026-12-31.
+- R183 What a comment points at is an item whoever wrote it, also someone outside the repository, with the one exception of R184. Max decided this on 2026-12-31.
+- R184 The exception is a comment that another person wrote on this pull request. The run never reads such a comment, so what a comment of Max's points at in it is left out as found nowhere (R176). Max decided this on 2026-12-31.
 - R175 The first part left out is what the run could take only from pull request text that it did not read. The run does not read that text after a check that did not pass or a read of the text that failed, and of a section without a clean pair of marker lines it knows no finding.
 - R182 The findings under a heading `## Open findings` that stands without a clean pair of marker lines count as text the run did not read. Every other part of that text stays read.
 - R176 The second part left out is what a comment points at and the run finds nowhere.
@@ -289,7 +290,7 @@ The mod reads the new field from the run state file and draws two words. Its lim
 - **Proof of the skill's text.** No pipeline run on `main` can start an own send-back before this change is merged. The text is proven by wiring checks, by a fresh agent that reads the built text and says what the orchestrator does in each case, and by the trials of the git and `gh` commands. The first live own send-back is the first run after the merge that ships with findings open.
 - **One long turn.** The own send-back adds up to three rounds to the turn, about 45 minutes each in the runs measured.
 - **The sentence that a comment starts the next fix.** After the third comment send-back the mod starts none and shows a toast. The sentence is today's wording and says nothing of that limit. This change leaves it so.
-- **Text that someone else wrote.** A comment of Max's can point at an issue, a comment or a page that another person wrote, also a person outside the repository. That text reaches a builder as it stands when the run reads it, with edits made after his comment and with hidden text. Max decided on 2026-12-31 that it is built (R183). Read on the text of `main`, two models left such an issue out, with step 1 of the send-back section as their reason.
+- **Text that someone else wrote.** A comment of Max's can point at an issue, another pull request or a page that another person wrote, also a person outside the repository. That text reaches a builder as it stands when the run reads it, with edits made after his comment and with hidden text. Max decided on 2026-12-31 that it is built (R183). A comment that another person wrote on this pull request is the exception: the run never reads it (R184). Read on the text of `main`, two models left such an issue out, with step 1 of the send-back section as their reason.
 - **A section written without the marker lines.** The script refuses it, and the report names it. That holds for a pull request a pipeline from before this change opened with findings named as open.
 
 ## Open questions
@@ -298,7 +299,7 @@ None.
 
 ## Acceptance
 
-- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R131, R137 to R164, R166 to R183) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`. It proves R132 to R136 by taking the filter of the command from the pipeline skill and running it with `jq` on made-up answers.
+- **The new test file** proves R62 to R71, R96 and R113 by running the section script against a stub `gh` that serves a text, records the edit and prints a URL on stdout as the real `gh pr edit` does. It proves each text requirement (R1 to R61, R72 to R79, R87, R89 to R94, R97 to R112, R114 to R131, R137 to R164, R166 to R184) by a check that the sentence which carries it stands in the pipeline skill, the shipper's file, a README, `AGENTS.md` or `test.sh`. It proves R132 to R136 by taking the filter of the command from the pipeline skill and running it with `jq` on made-up answers.
 - **The mod's tests**, on the terminal CLI's engine and on the desktop app's, prove R80 to R86.
 - **The catalogue check** and the strict frontmatter read of the catalogue suite prove R87 and R88.
 - **R2** rests on four things together: the mod test for R86, the check that the pipeline skill says a run with nothing open starts none, the shipper's sentence on a brief that lists no finding, which stays, and the fresh agent's case below.
