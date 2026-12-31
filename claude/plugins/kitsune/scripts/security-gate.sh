@@ -92,15 +92,69 @@ fi
 # (`ssh host 'git reset --hard'`, `watch 'git clean -fd'`).
 RESET="git reset --hard discards uncommitted work. Confirm?"
 CLEAN="git clean -f permanently deletes untracked files. Confirm?"
-BRANCH_D="git branch -D force-deletes unmerged branch. Confirm?"
+BRANCH_D="git branch -D on main, master or develop, or on a name that is not readable before it runs (a variable, a substitution, xargs). Confirm?"
+BRANCH_D_TEXT='git[[:space:]]+branch[[:space:]]+-D'
+# A forced branch delete passes when every name it gives is a plain word and none is main, master or develop.
+# It asks for those three, alone or as the last part of a name (origin/main), in any case (on macOS
+# `git branch -D MAIN` deletes main, tried with git 2.56), for a
+# name that is not a plain word (a variable, a substitution, a glob), for no name at all and behind a command
+# the parser does not read through (xargs, sudo): there the names that decide are not known.
+branch_d_names_ask() {                       # the words after `branch`, flags included
+  local a n=0
+  for a in "$@"; do
+    case $a in
+      -*) continue ;;
+      *[!A-Za-z0-9._/+@-]*) return 0 ;;
+    esac
+    case ${a##*/} in                         # origin/main too: -r deletes the tracking ref
+      [Mm][Aa][Ii][Nn]|[Mm][Aa][Ss][Tt][Ee][Rr]|[Dd][Ee][Vv][Ee][Ll][Oo][Pp]) return 0 ;;
+    esac
+    n=$((n + 1))
+  done
+  [ "$n" -eq 0 ]
+}
+branch_d_asks() {
+  gc_via "$1" && return 0
+  gc_argv "$1"
+  branch_d_names_ask "${GC_ARGV[@]}"
+}
+# The same test for `git branch -D` in text the parser keeps as data (`ssh host 'git branch -D main'`, but also
+# a test input, a heredoc or a title that only mention it). The words that decide are the ones behind each
+# match, up to the first quote or the end of the line. A word with any other character asks, as above, and so
+# does a quote with more of a word behind it (ma"in"): only a blank, the end or one of })],;|& may follow it.
+# It runs once grep found a match, and asks when it can read none itself.
+branch_d_text_asks() {
+  local line rest names words found=0 re="$BRANCH_D_TEXT(.*)"
+  while IFS= read -r line; do
+    rest=$line
+    while [[ $rest =~ $re ]]; do
+      found=1
+      rest=${BASH_REMATCH[1]}
+      names=${rest%%[\'\"]*}
+      case ${rest:${#names}+1:1} in
+        ''|[[:space:]]|[\}\)\],\;\|\&]) ;;
+        *) return 0 ;;
+      esac
+      read -r -a words <<< "-D$names"
+      branch_d_names_ask "${words[@]}" && return 0
+    done
+  done <<< "$C"
+  [ "$found" = 0 ]
+}
 for i in $(gc_find reset); do gc_flag_all "$i" '' --hard && ask "$RESET"; done
 for i in $(gc_find clean); do gc_flag_all "$i" f --force && ask "$CLEAN"; done
+FORCED=0
 for i in $(gc_find branch); do
-  if gc_flag_all "$i" D || { gc_flag_all "$i" d --delete && gc_flag_all "$i" f --force; }; then ask "$BRANCH_D"; fi
+  if gc_flag_all "$i" D || { gc_flag_all "$i" d --delete && gc_flag_all "$i" f --force; }; then
+    FORCED=1
+    branch_d_asks "$i" && ask "$BRANCH_D"
+  fi
 done
 echo "$C" | grep -qE 'git[[:space:]]+reset[[:space:]]+--hard' && ask "$RESET"
 echo "$C" | grep -qE 'git[[:space:]]+clean[[:space:]]+-[a-zA-Z]*f' && ask "$CLEAN"
-echo "$C" | grep -qE 'git[[:space:]]+branch[[:space:]]+-D' && ask "$BRANCH_D"
+# The loose match stays for a command in which the parser read no forced delete of its own, so quoted text
+# (`ssh host 'git branch -D main'`) asks as before. Where it read one, the names decided above.
+[ "$FORCED" = 0 ] && echo "$C" | grep -qE "$BRANCH_D_TEXT" && branch_d_text_asks && ask "$BRANCH_D"
 
 # ── SQL destructive ──
 echo "$C" | grep -qiE 'DROP[[:space:]]+(TABLE|DATABASE|SCHEMA)[[:space:]]' && deny "DROP TABLE/DATABASE/SCHEMA blocked."

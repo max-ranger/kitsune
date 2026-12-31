@@ -227,15 +227,74 @@ expect "compose down and ps"                "$U" "docker compose down -v; docker
 expect "compose -p up && -p run"            "$U" "docker compose -p x up -d && docker compose -p x run --rm tool" allow - - - -
 
 # ── destructive asks ──
-expect "plain branch -D"                    "$S" "git branch -D x"                         ask - - - -
-expect "git -C R branch -D"                 "$S" "git -C '$R' branch -D x"                  ask - - - -
-expect "git -C R branch --delete --force"   "$S" "git -C '$R' branch --delete --force x"    ask - - - -
+# A forced branch delete passes when its names are plain words and none is main, master or develop.
+expect "plain branch -D"                    "$S" "git branch -D x"                         allow - - - -
+expect "branch -D of two branches"          "$S" "git branch -D feat/x fix/y-2"            allow - - - -
+expect "git -C R branch -D"                 "$S" "git -C '$R' branch -D x"                  allow - - - -
+expect "git -C R branch --delete --force"   "$S" "git -C '$R' branch --delete --force x"    allow - - - -
+expect "branch -d -f"                       "$S" "git branch -d -f x"                      allow - - - -
+expect "branch -D -r of a tracking ref"     "$S" "git branch -D -r origin/feat/x"          allow - - - -
+expect "the cleanup after a merge"          "$S" "git switch develop && git merge --ff-only origin/develop && git branch -D feat/x" allow - - - -
 expect "git -C R branch -d"                 "$S" "git -C '$R' branch -d x"                  allow - - - -
+expect "branch -D main"                     "$S" "git branch -D main"                      ask - - - -
+expect "branch -D master"                   "$S" "git branch -D master"                    ask - - - -
+expect "git -C R branch -D develop"         "$S" "git -C '$R' branch -D develop"            ask - - - -
+expect "branch -D x main (one of two)"      "$S" "git branch -D feat/x main"               ask - - - -
+expect "branch -D -- main"                  "$S" "git branch -D -- main"                   ask - - - -
+expect "branch -d -f main"                  "$S" "git branch -d -f main"                   ask - - - -
+expect "branch --delete --force develop"    "$S" "git branch --delete --force develop"     ask - - - -
+expect "branch -D MAIN (macOS deletes main)" "$S" "git branch -D MAIN"                     ask - - - -
+expect "branch -D -r origin/main"           "$S" "git branch -D -r origin/main"            ask - - - -
+expect "branch -D -r origin/develop"        "$S" "git branch -D -r origin/develop"         ask - - - -
+expect "branch -D \$B (name not readable)"  "$S" "git branch -D \"\$B\""                    ask - - - -
+expect "branch -D feat/\$SLUG"              "$S" "git branch -D feat/\$SLUG"               ask - - - -
+expect "branch -D \$(…)"                    "$S" "git branch -D \$(git branch --merged)"   ask - - - -
+expect "branch -D feat/* (a glob)"          "$S" "git branch -D feat/*"                    ask - - - -
+expect "branch -D without a name"           "$S" "git branch -D"                           ask - - - -
+expect "sudo git branch -D x"               "$S" "sudo git branch -D x"                    ask - - - -
+# Text the parser keeps as data gets the same test: the words behind `git branch -D`, up to the first quote.
+expect "quoted branch -D of a plain name"   "$S" "ssh host 'git branch -D x'"              allow - - - -
+expect "quoted branch -D of two plain names" "$S" "ssh host \"git branch -D feat/x fix/y-2\"" allow - - - -
+expect "cd, ls and a test input that mentions it" "$S" "cd /tmp && ls old | head -5; printf '{\"tool_input\":{\"command\":\"git branch -D x\"},\"cwd\":\".\"}' | cat" allow - - - -
+expect "a title that mentions it"           "$S" "gh pr create --title \"Chore: git branch -D stops asking\" --body-file /tmp/b.md" allow - - - -
+expect "two texts on a line, both plain"    "$S" "for c in 'git branch -D feat/x' 'git branch -D a b'; do echo \"\$c\"; done" allow - - - -
+expect "each sign that may follow the quote" "$S" "printf '%s' \"\$(echo 'git branch -D a')\" ['git branch -D b','git branch -D g'] {'git branch -D c'},'git branch -D d'; echo 'git branch -D e'|cat; echo 'git branch -D f'&& true" allow - - - -
+expect "a heredoc line that mentions it"    "$S" "cat > /tmp/f.md <<'EOF'
+run git branch -D feat/x after the merge
+EOF"                                                                                       allow - - - -
+expect "branch -D, then another command"    "$S" "git branch -D feat/x 2>&1; git fetch --prune" allow - - - -
+expect "quoted branch -D main"              "$S" "ssh host 'git branch -D main'"           ask - - - -
+expect "quoted branch -D x main"            "$S" "ssh host 'git branch -D feat/x main'"    ask - - - -
+expect "quoted branch -D origin/develop"    "$S" "ssh host 'git branch -D origin/develop'" ask - - - -
+expect "quoted branch -D MAIN"              "$S" "ssh host 'git branch -D MAIN'"           ask - - - -
+expect "quoted branch -Dr origin/master"    "$S" "ssh host 'git branch -Dr origin/master'" ask - - - -
+expect "quoted branch -D \$b"               "$S" "ssh host 'git branch -D \$b'"            ask - - - -
+expect "quoted branch -D \"\$b\" (no name before the quote)" "$S" "ssh host 'git branch -D \"\$b\"'" ask - - - -
+expect "quoted branch -D feat/*"            "$S" "watch 'git branch -D feat/*'"            ask - - - -
+expect "quoted branch -D without a name"    "$S" "ssh host 'git branch -D'"                ask - - - -
+expect "quoted xargs git branch -D"         "$S" "ssh host 'git branch --merged | xargs git branch -D'" ask - - - -
+expect "quoted xargs git branch -Dr"        "$S" "ssh host 'git branch -r --merged | xargs git branch -Dr'" ask - - - -
+expect "quoted branch -D with more behind it" "$S" "ssh host 'git branch -D x; rm y'"      ask - - - -
+expect "a name that goes on behind a quote" "$S" "echo \"git branch -D ma'in'\""           ask - - - -
+expect "a variable behind a quote"          "$S" "echo 'git branch -D feat/\"\$X\"'"       ask - - - -
+expect "two texts on a line, the second names main" "$S" "for c in 'git branch -D feat/x' 'git branch -D main'; do echo \"\$c\"; done" ask - - - -
+expect "a test input that names main"       "$S" "printf '{\"tool_input\":{\"command\":\"git branch -D main\"}}' | cat" ask - - - -
+expect "a heredoc whose second line names develop" "$S" "cat > /tmp/f.md <<'EOF'
+run git branch -D feat/x after the merge
+never run git branch -D develop
+EOF"                                                                                       ask - - - -
+# The other branch commands pass, as before.
+expect "checkout a branch"                  "$S" "git checkout develop"                    allow - - - -
+expect "checkout -b"                        "$S" "git checkout -b feat/x"                  allow - - - -
+expect "switch to a branch"                 "$S" "git switch develop"                      allow - - - -
+expect "switch -c"                          "$S" "git switch -c feat/x"                    allow - - - -
+expect "branch <name>"                      "$S" "git branch feat/x"                       allow - - - -
+expect "branch -m"                          "$S" "git branch -m chore/thing"               allow - - - -
 expect "plain reset --hard"                 "$S" "git reset --hard"                        ask - - - -
 expect "git -C R reset --hard"              "$S" "git -C '$R' reset --hard"                 ask - - - -
 expect "git -C R reset --soft"              "$S" "git -C '$R' reset --soft HEAD~1"          allow - - - -
 expect "git -C R clean -fd"                 "$S" "git -C '$R' clean -fd"                    ask - - - -
-expect "xargs git branch -D (loose match)"  "$S" "git branch --merged | xargs git branch -D" ask - - - -
+expect "xargs git branch -D (names not readable)" "$S" "git branch --merged | xargs git branch -D" ask - - - -
 expect "sudo git reset --hard (loose)"      "$S" "sudo git reset --hard"                   ask - - - -
 expect "quoted reset still asks (loose)"    "$S" "echo \"git reset --hard\""               ask - - - -
 expect "ask then deny: deny wins"           "$S" "git -C '$S' push origin main; git -C '$R' push --force" deny - - - -
