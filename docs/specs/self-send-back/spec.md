@@ -122,19 +122,21 @@ Intent: ./intent.md
 - R138 When the check did not pass, the comment send-back leaves the rewrite out, also when the text has no section.
 - R139 After exit 0 and the one line `false`, the reply and the report say that the run did not read the text for open findings and did not rewrite a section, because the check did not show that the pull request was opened under Max's login and that every edit of its text is under it.
 - R140 After any other end of the command, a denied call included, they say that the run did not read the text for open findings and did not rewrite a section, because the read of who edited the text failed.
-- R141 When a comment send-back knows of no carried finding, whatever the reason, a comment's ask for the fix of the open findings, or of one of them, is an item only where the comment's own words name the change. What of that ask they do not name is not done, and the reply and the report say so.
+- R141 When a comment send-back knows of no carried finding, whatever the reason, a comment's ask for the fix of the open findings, or of one of them, takes in only what an earlier reply, the feature's `rulings.md` or the comment's own words name of them. What of that ask none of the three names is not done, and the reply and the report say so.
 - R142 When the check did not pass, the open findings of the comment send-back are what its own checks left open. The reply names them, and the reply and the report say that the text may name findings the reply does not.
 - R143 An own send-back reads no section, so it runs no such check.
 - R144 The shipper writes into the reply what its brief says on a pull request text that was not read, or on what a comment asked for and was not done, also when nothing is open.
 - R173 It also writes there what its brief says on carried findings that are not known or on the next comment, also when nothing is open.
 - R161 A send-back's reply holds each answer to a comment that the shipper's brief gives.
 - R162 Such an answer stands in the reply also when nothing is open, also one that speaks of open findings.
-- R145 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, except as R141, R175 and R176 say.
-- R174 What a comment points at is an item, whatever the check of R131 and the read of the text gave, when the run finds it in the repo, in the feature's `rulings.md` with its blockers or in the comments and replies under Max's login. R177 has the one exception.
-- R175 The run looks for it in the pull request text too, but only when the check passed and the read of the text worked. After a check that did not pass or a read that failed, what a comment asks for by pointing at that text is an item only where the comment's own words name the change.
-- R176 What a comment points at and the run finds nowhere it may read is an item only where the comment's own words name the change.
-- R177 The ask for the fix of the open findings, or of one of them in whatever words, counts through the carried findings alone, also when the run finds them in an earlier reply or in a section without a clean pair of marker lines. A blocker that `rulings.md` holds is an item by R174, also when it is an open finding too.
-- R178 The shipper's brief says for the reply what of a comment's ask is not done by R141, R175 or R176, also when the comment is an item through another part of its ask, and the report says it too.
+- R145 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, wherever what it points at is written. Two parts of an ask are left out, by R175 and R176.
+- R174 No list of places bounds where the run looks for what a comment points at. It is an item also when it is written outside the repo and the pull request, as in an issue or in the output of a check.
+- R175 The first part left out is what the run could take only from pull request text that it did not read. The run does not read that text after a check that did not pass or a read of the text that failed, and of a section without a clean pair of marker lines it knows no finding.
+- R182 The findings under a heading `## Open findings` that stands without a clean pair of marker lines count as text the run did not read. Every other part of that text stays read.
+- R176 The second part left out is what a comment points at and the run finds nowhere.
+- R177 An ask for the fix of the open findings, or of one of them, takes in the carried findings and what an earlier reply, the feature's `rulings.md` or the comment's own words name of them, and nothing else. So a blocker that `rulings.md` holds is an item in every state, also when it is an open finding too.
+- R178 What R141, R175 and R176 leave out of a comment's ask is not done. The shipper's brief says so for the reply, also when the comment is an item through another part of its ask, and the report says it too.
+- R181 A comment of whose ask nothing is left is no item.
 - R169 In a comment send-back a comment that asks for no change is no item.
 - R146 When a comment send-back is left with no item, no fix round runs, and it goes to its ship with the line `No round changed a file` in the shipper's brief.
 - R147 A comment send-back with no fix round runs the check of R131 all the same, and reads the section when the check passes.

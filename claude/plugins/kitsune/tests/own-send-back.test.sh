@@ -242,14 +242,15 @@ R163,R164 This read is run once more, as the check is, only after an exit code o
 R98 The findings those lines name are the carried findings.
 R98 The sentences of the section that name no finding (on a comment, on the own send-back, the counts) are none.
 R98 A text with no marker line and no line `## Open findings` has no section and so no carried finding.
+R182 A section without a clean pair of marker lines gives no carried finding either: the findings under the heading `## Open findings` then count as text the run did not read, and every other part of the text stays read.
 R99 A carried finding is no item of the brief unless a comment of the brief asks for its fix.
-R145,R174 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, as long as the run finds what it points at somewhere it may read.
-R174 It may always read the repo, `docs/specs/<feature>/rulings.md` with its `## Blockers` included, and the comments and replies under Max's login.
-R175 It may read the PR text only when the check passed and the read of the text worked.
-R177 The ask for the fix of the open findings, or of one of them in whatever words, counts through the carried findings alone, also when the run finds them in an earlier reply or in a section without a clean pair of marker lines.
-R174,R177 Only a blocker that `rulings.md` holds is an item without them, also when it is an open finding too.
-R141,R176 What the run finds nowhere it may read, and that ask when the run knows of no carried finding, as with a section that is missing, names none or has no clean pair of marker lines, is an item only where the comment's own words name the change.
-R141,R178 What of a comment's ask is no item by these rules is not done: the shipper's brief says so for the reply, and the report says it too.
+R145,R174 In a comment send-back each comment that asks for a change is an item, also one that only points at the change, wherever what it points at is written.
+R145 Two parts of an ask are left out.
+R175 One is what the run could take only from PR text that it did not read: it does not read the PR text after a check that did not pass or a read of the text that failed, and of a section without a clean pair of marker lines it knows no finding.
+R141,R177 So an ask for the fix of the open findings, or of one of them, takes in the carried findings and what an earlier reply, `docs/specs/<feature>/rulings.md` or the comment's own words name of them, and nothing else.
+R176 The other is what a comment points at and the run finds nowhere.
+R178 What is left out is not done: the shipper's brief says so for the reply, and the report says it too.
+R181 A comment of whose ask nothing is left is no item.
 R169 A comment that asks for no change, as one does that only asks for a reason or only speaks against a finding, is no item.
 R148 The reply answers each comment that is no item, and the shipper's brief gives that answer.
 R146 With no item left, no fix round runs: the run goes to its ship with the line `No round changed a file` in the shipper's brief.
