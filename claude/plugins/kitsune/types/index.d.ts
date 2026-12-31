@@ -30,6 +30,8 @@ export type Run = {
   watch?: 'on' | 'off'
   lastSeenAt?: string
   sendBacks: number
+  // The pass under way, or the last one, is a send-back the run started itself. Absent for every other.
+  ownSendBack?: true
   // This session's own Agent call spawned a kitsune: agent for the run. Only then is it watched.
   owned?: boolean
   // This session claimed the pass under way and keeps the record: only then does it write the record file.

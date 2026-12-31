@@ -15,7 +15,10 @@ const FIX_LIMIT = 3
 // A run the file still calls active after this long was interrupted: it no longer blocks the queue.
 const STALE_MS = 6 * 60 * 60 * 1000
 const WATCH_MS = 2 * 60 * 1000
+// Counts the send-backs the mod submits for a comment. One a run starts itself is none of them.
 const MAX_SEND_BACKS = 3
+// In the title row of a send-back the run started itself.
+const OWN_SEND_BACK = 'own send-back'
 const MARKER = '<!-- kitsune -->'
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 
@@ -49,6 +52,7 @@ type PipelineFile = {
   prNumber?: number
   stages?: Stage[]
   briefThrough?: string
+  ownSendBack?: boolean
 }
 
 // Module state: reset on reload, which is fine, every value below is re-derived.
@@ -711,6 +715,7 @@ async function sync($: EngineInterface, poll = false, open = true): Promise<void
       merged: kept?.merged,
       retroPending: kept?.retroPending,
       ...(record ? { record } : {}),
+      ...(file.ownSendBack === true ? { ownSendBack: true } : {}),
       log: old?.log ?? [],
       updated: old?.updated ?? now,
     }
@@ -2198,7 +2203,7 @@ export const register: Register = on => {
     const tokens = run.record ? total(run.record.usage) : 0
     // A live run shows no token text until the record counts some. An ended run without a record says so.
     const counted = !run.record ? !live && 'tokens not recorded' : (tokens > 0 || !live) && `${short(tokens)} tokens`
-    const meta = joined([agentMins(runTime(run, now)), counted, run.fixRounds > 0 && `fix ${run.fixRounds}/${FIX_LIMIT}`, run.blockers > 0 && plural(run.blockers, 'blocker')])
+    const meta = joined([run.ownSendBack && OWN_SEND_BACK, agentMins(runTime(run, now)), counted, run.fixRounds > 0 && `fix ${run.fixRounds}/${FIX_LIMIT}`, run.blockers > 0 && plural(run.blockers, 'blocker')])
     // This session's agents work for the run only when the session owns it: a run of another session names none of them.
     const { works, waits } = live && run.owned ? agentWords(lastWorking, now) : { works: '', waits: '' }
     const title: Row = [
@@ -2309,8 +2314,8 @@ export const register: Register = on => {
       const live = kind === 'running'
       const tokens = run.record ? total(run.record.usage) : 0
       const meta = live
-        ? joined([span(runTime(run, now)), tokens > 0 && `${short(tokens)} tokens`, run.fixRounds > 0 && `fix ${run.fixRounds}/${FIX_LIMIT}`, run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
-        : joined([run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
+        ? joined([run.ownSendBack && OWN_SEND_BACK, span(runTime(run, now)), tokens > 0 && `${short(tokens)} tokens`, run.fixRounds > 0 && `fix ${run.fixRounds}/${FIX_LIMIT}`, run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
+        : joined([run.ownSendBack && OWN_SEND_BACK, run.blockers > 0 && plural(run.blockers, 'blocker'), prOf(run)])
       const ran = live ? '' : whenRan(run)
       const title: Row = [{ text: flat(run.feature), bold: true }, ' ', { text: ` ${kind} `, bg: KIND_TONE[kind], color: 'inverseText' }, meta && `  ${meta}`, ran && `  ${ran}`]
       return section('run', title, [kind === 'running' || kind === 'stopped' ? stageBar(run, live, inner, { spin: spin!, time: span, fixRow: true }) : null, ...(live ? [] : totals(run, kind))])
