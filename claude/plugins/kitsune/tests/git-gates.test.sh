@@ -252,7 +252,37 @@ expect "branch -D \$(…)"                    "$S" "git branch -D \$(git branch 
 expect "branch -D feat/* (a glob)"          "$S" "git branch -D feat/*"                    ask - - - -
 expect "branch -D without a name"           "$S" "git branch -D"                           ask - - - -
 expect "sudo git branch -D x"               "$S" "sudo git branch -D x"                    ask - - - -
-expect "quoted branch -D still asks (loose)" "$S" "ssh host 'git branch -D x'"             ask - - - -
+# Text the parser keeps as data gets the same test: the words behind `git branch -D`, up to the first quote.
+expect "quoted branch -D of a plain name"   "$S" "ssh host 'git branch -D x'"              allow - - - -
+expect "quoted branch -D of two plain names" "$S" "ssh host \"git branch -D feat/x fix/y-2\"" allow - - - -
+expect "cd, ls and a test input that mentions it" "$S" "cd /tmp && ls old | head -5; printf '{\"tool_input\":{\"command\":\"git branch -D x\"},\"cwd\":\".\"}' | cat" allow - - - -
+expect "a title that mentions it"           "$S" "gh pr create --title \"Chore: git branch -D stops asking\" --body-file /tmp/b.md" allow - - - -
+expect "two texts on a line, both plain"    "$S" "for c in 'git branch -D feat/x' 'git branch -D a b'; do echo \"\$c\"; done" allow - - - -
+expect "each sign that may follow the quote" "$S" "printf '%s' \"\$(echo 'git branch -D a')\" ['git branch -D b','git branch -D g'] {'git branch -D c'},'git branch -D d'; echo 'git branch -D e'|cat; echo 'git branch -D f'&& true" allow - - - -
+expect "a heredoc line that mentions it"    "$S" "cat > /tmp/f.md <<'EOF'
+run git branch -D feat/x after the merge
+EOF"                                                                                       allow - - - -
+expect "branch -D, then another command"    "$S" "git branch -D feat/x 2>&1; git fetch --prune" allow - - - -
+expect "quoted branch -D main"              "$S" "ssh host 'git branch -D main'"           ask - - - -
+expect "quoted branch -D x main"            "$S" "ssh host 'git branch -D feat/x main'"    ask - - - -
+expect "quoted branch -D origin/develop"    "$S" "ssh host 'git branch -D origin/develop'" ask - - - -
+expect "quoted branch -D MAIN"              "$S" "ssh host 'git branch -D MAIN'"           ask - - - -
+expect "quoted branch -Dr origin/master"    "$S" "ssh host 'git branch -Dr origin/master'" ask - - - -
+expect "quoted branch -D \$b"               "$S" "ssh host 'git branch -D \$b'"            ask - - - -
+expect "quoted branch -D \"\$b\" (no name before the quote)" "$S" "ssh host 'git branch -D \"\$b\"'" ask - - - -
+expect "quoted branch -D feat/*"            "$S" "watch 'git branch -D feat/*'"            ask - - - -
+expect "quoted branch -D without a name"    "$S" "ssh host 'git branch -D'"                ask - - - -
+expect "quoted xargs git branch -D"         "$S" "ssh host 'git branch --merged | xargs git branch -D'" ask - - - -
+expect "quoted xargs git branch -Dr"        "$S" "ssh host 'git branch -r --merged | xargs git branch -Dr'" ask - - - -
+expect "quoted branch -D with more behind it" "$S" "ssh host 'git branch -D x; rm y'"      ask - - - -
+expect "a name that goes on behind a quote" "$S" "echo \"git branch -D ma'in'\""           ask - - - -
+expect "a variable behind a quote"          "$S" "echo 'git branch -D feat/\"\$X\"'"       ask - - - -
+expect "two texts on a line, the second names main" "$S" "for c in 'git branch -D feat/x' 'git branch -D main'; do echo \"\$c\"; done" ask - - - -
+expect "a test input that names main"       "$S" "printf '{\"tool_input\":{\"command\":\"git branch -D main\"}}' | cat" ask - - - -
+expect "a heredoc whose second line names develop" "$S" "cat > /tmp/f.md <<'EOF'
+run git branch -D feat/x after the merge
+never run git branch -D develop
+EOF"                                                                                       ask - - - -
 # The other branch commands pass, as before.
 expect "checkout a branch"                  "$S" "git checkout develop"                    allow - - - -
 expect "checkout -b"                        "$S" "git checkout -b feat/x"                  allow - - - -
