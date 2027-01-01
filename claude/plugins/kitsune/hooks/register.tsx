@@ -1208,8 +1208,17 @@ async function housekeeping($: EngineInterface, run: Run, branch: string, base: 
     }
   }
   if (hasBranch) {
-    const deleted = await git('branch', '-D', branch)
-    if (deleted.exitCode !== 0) return failed($, feature, 'git branch -D', deleted.stderr)
+    // Only at the tip that was checked above: a commit made on the branch since then makes git refuse, and it stays.
+    // update-ref does not refuse a branch some worktree still has checked out, as branch -D did, so look first.
+    const listed = await git('worktree', 'list', '--porcelain')
+    if (listed.exitCode !== 0) return failed($, feature, 'git worktree list', listed.stderr)
+    if (listed.stdout.split('\n').includes(`branch refs/heads/${branch}`)) {
+      return failed($, feature, 'deleting the branch', `${branch} is still checked out in a worktree`)
+    }
+    const deleted = await git('update-ref', '-d', `refs/heads/${branch}`, tip.stdout.trim())
+    if (deleted.exitCode !== 0) return failed($, feature, 'git update-ref -d', deleted.stderr)
+    // What branch -D cleared as well: the branch's upstream settings. None there is no failure.
+    await git('config', '--remove-section', `branch.${branch}`)
   }
   // No repo of Max's deletes head branches on merge, so origin keeps the branch: it goes once its tip is in the PR.
   const remote = await git('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`)
@@ -1218,8 +1227,10 @@ async function housekeeping($: EngineInterface, run: Run, branch: string, base: 
   } else if (remote.exitCode === 0) {
     const carried = await git('merge-base', '--is-ancestor', remote.stdout.trim(), head)
     if (carried.exitCode === 0) {
-      const pushed = await git('push', 'origin', '--delete', branch)
-      notes += pushed.exitCode === 0 ? ` origin/${branch} is deleted too.` : ` origin/${branch} could not be deleted, so delete it by hand.`
+      // With a lease on the tip that was just checked: origin refuses when somebody pushed to the branch since the fetch.
+      const lease = `--force-with-lease=refs/heads/${branch}:${remote.stdout.trim()}`
+      const pushed = await git('push', lease, 'origin', `:refs/heads/${branch}`)
+      notes += pushed.exitCode === 0 ? ` origin/${branch} is deleted too.` : ` origin/${branch} was not deleted: it moved since the check or the push failed, so look at it by hand.`
     } else {
       notes += ` origin/${branch} has commits the merged PR does not, so it stays.`
     }
@@ -1228,8 +1239,10 @@ async function housekeeping($: EngineInterface, run: Run, branch: string, base: 
   const project = primary.split('/').pop() ?? ''
   const containers = await $.process.run(['bash', `${$.plugin.root}/scripts/cleanup-containers.sh`, project, branch])
   const removed = containers.stdout.trim()
+  const unowned = containers.stderr.split('\n').find(line => line.includes('left alone'))
   if (containers.exitCode !== 0) notes += ` Some containers of ${branch} could not be removed: ${containers.stderr.trim().slice(0, 120)}`
-  else if (removed) notes += ` ${removed.split('\n').length} containers, networks or volumes of ${branch} removed.`
+  else if (unowned) notes += ` ${unowned.replace(/^cleanup-containers: /, '').slice(0, 200)}`
+  if (containers.exitCode === 0 && removed) notes += ` ${removed.split('\n').length} containers, networks or volumes of ${branch} removed.`
 
   await patch($, feature, { merged: true, watch: 'off', stage: 'merged' }, now)
   toasted.delete(feature)

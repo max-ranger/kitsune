@@ -366,6 +366,10 @@ expect "push --force --force-with-lease"    "$S" "git push --force --force-with-
 expect "push --force-with-lease +feat"      "$S" "git push --force-with-lease origin +feat" deny - - - -
 expect "push --force-with-lease --mirror"   "$S" "git push --force-with-lease --mirror origin" deny - - - -
 expect "push --force-with-lease origin feat" "$S" "git push --force-with-lease origin feat" allow - - - -
+# The merge cleanup's own commands (skills/retro): none of them may ask, or the cleanup waits on Max.
+expect "leased delete of a remote branch"   "$S" "git push --force-with-lease=refs/heads/feat/x:0123456789abcdef0123456789abcdef01234567 origin :refs/heads/feat/x" allow - - - -
+expect "update-ref -d at a tip"             "$S" "git update-ref -d refs/heads/feat/x 0123456789abcdef0123456789abcdef01234567" allow - - - -
+expect "config --remove-section of a branch" "$S" "git config --remove-section branch.feat/x" allow - - - -
 expect "push --force-with-lease --force-if-includes" "$S" "git push --force-with-lease --force-if-includes origin feat" allow - - - -
 expect "commit -m --no-verify (a message)"  "$S" "git commit -m --no-verify"               - allow - - -
 expect "commit -mfun"                       "$S" "git commit -mfun"                        - allow - - -

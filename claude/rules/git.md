@@ -21,9 +21,14 @@
   the session's, so `git branch -m <type>/<slug>` before the first push (the `pre-push` git hook refuses the push until then).
 - Containers a task starts (`docker run`, `docker compose`, a test database, a throwaway tool) are named
   `<project>-<reason or branch slug>`, as in `argos-e2e-db` or `kitsune-feat-second-brain`: `--name` on `docker run`, `-p` on
-  `docker compose` (or `name:` in its file), never Docker's made-up names. One that exists for one branch carries the branch
-  slug, so the cleanup below finds it.
+  `docker compose` (or `name:` in its file), never Docker's made-up names. What exists for one branch says so in a way the
+  cleanup below can compare exactly: `docker compose -p <project>-<branch slug>`, which labels everything it creates, or
+  `--label kitsune.cleanup=<project>-<branch slug>` on `docker run`, `docker network create` and `docker volume create`.
+  A name that only starts with the branch slug says nothing, since `feat/auth-v2` starts with the slug of `feat/auth`.
+  Compose refuses a project name with a dot or a capital letter, so a branch that has one gets the label in its compose file.
 - After a PR is merged the repo and the machine are clean: the branch is deleted locally and on origin, its worktree is
-  removed, and the containers, networks and volumes named `<project>-<branch slug>` (alone or as a prefix) are removed. The
+  removed, and the containers, networks and volumes that are the branch's are removed: those named exactly
+  `<project>-<branch slug>`, those of the compose project of that name and those with the `kitsune.cleanup` label. What only
+  starts with that name and has no label stays, and the cleanup names it. The
   mod does this for a pipeline run; a session outside the pipeline does it itself when Max says "merged", with
   `bash ~/Code/kitsune/claude/plugins/kitsune/scripts/cleanup-containers.sh <project> <branch>` for the containers.
