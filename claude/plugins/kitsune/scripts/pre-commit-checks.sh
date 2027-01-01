@@ -59,7 +59,7 @@ CHECKED=""
 last40() {
   local n
   n=$(printf '%s\n' "$1" | wc -l | tr -d ' ')
-  [ "$n" -gt 40 ] && printf '[the first %s of %s lines are left out]\n' "$((n - 40))" "$n"
+  [ "$n" -gt 40 ] && printf '[left out: the first %s of %s lines]\n' "$((n - 40))" "$n"
   printf '%s\n' "$1" | tail -40
 }
 check_repo() {
