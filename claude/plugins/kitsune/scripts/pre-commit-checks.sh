@@ -54,6 +54,14 @@ SESSION_ROOT=$(git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null)
 NL=$'\n'
 FAILURES=""
 CHECKED=""
+# last40 <output>: its last 40 lines. When lines were left out, a first line says how many,
+# since a reader cannot tell a cut output from a whole one.
+last40() {
+  local n
+  n=$(printf '%s\n' "$1" | wc -l | tr -d ' ')
+  [ "$n" -gt 40 ] && printf '[the first %s of %s lines are left out]\n' "$((n - 40))" "$n"
+  printf '%s\n' "$1" | tail -40
+}
 check_repo() {
   local i="$1" ROOT STAGED_DART STAGED_JS ESLINT_BIN PKG_JSON TEST_RUNNER
   local ANALYZE_OUTPUT ANALYZE_STATUS DART_TEST_OUTPUT DART_TEST_STATUS LINT_OUTPUT LINT_STATUS TEST_OUTPUT TEST_STATUS
@@ -78,13 +86,13 @@ check_repo() {
         ANALYZE_OUTPUT=$(cd "$ROOT" && flutter analyze --no-pub 2>&1)
         ANALYZE_STATUS=$?
         if [ "$ANALYZE_STATUS" -ne 0 ]; then
-          FAILURES="${FAILURES}flutter analyze failed:${NL}$(printf '%s' "$ANALYZE_OUTPUT" | tail -40)${NL}${NL}"
+          FAILURES="${FAILURES}flutter analyze failed:${NL}$(last40 "$ANALYZE_OUTPUT")${NL}${NL}"
         fi
 
         DART_TEST_OUTPUT=$(cd "$ROOT" && flutter test 2>&1)
         DART_TEST_STATUS=$?
         if [ "$DART_TEST_STATUS" -ne 0 ]; then
-          FAILURES="${FAILURES}flutter tests failed:${NL}$(printf '%s' "$DART_TEST_OUTPUT" | tail -40)${NL}${NL}"
+          FAILURES="${FAILURES}flutter tests failed:${NL}$(last40 "$DART_TEST_OUTPUT")${NL}${NL}"
         fi
       else
         echo "[pre-commit-checks] flutter not on PATH — skipping Dart checks" >&2
@@ -118,10 +126,9 @@ check_repo() {
         DOTNET_STATUS=$?
         if [ "$DOTNET_STATUS" -ne 0 ]; then
           # Stack frames and build progress ("  Project -> path") would push the failing test
-          # out of the last 40 lines.
-          FAILURES="${FAILURES}dotnet test failed in ${SLN_DIR#"$ROOT"/}:${NL}$(printf '%s\n' "$DOTNET_OUTPUT" \
-            | grep -vE '^[[:space:]]+at |^--- End of stack trace|^[[:space:]]*$|^[[:space:]]+[^[:space:]]+ -> |^Test run for |^A total of [0-9]+ test files' \
-            | tail -40)${NL}${NL}"
+          # out of the last 40 lines. The count last40 gives is of the lines left after this filter.
+          FAILURES="${FAILURES}dotnet test failed in ${SLN_DIR#"$ROOT"/}:${NL}$(last40 "$(printf '%s\n' "$DOTNET_OUTPUT" \
+            | grep -vE '^[[:space:]]+at |^--- End of stack trace|^[[:space:]]*$|^[[:space:]]+[^[:space:]]+ -> |^Test run for |^A total of [0-9]+ test files')")${NL}${NL}"
         fi
       done <<< "$DOTNET_DIRS"
     else
@@ -143,7 +150,7 @@ check_repo() {
       LINT_OUTPUT=$(cd "$ROOT" && echo "$STAGED_JS" | xargs "$ESLINT_BIN" --max-warnings=0 2>&1)
       LINT_STATUS=$?
       if [ "$LINT_STATUS" -ne 0 ]; then
-        FAILURES="${FAILURES}eslint failed:${NL}$(printf '%s' "$LINT_OUTPUT" | tail -40)${NL}${NL}"
+        FAILURES="${FAILURES}eslint failed:${NL}$(last40 "$LINT_OUTPUT")${NL}${NL}"
       fi
     fi
   fi
@@ -163,7 +170,7 @@ check_repo() {
       TEST_OUTPUT=$(cd "$ROOT" && eval "$TEST_RUNNER" 2>&1)
       TEST_STATUS=$?
       if [ "$TEST_STATUS" -ne 0 ]; then
-        FAILURES="${FAILURES}tests failed:${NL}$(printf '%s' "$TEST_OUTPUT" | tail -40)${NL}"
+        FAILURES="${FAILURES}tests failed:${NL}$(last40 "$TEST_OUTPUT")${NL}"
       fi
     fi
   fi

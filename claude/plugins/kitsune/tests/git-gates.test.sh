@@ -574,7 +574,8 @@ expect "review in R, commit in R from S"    "$S" "git -C '$R' commit -m x"      
 # ── .NET: dotnet test runs in the solution folder above each staged C#/MSBuild file ──
 # D keeps its solutions one level down (like the template's src/backend), in two folders.
 # A stub dotnet reads stdin (as a build or test host may), logs the folder it ran in and
-# its arguments, prints a stack frame and a Windows path, and exits with $DOTNET_STUB_EXIT.
+# its arguments, prints $DOTNET_STUB_LINES lines of filler, then a stack frame and a Windows
+# path, and exits with $DOTNET_STUB_EXIT.
 D="$T/dot net"
 git init -q -b feature "$D"
 mkdir -p "$D/backend/App" "$D/tools" "$T/stub"
@@ -586,6 +587,7 @@ cat > "$T/stub/dotnet" <<EOF
 #!/bin/sh
 cat > /dev/null
 echo "\$(pwd -P) \$*" >> "$T/dotnet-ran"
+n=0; while [ "\$n" -lt "\${DOTNET_STUB_LINES:-0}" ]; do n=\$((n + 1)); echo "filler \$n"; done
 echo "  Failed Probe_fails [1 ms]"
 echo "   at Probe.Fails() in /src/ProbeTests.cs:line 3"
 printf '%s\n' 'C:\Dev\tests\X.cs(3,1): error CS1002'
@@ -601,21 +603,45 @@ ran_in() {  # ran_in <label> <folder>... | none: the folders the stub ran in (wi
   if [ "$got" = "$want" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL  %s: dotnet ran\n%swant\n%s' "$label" "$got" "$want"; fi
   rm -f "$T/dotnet-ran"
 }
-reason_has() {  # reason_has <label> <cwd> <command> <text>...: the deny reason holds each text, no stack frame
-  local label=$1 out t; out=$(cd "$2" && jq -nc --arg c "$3" --arg d "$2" \
+deny_reason() {  # deny_reason <cwd> <command>: the reason of the pre-commit deny
+  (cd "$1" && jq -nc --arg c "$2" --arg d "$1" \
     '{session_id:"test",cwd:$d,hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' \
     | bash "$SCRIPTS/pre-commit-checks.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason')
-  shift 3; rm -f "$T/dotnet-ran"
+  rm -f "$T/dotnet-ran"
+}
+reason_has() {  # reason_has <label> <cwd> <command> <text>...: the deny reason holds each text, no stack frame
+  local label=$1 out t; out=$(deny_reason "$2" "$3")
+  shift 3
   for t in "$@"; do
     case $out in *"$t"*) PASS=$((PASS + 1)) ;; *) FAIL=$((FAIL + 1)); printf 'FAIL  %s: reason lacks %s:\n%s\n' "$label" "$t" "$out" ;; esac
   done
   case $out in *"at Probe.Fails"*) FAIL=$((FAIL + 1)); echo "FAIL  $label: stack frame kept in the reason" ;; *) PASS=$((PASS + 1)) ;; esac
+}
+reason_lacks() {  # reason_lacks <label> <cwd> <command> <text>: there is a deny reason, and it does not hold the text
+  local out; out=$(deny_reason "$2" "$3")
+  case $out in
+    ''|null) FAIL=$((FAIL + 1)); echo "FAIL  $1: no deny reason" ;;
+    *"$4"*) FAIL=$((FAIL + 1)); printf 'FAIL  %s: reason holds %s:\n%s\n' "$1" "$4" "$out" ;;
+    *) PASS=$((PASS + 1)) ;;
+  esac
 }
 echo 'class A { int b; }' > "$D/backend/App/A.cs"
 export DOTNET_STUB_EXIT=1
 expect "D: commit -am, tests fail"          "$D" "git commit -am x"                        - - - - deny
 ran_in "D: commit -am, tests fail" "$D/backend"
 reason_has "D: reason names folder and test" "$D" "git commit -am x" "dotnet test failed in backend:" "Failed Probe_fails" 'C:\Dev\tests\X.cs(3,1)'
+# The reason keeps the last 40 lines of an output. Over 40, a line above them says how many were
+# left out: here 50 lines of filler, the failed test and the error line, without the stack frame.
+reason_lacks "D: a short output is not called cut" "$D" "git commit -am x" "lines are left out"
+export DOTNET_STUB_LINES=50
+reason_has "D: a long output says what was left out" "$D" "git commit -am x" '[the first 12 of 52 lines are left out]' "filler 13" "Failed Probe_fails"
+reason_lacks "D: a long output loses its first lines" "$D" "git commit -am x" "filler 12"
+# At the limit: 38 lines of filler make 40 lines, which is whole, and one more makes 41.
+export DOTNET_STUB_LINES=38
+reason_lacks "D: 40 lines are not called cut" "$D" "git commit -am x" "lines are left out"
+export DOTNET_STUB_LINES=39
+reason_has "D: 41 lines lose the first one" "$D" "git commit -am x" '[the first 1 of 41 lines are left out]' "filler 2"
+unset DOTNET_STUB_LINES
 echo 'class T { int b; }' > "$D/tools/T.cs"
 expect "D: two solution folders"            "$D" "git commit -am x"                        - - - - deny
 ran_in "D: two solution folders" "$D/backend" "$D/tools"
