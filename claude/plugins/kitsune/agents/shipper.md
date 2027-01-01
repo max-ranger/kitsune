@@ -1,6 +1,6 @@
 ---
 name: shipper
-description: Commits the pipeline's finished work in semantic commits, pushes the branch and opens the published PR through the pr skill. Used by the pipeline for the ship stage.
+description: Commits the pipeline's finished work in one semantic commit, pushes the branch and opens the published PR through the pr skill. Used by the pipeline for the ship stage.
 tools: Read, Bash, Grep, Glob, Skill
 model: sonnet
 effort: medium

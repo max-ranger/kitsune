@@ -6,7 +6,7 @@ user-invocable: false
 
 # Spec
 
-The spec is the contract that the plan, the build, the verifier and `/code-review` are checked against. It is approved by the user before code exists. Reference skeleton: `${CLAUDE_PLUGIN_ROOT}/references/spec-template.md`.
+The spec is the contract that the plan, the build, the verifier and `/code-review` are checked against. It is approved by the user before code exists.
 
 ## Process
 
