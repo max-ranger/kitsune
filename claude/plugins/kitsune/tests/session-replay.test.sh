@@ -20,7 +20,7 @@ is()  { if [ "$2" = "$3" ] ; then ok; else bad "$1 (want $2)" "$3"; fi; }
 #      6.1  a task notification, call 1 still open  tools 1
 #      7.1  result 1, allowed by config            tools 1
 #     10.1  call 2, Edit (m2, with an advisor)     model 3
-#     40.1  call 2 starts                          tools 30     Max answered after 30 s
+#     40.1  call 2 starts                          asked 30     Max answered after 30 s
 #     41.1  result 2, allowed by Max               tools 1
 #     43.1  call 3, git commit (m3)                model 2
 #     43.6  result 3, denied by the review gate    tools 0.5
@@ -28,6 +28,7 @@ is()  { if [ "$2" = "$3" ] ; then ok; else bad "$1 (want $2)" "$3"; fi; }
 #     46.6  the compaction's summary               (not read)
 #     48.6  call 4, commit and push (m4)           model 3
 #     49.6  result 4, no decision recorded         tools 1
+#     49.6  call 6, the agent's own question, answered at once: counted apart from the permission questions
 #     51.6  answer, end of turn (m5)               model 2
 #     51.7  stop hooks ran                         tools 0.1
 #    351.7  a task notification                    idle before another prompt 300
@@ -40,7 +41,7 @@ is()  { if [ "$2" = "$3" ] ; then ok; else bad "$1 (want $2)" "$3"; fi; }
 #   5761.7  Max interrupts                         model 1
 #   5771.7  Max's prompt                           idle before Max 10
 #   5773.7  answer, end of turn (m8)               model 2
-# model 22.5, tools 35.7, compaction 1.5, idle before Max 1814, before another 300, interrupted 3600: 5773.7 in all.
+# model 22.5, tools 5.7, asked 30, compaction 1.5, idle before Max 1814, before another 300, interrupted 3600: 5773.7 in all.
 u() { printf '{"input_tokens":%s,"output_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":%s%s}' "$1" "$2" "$3" "$4" "${5:-}"; }
 a() { printf '{"type":"assistant","timestamp":"%s","version":"2.1.358","isSidechain":%s,"message":{"id":"%s","stop_reason":"%s","content":[%s],"usage":%s}}\n' "$1" "${6:-false}" "$2" "$3" "$4" "$5"; }
 use() { printf '{"type":"tool_use","id":"%s","name":"%s","input":%s}' "$1" "$2" "$3"; }
@@ -68,6 +69,8 @@ ADVISOR=',"iterations":[{"type":"message","input_tokens":2,"cache_read_input_tok
   prompt 2027-01-01T10:00:46.600Z ',"isCompactSummary":true' '"This session is being continued"'
   a 2027-01-01T10:00:48.600Z m4 tool_use "$(use toolu_4 Bash '{"command":"git commit -m x && git -C /r push origin feat/x"}')" "$(u 2 1 400 100)"
   res 2027-01-01T10:00:49.600Z toolu_4 '' ',"content":"pushed"'
+  a 2027-01-01T10:00:49.600Z m4 tool_use "$(use toolu_6 AskUserQuestion '{}')" "$(u 2 1 400 100)"
+  res 2027-01-01T10:00:49.600Z toolu_6 ',"permissionDecision":{"decision":"accept","source":"user_temporary"}' ',"content":"yes"'
   a 2027-01-01T10:00:51.600Z m5 end_turn '{"type":"text","text":"done"}' "$(u 1 20 600 0)"
   printf '{"type":"system","subtype":"stop_hook_summary","timestamp":"2027-01-01T10:00:51.700Z","hookCount":2}\n'
   prompt 2027-01-01T10:05:51.700Z ',"origin":{"kind":"task-notification"}' '"<task-notification>"'
@@ -89,15 +92,17 @@ is "exit code for a readable transcript" 0 "$RC"
 f() { printf '%s' "$J" | jq -r "$1"; }
 r1() { printf '%s' "$J" | jq -r "$1 * 10 | round / 10"; }
 is "model seconds" 22.5 "$(r1 .seconds.model)"
-is "tool seconds" 35.7 "$(r1 .seconds.tools)"
+is "tool seconds, without the wait for Max's answer" 5.7 "$(r1 .seconds.tools)"
+is "seconds Max took to answer a question" 30 "$(r1 .seconds.asked)"
 is "compaction seconds" 1.5 "$(r1 .seconds.compaction)"
 is "idle seconds before a prompt of Max's" 1814 "$(r1 .seconds.idleMax)"
 is "idle seconds before another prompt" 300 "$(r1 .seconds.idleOther)"
 is "seconds of a turn the session was closed in" 3600 "$(r1 .seconds.interrupted)"
 is "seconds in all" 5773.7 "$(r1 .seconds.wall)"
-is "the parts add up to the whole" 5773.7 "$(r1 '(.seconds | .model + .tools + .compaction + .idleMax + .idleOther + .interrupted)')"
-is "prompts" "4 2" "$(f '"\(.prompts.max) \(.prompts.other)"')"
-is "permission decisions" '{"accept by config":1,"accept by user_temporary":1,"not recorded":1,"reject by hook":1}' "$(f '.decisions | tojson' | jq -cS .)"
+is "the parts add up to the whole" 5773.7 "$(r1 '(.seconds | .model + .tools + .asked + .compaction + .idleMax + .idleOther + .interrupted)')"
+is "prompts, the interrupted one's origin unknown to nobody" "4 2 0" "$(f '"\(.prompts.max) \(.prompts.other) \(.prompts.unknown)"')"
+is "permission decisions" '{"accept by config":1,"accept by user_temporary":2,"not recorded":1,"reject by hook":1}' "$(f '.decisions | tojson' | jq -cS .)"
+is "the agent's own question is no permission question" 1 "$(f .ownQuestions)"
 is "questions Max answered" "1 1 30" "$(f '"\(.clicks.count) \(.clicks.timed) \(.clicks.waitSeconds | round)"')"
 is "call-to-start time leaves out the call Max was asked about" '{"calls":1,"median":100,"p90":100}' "$(f '.startMs | tojson')"
 is "the gate that denied a call" '{"Review gate":1}' "$(f '.denials | tojson')"
@@ -123,10 +128,13 @@ printf '{"type":"user","timestamp":"2027-01-01T10:00:00.000Z","origin":{"kind":"
 printf '{"type":"assistant","timestamp":"2027-01-01T10:00:02.000Z","message":{"content":[{"type":"text","text":"hi"}]}}\n' >> "$T/bare.jsonl"
 TEXT=$(bash "$REPLAY" "$T/bare.jsonl")
 has "no usage: context not recorded" "  context per model call            not recorded"
-has "no usage: tokens not recorded" "  tokens                            not recorded"
+has "no usage: tokens not recorded" "  tokens, agents left out           not recorded"
 has "no call: call-to-start not recorded" "  from a call to its start          not recorded"
 has "no decision: not recorded" "  permission decisions              not recorded"
 has "no version: not recorded" "  Claude Code                       not recorded"
+printf '{"type":"user","timestamp":"2027-01-01T10:00:03.000Z","message":{"content":"and now"}}\n' >> "$T/bare.jsonl"
+TEXT=$(bash "$REPLAY" "$T/bare.jsonl")
+has "a prompt without an origin is not counted as another's" "1 of Max's, 0 others, 1 of an origin not recorded"
 : > "$T/empty.jsonl"
 TEXT=$(bash "$REPLAY" "$T/empty.jsonl"); is "exit code for an empty transcript" 0 $?
 has "an empty transcript" "nothing recorded"
@@ -134,13 +142,16 @@ has "an empty transcript" "nothing recorded"
 # Several transcripts: each its block, then the sum. One that cannot be read fails the run and the rest still print.
 TEXT=$(bash "$REPLAY" "$T/one.jsonl" "$T/bare.jsonl" "$T/empty.jsonl" 2>/dev/null); is "exit code for three readable transcripts" 0 $?
 has "the sum names the sessions with entries" "all 2 sessions with entries"
-has "the sum adds the model time" "  waiting on the model              25s"
+# 22.5 s and the bare transcript's 3 s
+has "the sum adds the model time" "  waiting on the model              26s"
 CR=$(printf '\r')
 TEXT=$(bash "$REPLAY" "$T/gone${CR}x.jsonl" "$T/one.jsonl" 2>"$T/err"); is "exit code when one transcript is missing" 1 $?
 has "the readable transcript still prints" "session one"
 is "a control character in a file name is escaped" "session-replay: cannot read $T/gone\\rx.jsonl" "$(cat "$T/err")"
 printf 'x\r\n' > "$T/name.jsonl"; mv "$T/name.jsonl" "$T/na${CR}me.jsonl"
 TEXT=$(bash "$REPLAY" "$T/na${CR}me.jsonl"); has "a control character in a session name is escaped" 'session na\rme'
+NEL=$(printf '\302\205'); printf 'x\n' > "$T/n${NEL}l.jsonl"
+TEXT=$(bash "$REPLAY" "$T/n${NEL}l.jsonl"); has "a control character above 0x7f in a session name is shown as ?" 'session n?l'
 bash "$REPLAY" >/dev/null 2>&1; is "exit code without a transcript" 2 $?
 
 echo "session-replay: $PASS passed, $FAIL failed"

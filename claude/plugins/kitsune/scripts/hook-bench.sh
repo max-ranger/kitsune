@@ -26,7 +26,8 @@ read -r -d '' TIMER <<'PERL'
 use strict; use Time::HiRes qw(time);
 my ($runs, $input, @commands) = @ARGV;
 sub once { my $start = time; my @pids;
-  for my $c (@_) { my $pid = fork; if (!$pid) { exec 'sh', '-c', "$c < '$input' > /dev/null 2>&1" or exit 127 } push @pids, $pid }
+  for my $c (@_) { my $pid = fork; die "fork: $!" unless defined $pid;
+    if (!$pid) { open STDIN, '<', $input or exit 126; exec 'sh', '-c', "$c > /dev/null 2>&1" or exit 127 } push @pids, $pid }
   waitpid $_, 0 for @pids; (time - $start) * 1000 }
 sub line { my ($name, @ms) = @_; @ms = sort { $a <=> $b } @ms;
   my $p95 = int(@ms * 0.95); $p95 = $#ms if $p95 > $#ms;

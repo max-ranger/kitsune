@@ -13,20 +13,24 @@
 # How the time is split. The entries of the main conversation are put in time order, and the time
 # between two of them goes to what the session was doing then:
 #   model        after a prompt or the last open tool result, until the model's next entry
-#   tools        while a tool call is open: its hooks, a permission question and the call itself.
+#   asked        from a call to its start, for a call Max was asked about: his answer to a
+#                permission question or to a question the agent put to him (AskUserQuestion)
+#   tools        while a tool call is open: its hooks and the call itself, an agent's whole run included.
 #                `from a call to its start` is the part before the call runs (the PreToolUse hooks,
 #                the permission check, a wait behind an earlier call), for calls nobody was asked about
 #   compaction   the duration a compaction entry names, out of the time before it
 #   idle         after the model ended its turn, until the next prompt. Max's own prompt and any
 #                other (an app event, a finished background task, another session) are counted
-#                apart. Idle is elapsed time: it does not say Max was at the keyboard.
+#                apart, a prompt whose origin is not recorded with the others. Idle is elapsed time: it does not say Max was at the keyboard.
 #   interrupted  a turn was under way when the session started again, so the process was gone
 # Not told apart, because no entry was found that says so: whether a stop hook held the session.
 set -u
+# jq and the shell can print a file name raw in their own errors: only this script's lines reach stderr.
+exec 3>&2 2>/dev/null
 JSON=""
 [ "${1:-}" = --json ] && { JSON=1; shift; }
-[ $# -gt 0 ] || { echo "usage: session-replay.sh [--json] <transcript.jsonl>..." >&2; exit 2; }
-command -v jq >/dev/null 2>&1 || { echo "session-replay: jq is not installed" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: session-replay.sh [--json] <transcript.jsonl>..." >&3; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "session-replay: jq is not installed" >&3; exit 2; }
 
 # One small event per entry the split needs. A line that is no JSON (the last line of a session
 # that is still writing) is skipped.
@@ -56,7 +60,7 @@ def tsn: (.[0:19] + "Z" | fromdateiso8601) + ((.[20:23] | tonumber? // 0) / 1000
       elif .isMeta == true or .isCompactSummary == true then empty
       elif ($c | if type == "array" then (.[0].text? // "") else (. // "") end | tostring | startswith("[Request interrupted")) then
         {t: $t, k: "x"}
-      else {t: $t, k: "p", v: .version, human: (.origin.kind? == "human")}
+      else {t: $t, k: "p", v: .version, human: (if .origin.kind? then .origin.kind == "human" else null end)}
       end
   elif .type == "call-started" then {t: $t, k: "s", id: .toolUseId}
   elif .type == "system" and .subtype == "compact_boundary" then
@@ -80,8 +84,8 @@ sort_by(.t)
     . as $all
     | reduce .[] as $e (
         {prev: $all[0].t, mode: "idle", pending: {}, useAt: {}, startAt: {}, call: {}, ok: {}, usage: {},
-         s: {model: 0, tools: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0},
-         prompts: {max: 0, other: 0}, decisions: {}, clicks: {count: 0, timed: 0, waitSeconds: 0},
+         s: {model: 0, tools: 0, asked: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0},
+         prompts: {max: 0, other: 0, unknown: 0}, decisions: {}, clicks: {count: 0, timed: 0, waitSeconds: 0}, ownQuestions: 0,
          denials: {}, stopHookRuns: 0, compactions: [], versions: {}, gaps: []};
         if $e.k == "b" and .mode == "idle" then .
         else
@@ -99,7 +103,7 @@ sort_by(.t)
           | if $e.k == "p" then
               # A prompt that arrives while a call is open (a task notification, a message typed in the turn) closes no call.
               .mode = (if (.pending | length) > 0 then "tools" else "model" end)
-              | if $e.human then .prompts.max += 1 else .prompts.other += 1 end
+              | if $e.human then .prompts.max += 1 elif $e.human == false then .prompts.other += 1 else .prompts.unknown += 1 end
             elif $e.k == "x" or $e.k == "b" then .mode = "idle" | .pending = {}
             elif $e.k == "a" then
               reduce $e.use[] as $u (.; .pending[$u.id] = true | .useAt[$u.id] = $e.t | .call[$u.id] = {name: $u.name, cmd: $u.cmd})
@@ -111,11 +115,15 @@ sort_by(.t)
                 del(.pending[$r.id]) | .ok[$r.id] = ($r.err | not)
                 | .decisions[if $e.src then "\($e.dec // "decision not recorded") by \($e.src)" else "not recorded" end] += 1
                 | if ($e.src // "" | startswith("user")) then
-                    .clicks.count += 1
+                    # A question the agent put to Max itself is no permission question.
+                    (if .call[$r.id].name == "AskUserQuestion" then .ownQuestions += 1 else .clicks.count += 1 end)
                     | if .startAt[$r.id] and .useAt[$r.id] then
-                        .clicks.timed += 1 | .clicks.waitSeconds += ([.startAt[$r.id] - .useAt[$r.id], 0] | max)
+                        # Out of the tool time it was counted in. Two questions open at once share their wait.
+                        ([.startAt[$r.id] - .useAt[$r.id], .s.tools] | min | [., 0] | max) as $wait
+                        | (if .call[$r.id].name == "AskUserQuestion" then . else .clicks.timed += 1 | .clicks.waitSeconds += $wait end)
+                        | .s.asked += $wait | .s.tools -= $wait
                       else . end
-                  elif .startAt[$r.id] and .useAt[$r.id] then .gaps += [.startAt[$r.id] - .useAt[$r.id]]
+                  elif .startAt[$r.id] and .useAt[$r.id] then .gaps += [[.startAt[$r.id] - .useAt[$r.id], 0] | max]
                   else . end
                 | if $e.src == "hook" and $e.dec == "reject" then
                     .denials[$r.text | (capture("hook error: (?<g>[^:(]{1,40})").g? // "unnamed") | sub("\\s+$"; "")] += 1
@@ -132,7 +140,7 @@ sort_by(.t)
     | {session: $session, events: ($all | length), versions: ($r.versions | keys),
        from: ($all[0].t | iso), to: ($all[-1].t | iso),
        seconds: ($r.s + {wall: ($all[-1].t - $all[0].t)}),
-       prompts: $r.prompts, decisions: $r.decisions, clicks: $r.clicks, denials: $r.denials,
+       prompts: $r.prompts, decisions: $r.decisions, clicks: $r.clicks, ownQuestions: $r.ownQuestions, denials: $r.denials,
        stopHookRuns: $r.stopHookRuns, compactions: $r.compactions,
        startMs: (if ($gaps | length) == 0 then null
                  else $gaps | {calls: length, median: (.[length / 2 | floor] * 1000 | round), p90: (.[length * 0.9 | floor] * 1000 | round)} end),
@@ -151,7 +159,7 @@ JQ
 # The objects of every session, slurped: one block of text each, and a sum when there are several.
 read -r -d '' TEXT <<'JQ'
 # Text from a transcript or a file name, with every control character escaped.
-def shown: tostring | tojson | .[1:-1];
+def shown: tostring | tojson | .[1:-1] | gsub("[\\x{80}-\\x{9f}]"; "?");
 def hms: if . == null then "not recorded"
   else (. + 0.5 | floor) as $s
   | if $s >= 3600 then "\($s / 3600 | floor)h \(($s % 3600) / 60 | floor)m"
@@ -159,7 +167,8 @@ def hms: if . == null then "not recorded"
 def num: if . == null then "not recorded" else tostring end;
 def row($label; $value): "  \($label + " " * 34 | .[0:34])\($value)";
 def times:
-  row("in all"; .wall | hms), row("waiting on the model"; .model | hms), row("waiting on tools and their hooks"; .tools | hms),
+  row("in all"; .wall | hms), row("waiting on the model"; .model | hms),
+  row("tools, their hooks, their agents"; .tools | hms), row("Max's answers to questions"; .asked | hms),
   row("compacting"; .compaction | hms), row("idle before a prompt of Max's"; .idleMax | hms),
   row("idle before another prompt"; .idleOther | hms), row("closed or restarted in a turn"; .interrupted | hms);
 def clicks: "\(.count) answered by Max" + (if .count == 0 then ""
@@ -175,25 +184,27 @@ def block:
       + (.compactions | if length == 0 then ""
          else ": " + (group_by(.trigger) | map("\(length) \(.[0].trigger // "trigger not recorded" | shown)") | join(", "))
            + ", largest from \(max_by(.pre // 0) | "\(.pre | num) to \(.post | num)") tokens" end)),
-    row("prompts"; "\(.prompts.max) of Max's, \(.prompts.other) others"),
+    row("prompts"; .prompts | "\(.max) of Max's, \(.other) others, \(.unknown) of an origin not recorded"),
     row("permission decisions"; .decisions | if length == 0 then "not recorded" else to_entries | map("\(.value) \(.key | shown)") | join(", ") end),
     row("permission questions"; .clicks | clicks),
+    row("questions the agent asked Max"; .ownQuestions | tostring),
     row("from a call to its start"; .startMs | if . == null then "not recorded"
       else "median \(.median) ms, 9 in 10 within \(.p90) ms, over \(.calls) calls nobody was asked about" end),
     row("calls a hook denied"; .denials | if length == 0 then "0" else to_entries | map("\(.value) \(.key | shown)") | join(", ") end),
     row("stop hook runs"; .stopHookRuns | tostring),
     row("context per model call"; if .context.calls == 0 then "not recorded" else "peak \(.context.peak) tokens over \(.context.calls) calls" end),
-    row("tokens"; .tokens | if . == null then "not recorded" else "input \(.input), output \(.output), cache read \(.cacheRead), cache write \(.cacheWrite)" end),
+    row("tokens, agents left out"; .tokens | if . == null then "not recorded" else "input \(.input), output \(.output), cache read \(.cacheRead), cache write \(.cacheWrite)" end),
     row("steps that ran"; .steps | "\(.edits) edits, \(.commits) commits, \(.pushes) pushes, \(.prs) pull requests opened, \(.agents) agents")
   end;
 def total:
   map(select(.events > 0)) as $s
   | "all \($s | length) sessions with entries",
-    ({wall: 0, model: 0, tools: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0}
+    ({wall: 0, model: 0, tools: 0, asked: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0}
      | with_entries(.key as $k | .value = ([$s[].seconds[$k]] | add // 0)) | times),
     row("compactions"; "\([$s[].compactions | length] | add // 0) completed"),
-    row("prompts"; "\([$s[].prompts.max] | add // 0) of Max's, \([$s[].prompts.other] | add // 0) others"),
+    row("prompts"; "\([$s[].prompts.max] | add // 0) of Max's, \([$s[].prompts.other] | add // 0) others, \([$s[].prompts.unknown] | add // 0) of an origin not recorded"),
     row("permission questions"; {count: ([$s[].clicks.count] | add // 0), timed: ([$s[].clicks.timed] | add // 0), waitSeconds: ([$s[].clicks.waitSeconds] | add // 0)} | clicks),
+    row("questions the agent asked Max"; [$s[].ownQuestions] | add // 0 | tostring),
     row("calls a hook denied"; [$s[].denials | add // 0] | add // 0 | tostring),
     row("stop hook runs"; [$s[].stopHookRuns] | add // 0 | tostring);
 (.[] | block, ""), (if length > 1 then total else empty end)
@@ -203,7 +214,7 @@ rc=0
 OUT=""
 for file in "$@"; do
   if [ ! -r "$file" ] || [ -d "$file" ]; then
-    printf 'session-replay: cannot read %s\n' "$(printf '%s' "$file" | jq -Rrs 'tojson | .[1:-1]')" >&2
+    printf 'session-replay: cannot read %s\n' "$(printf '%s' "$file" | jq -Rrs 'tojson | .[1:-1] | gsub("[\\x{80}-\\x{9f}]"; "?")')" >&3
     rc=1
     continue
   fi
@@ -212,7 +223,7 @@ for file in "$@"; do
     OUT="$OUT$one
 "
   else
-    printf 'session-replay: could not replay %s\n' "$(printf '%s' "$file" | jq -Rrs 'tojson | .[1:-1]')" >&2
+    printf 'session-replay: could not replay %s\n' "$(printf '%s' "$file" | jq -Rrs 'tojson | .[1:-1] | gsub("[\\x{80}-\\x{9f}]"; "?")')" >&3
     rc=1
   fi
 done
