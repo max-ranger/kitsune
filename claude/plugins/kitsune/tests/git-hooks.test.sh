@@ -12,6 +12,9 @@ git config --file "$T/gitconfig" core.hooksPath "$HOOKS"
 git config --file "$T/gitconfig" init.defaultBranch main
 git config --file "$T/gitconfig" advice.detachedHead false
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+# A case that needs a locale names it on its own command. The one this suite was started with is no input:
+# the hooks hand a set LC_ALL on to the repo's own hook, so the cases that expect it unset failed under one.
+unset LC_ALL
 PASS=0; FAIL=0
 
 # The secret literals are built at run time so this file does not trip the secret scan.
