@@ -1,0 +1,221 @@
+#!/bin/bash
+# Replays Claude Code session transcripts and says where the time of each went: the model, tools
+# with their hooks, compaction, and the wait for Max. Reads only. Nothing in a session changes,
+# and nothing runs while a session works.
+#   bash scripts/session-replay.sh [--json] <transcript.jsonl>...
+# A transcript is ~/.claude/projects/<project>/<session id>.jsonl. The agents of a session write
+# files of their own, which are not read here: their time is inside the Agent call that ran them.
+#
+# The transcript is the engine's own file, not a documented format. Every figure comes from a
+# field that was there in Claude Code 2.1.358, and one whose field is missing prints as
+# `not recorded`, never as 0. tests/session-replay.test.sh pins the fields this script reads.
+#
+# How the time is split. The entries of the main conversation are put in time order, and the time
+# between two of them goes to what the session was doing then:
+#   model        after a prompt or the last open tool result, until the model's next entry
+#   tools        while a tool call is open: its hooks, a permission question and the call itself.
+#                `from a call to its start` is the part before the call runs (the PreToolUse hooks,
+#                the permission check, a wait behind an earlier call), for calls nobody was asked about
+#   compaction   the duration a compaction entry names, out of the time before it
+#   idle         after the model ended its turn, until the next prompt. Max's own prompt and any
+#                other (an app event, a finished background task, another session) are counted
+#                apart. Idle is elapsed time: it does not say Max was at the keyboard.
+#   interrupted  a turn was under way when the session started again, so the process was gone
+# Not told apart, because no entry was found that says so: whether a stop hook held the session.
+set -u
+JSON=""
+[ "${1:-}" = --json ] && { JSON=1; shift; }
+[ $# -gt 0 ] || { echo "usage: session-replay.sh [--json] <transcript.jsonl>..." >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "session-replay: jq is not installed" >&2; exit 2; }
+
+# One small event per entry the split needs. A line that is no JSON (the last line of a session
+# that is still writing) is skipped.
+read -r -d '' EVENTS <<'JQ'
+def tsn: (.[0:19] + "Z" | fromdateiso8601) + ((.[20:23] | tonumber? // 0) / 1000);
+(fromjson? // empty)
+| select(type == "object" and .isSidechain != true)
+| (try (.timestamp | tsn) catch null) as $t
+| select($t != null)
+| if .type == "assistant" then
+    {t: $t, k: "a", v: .version, id: .message.id, stop: .message.stop_reason,
+     use: [.message.content[]? | select(.type? == "tool_use") | {id, name, cmd: ((.input.command? // "") | tostring | .[0:2000])}],
+     u: (.message.usage? // null | if type == "object" then
+           {i: .input_tokens, o: .output_tokens, cr: .cache_read_input_tokens, cw: .cache_creation_input_tokens,
+            # One entry can hold several calls (an advisor's answer splits it): the context is that of the largest.
+            ctx: ([(.iterations? // [] | .[] | select(.type? == "message")), .] | .[0:([length - 1, 1] | max)]
+                  | map((.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)) | max)}
+         else null end)}
+  elif .type == "user" then
+    .message.content as $c
+    | if ($c | type) == "array" and any($c[]; .type? == "tool_result") then
+        {t: $t, k: "r", v: .version,
+         res: [$c[] | select(.type? == "tool_result")
+               | {id: .tool_use_id, err: (.is_error == true),
+                  text: (.content | if type == "array" then (.[0].text? // "") else (. // "") end | tostring | .[0:200])}],
+         src: (.permissionDecision.source? // null), dec: (.permissionDecision.decision? // null)}
+      elif .isMeta == true or .isCompactSummary == true then empty
+      elif ($c | if type == "array" then (.[0].text? // "") else (. // "") end | tostring | startswith("[Request interrupted")) then
+        {t: $t, k: "x"}
+      else {t: $t, k: "p", v: .version, human: (.origin.kind? == "human")}
+      end
+  elif .type == "call-started" then {t: $t, k: "s", id: .toolUseId}
+  elif .type == "system" and .subtype == "compact_boundary" then
+    {t: $t, k: "c", trigger: (.compactMetadata.trigger? // null), pre: (.compactMetadata.preTokens? // null),
+     post: (.compactMetadata.postTokens? // null), ms: (.compactMetadata.durationMs? // null)}
+  elif .type == "system" and .subtype == "stop_hook_summary" then {t: $t, k: "h"}
+  elif .type == "attachment" and .attachment.hookEvent? == "SessionStart"
+       and ((.attachment.hookName? // "") | test("^SessionStart:(startup|resume)$")) then {t: $t, k: "b"}
+  else empty end
+JQ
+
+# All events of one session, slurped: the split and the counts, as one object.
+read -r -d '' SPLIT <<'JQ'
+def iso: if . == null then null else (floor | todate) end;
+def n: . // 0;
+# `git commit`, `git -C <dir> push`: the subcommand after git's own options, as the command was written.
+def ran($sub): test("(^|[;&|(\\s])git(\\s+-[Cc]\\s+\\S+)*\\s+" + $sub + "(\\s|$)");
+sort_by(.t)
+| if length == 0 then {session: $session, events: 0}
+  else
+    . as $all
+    | reduce .[] as $e (
+        {prev: $all[0].t, mode: "idle", pending: {}, useAt: {}, startAt: {}, call: {}, ok: {}, usage: {},
+         s: {model: 0, tools: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0},
+         prompts: {max: 0, other: 0}, decisions: {}, clicks: {count: 0, timed: 0, waitSeconds: 0},
+         denials: {}, stopHookRuns: 0, compactions: [], versions: {}, gaps: []};
+        if $e.k == "b" and .mode == "idle" then .
+        else
+          ($e.t - .prev) as $d
+          | (if $e.k == "b" then "interrupted"
+             elif .mode != "idle" then .mode
+             elif $e.k == "h" then "tools"
+             elif $e.k != "p" then "model"
+             elif $e.human then "idleMax" else "idleOther" end) as $bucket
+          | (if $e.k == "c" then ([($e.ms | n) / 1000, $d] | min) else 0 end) as $compacting
+          | .s.compaction += $compacting
+          | .s[$bucket] += ($d - $compacting)
+          | .prev = $e.t
+          | if $e.v then .versions[$e.v] = true else . end
+          | if $e.k == "p" then
+              # A prompt that arrives while a call is open (a task notification, a message typed in the turn) closes no call.
+              .mode = (if (.pending | length) > 0 then "tools" else "model" end)
+              | if $e.human then .prompts.max += 1 else .prompts.other += 1 end
+            elif $e.k == "x" or $e.k == "b" then .mode = "idle" | .pending = {}
+            elif $e.k == "a" then
+              reduce $e.use[] as $u (.; .pending[$u.id] = true | .useAt[$u.id] = $e.t | .call[$u.id] = {name: $u.name, cmd: $u.cmd})
+              | (if $e.u and $e.id then .usage[$e.id] = $e.u else . end)
+              | .mode = (if (.pending | length) > 0 then "tools" elif $e.stop == "end_turn" then "idle" else "model" end)
+            elif $e.k == "s" then .startAt[$e.id] = $e.t
+            elif $e.k == "r" then
+              reduce $e.res[] as $r (.;
+                del(.pending[$r.id]) | .ok[$r.id] = ($r.err | not)
+                | .decisions[if $e.src then "\($e.dec // "decision not recorded") by \($e.src)" else "not recorded" end] += 1
+                | if ($e.src // "" | startswith("user")) then
+                    .clicks.count += 1
+                    | if .startAt[$r.id] and .useAt[$r.id] then
+                        .clicks.timed += 1 | .clicks.waitSeconds += ([.startAt[$r.id] - .useAt[$r.id], 0] | max)
+                      else . end
+                  elif .startAt[$r.id] and .useAt[$r.id] then .gaps += [.startAt[$r.id] - .useAt[$r.id]]
+                  else . end
+                | if $e.src == "hook" and $e.dec == "reject" then
+                    .denials[$r.text | (capture("hook error: (?<g>[^:(]{1,40})").g? // "unnamed") | sub("\\s+$"; "")] += 1
+                  else . end)
+              | .mode = (if (.pending | length) > 0 then "tools" else "model" end)
+            elif $e.k == "c" then .compactions += [{trigger: $e.trigger, pre: $e.pre, post: $e.post, ms: $e.ms}]
+            elif $e.k == "h" then .stopHookRuns += 1
+            else . end
+        end)
+    | . as $r
+    | [$r.call | to_entries[] | select($r.ok[.key] == true) | .value] as $done
+    | [$r.usage[] | .ctx | n] as $context
+    | ($r.gaps | sort) as $gaps
+    | {session: $session, events: ($all | length), versions: ($r.versions | keys),
+       from: ($all[0].t | iso), to: ($all[-1].t | iso),
+       seconds: ($r.s + {wall: ($all[-1].t - $all[0].t)}),
+       prompts: $r.prompts, decisions: $r.decisions, clicks: $r.clicks, denials: $r.denials,
+       stopHookRuns: $r.stopHookRuns, compactions: $r.compactions,
+       startMs: (if ($gaps | length) == 0 then null
+                 else $gaps | {calls: length, median: (.[length / 2 | floor] * 1000 | round), p90: (.[length * 0.9 | floor] * 1000 | round)} end),
+       context: {calls: ($context | length), peak: ($context | max)},
+       tokens: (if ($r.usage | length) == 0 then null
+                else {input: ([$r.usage[].i | n] | add), output: ([$r.usage[].o | n] | add),
+                      cacheRead: ([$r.usage[].cr | n] | add), cacheWrite: ([$r.usage[].cw | n] | add)} end),
+       steps: {edits: ([$done[] | select(.name | IN("Edit", "Write", "MultiEdit", "NotebookEdit"))] | length),
+               commits: ([$done[] | select(.name == "Bash" and (.cmd | ran("commit")))] | length),
+               pushes: ([$done[] | select(.name == "Bash" and (.cmd | ran("push")))] | length),
+               prs: ([$done[] | select(.name == "Bash" and (.cmd | test("(^|[;&|(\\s])gh\\s+pr\\s+create(\\s|$)")))] | length),
+               agents: ([$done[] | select(.name | IN("Agent", "Task"))] | length)}}
+  end
+JQ
+
+# The objects of every session, slurped: one block of text each, and a sum when there are several.
+read -r -d '' TEXT <<'JQ'
+# Text from a transcript or a file name, with every control character escaped.
+def shown: tostring | tojson | .[1:-1];
+def hms: if . == null then "not recorded"
+  else (. + 0.5 | floor) as $s
+  | if $s >= 3600 then "\($s / 3600 | floor)h \(($s % 3600) / 60 | floor)m"
+    elif $s >= 60 then "\($s / 60 | floor)m \($s % 60)s" else "\($s)s" end end;
+def num: if . == null then "not recorded" else tostring end;
+def row($label; $value): "  \($label + " " * 34 | .[0:34])\($value)";
+def times:
+  row("in all"; .wall | hms), row("waiting on the model"; .model | hms), row("waiting on tools and their hooks"; .tools | hms),
+  row("compacting"; .compaction | hms), row("idle before a prompt of Max's"; .idleMax | hms),
+  row("idle before another prompt"; .idleOther | hms), row("closed or restarted in a turn"; .interrupted | hms);
+def clicks: "\(.count) answered by Max" + (if .count == 0 then ""
+  else ", \(.timed) of them timed at \(.waitSeconds | hms) in all" + (if .count > .timed then ", \(.count - .timed) not timed" else "" end) end);
+def block:
+  if .events == 0 then "session \(.session | shown)\n  no entry this script reads: nothing recorded"
+  else
+    "session \(.session | shown)",
+    row("Claude Code"; .versions | if length == 0 then "not recorded" else map(shown) | join(", ") end),
+    row("from, to"; "\(.from), \(.to)"),
+    (.seconds | times),
+    row("compactions"; (.compactions | length | tostring) + " completed"
+      + (.compactions | if length == 0 then ""
+         else ": " + (group_by(.trigger) | map("\(length) \(.[0].trigger // "trigger not recorded" | shown)") | join(", "))
+           + ", largest from \(max_by(.pre // 0) | "\(.pre | num) to \(.post | num)") tokens" end)),
+    row("prompts"; "\(.prompts.max) of Max's, \(.prompts.other) others"),
+    row("permission decisions"; .decisions | if length == 0 then "not recorded" else to_entries | map("\(.value) \(.key | shown)") | join(", ") end),
+    row("permission questions"; .clicks | clicks),
+    row("from a call to its start"; .startMs | if . == null then "not recorded"
+      else "median \(.median) ms, 9 in 10 within \(.p90) ms, over \(.calls) calls nobody was asked about" end),
+    row("calls a hook denied"; .denials | if length == 0 then "0" else to_entries | map("\(.value) \(.key | shown)") | join(", ") end),
+    row("stop hook runs"; .stopHookRuns | tostring),
+    row("context per model call"; if .context.calls == 0 then "not recorded" else "peak \(.context.peak) tokens over \(.context.calls) calls" end),
+    row("tokens"; .tokens | if . == null then "not recorded" else "input \(.input), output \(.output), cache read \(.cacheRead), cache write \(.cacheWrite)" end),
+    row("steps that ran"; .steps | "\(.edits) edits, \(.commits) commits, \(.pushes) pushes, \(.prs) pull requests opened, \(.agents) agents")
+  end;
+def total:
+  map(select(.events > 0)) as $s
+  | "all \($s | length) sessions with entries",
+    ({wall: 0, model: 0, tools: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0}
+     | with_entries(.key as $k | .value = ([$s[].seconds[$k]] | add // 0)) | times),
+    row("compactions"; "\([$s[].compactions | length] | add // 0) completed"),
+    row("prompts"; "\([$s[].prompts.max] | add // 0) of Max's, \([$s[].prompts.other] | add // 0) others"),
+    row("permission questions"; {count: ([$s[].clicks.count] | add // 0), timed: ([$s[].clicks.timed] | add // 0), waitSeconds: ([$s[].clicks.waitSeconds] | add // 0)} | clicks),
+    row("calls a hook denied"; [$s[].denials | add // 0] | add // 0 | tostring),
+    row("stop hook runs"; [$s[].stopHookRuns] | add // 0 | tostring);
+(.[] | block, ""), (if length > 1 then total else empty end)
+JQ
+
+rc=0
+OUT=""
+for file in "$@"; do
+  if [ ! -r "$file" ] || [ -d "$file" ]; then
+    printf 'session-replay: cannot read %s\n' "$(printf '%s' "$file" | jq -Rrs 'tojson | .[1:-1]')" >&2
+    rc=1
+    continue
+  fi
+  name=${file##*/}
+  if one=$(set -o pipefail; jq -cR "$EVENTS" "$file" | jq -cs --arg session "${name%.jsonl}" "$SPLIT"); then
+    OUT="$OUT$one
+"
+  else
+    printf 'session-replay: could not replay %s\n' "$(printf '%s' "$file" | jq -Rrs 'tojson | .[1:-1]')" >&2
+    rc=1
+  fi
+done
+[ -n "$OUT" ] || exit "$rc"
+if [ -n "$JSON" ]; then printf '%s' "$OUT"; else printf '%s' "$OUT" | jq -rs "$TEXT" || rc=1; fi
+exit "$rc"

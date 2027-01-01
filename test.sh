@@ -11,6 +11,8 @@ run bash $P/tests/verify-gate.test.sh
 run bash $P/tests/loop-guard.test.sh
 run bash $P/tests/config-protection.test.sh
 run bash $P/tests/run-records.test.sh
+run bash $P/tests/session-replay.test.sh
+run bash $P/tests/hook-bench.test.sh
 run bash $P/tests/cleanup-containers.test.sh
 run bash $P/tests/tree-snapshot.test.sh
 run bash $P/tests/own-send-back.test.sh

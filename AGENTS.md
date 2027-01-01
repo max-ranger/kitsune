@@ -20,6 +20,8 @@ bash claude/plugins/kitsune/tests/verify-gate.test.sh
 bash claude/plugins/kitsune/tests/loop-guard.test.sh     # a subagent's repeated call with the same result
 bash claude/plugins/kitsune/tests/config-protection.test.sh
 bash claude/plugins/kitsune/tests/run-records.test.sh     # the run records and the warning for a muted hook event
+bash claude/plugins/kitsune/tests/session-replay.test.sh # the replay of a session transcript, against one written by hand
+bash claude/plugins/kitsune/tests/hook-bench.test.sh    # the hook benchmark times the hooks of an ordinary call and leaves nothing behind
 bash claude/plugins/kitsune/tests/cleanup-containers.test.sh # the container cleanup after a merge, against a stub docker
 bash claude/plugins/kitsune/tests/tree-snapshot.test.sh # the working tree's id for a fix check, against throwaway repos
 bash claude/plugins/kitsune/tests/own-send-back.test.sh # the script that rewrites the open findings of a pull request, against a stub gh, and the text that wires the pipeline's own send-back into the skill, the shipper and the docs
@@ -31,6 +33,8 @@ bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the 
 bash claude/plugins/kitsune/tests/catalogue.test.sh     # the catalogue, and the frontmatter of every skill and agent under a strict YAML reader, which needs ruby
 bash claude/plugins/kitsune/scripts/catalogue.sh --check # the committed catalogue matches the skills and agents
 bash claude/plugins/kitsune/scripts/router-eval.sh       # by hand, not in test.sh: the router's picks for its fixture prompts, one Haiku call each
+bash claude/plugins/kitsune/scripts/session-replay.sh ~/.claude/projects/<project>/<session id>.jsonl   # by hand: where a session's time went (model, tools and hooks, compaction, the wait for Max), its permission questions, compactions and tokens
+bash claude/plugins/kitsune/scripts/hook-bench.sh        # by hand: the time the hooks hold an ordinary Bash, Edit and Read call, each hook alone and all at once
 bash bootstrap/install.sh --dry-run                      # what the machine setup would change, changes nothing
 claude plugin validate claude/plugins/kitsune
 claude plugin validate .
