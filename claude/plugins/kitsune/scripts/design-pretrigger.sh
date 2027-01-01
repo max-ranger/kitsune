@@ -21,5 +21,5 @@ NUDGE="$MK_DIR/design-nudged-$MK_SESSION"
 touch "$NUDGE"
 
 jq -nc --arg f "$(basename "$FILE")" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",
-  permissionDecisionReason:("Design check (once per session): " + $f + " is a UI file. If this change touches layout, spacing, color, motion, states or component UX, run the emil-design-eng skill (interaction polish) or impeccable (audit/refine) FIRST and let it shape the change, then redo the edit. If it is only logic, wiring or copy, redo the edit as is; this check will not fire again this session.")}}'
+  permissionDecisionReason:("Design check (once per session): " + $f + " is a UI file. If this change touches layout, spacing, color, motion, states or component UX, run the emil-design-eng skill (interaction polish) or impeccable (audit/refine) first and let it shape the change, then redo the edit. If it is only logic, wiring or copy, redo the edit as is; this check will not fire again this session.")}}'
 exit 0

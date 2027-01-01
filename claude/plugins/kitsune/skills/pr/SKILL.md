@@ -168,7 +168,7 @@ Report the PR URL to the user.
 
 **Neither CLI is available for this remote's host:**
 
-Save the body to a file in the current working directory. Since the body no longer contains the title, put the title on the first line as an `# H1` in the saved file (so the file is self-describing), then report:
+Save the body to a file in the current working directory. The body does not contain the title, so put the title on the first line as an `# H1` in the saved file (so the file is self-describing), then report:
 ```
 PR description saved to pr-<ticket-or-slug>.md
 <gh|az> CLI not found — install it to create the PR directly, or paste the title + description manually.
