@@ -170,7 +170,7 @@ echo "$C" | grep -qE 'chmod[[:space:]]+(-R[[:space:]]+)?777' && ask "chmod 777 g
 
 # ── Containers without a name (ask first) ──
 # Loose text matches like the git asks above, per command segment. A container a session starts is named
-# <project>-<reason or branch slug> (rules/git.md), so the merge cleanup finds it by name: --name on docker run,
+# <project>-<reason or branch slug> (rules/git.md), so nobody has to guess what it is. The merge cleanup goes by the compose project or the kitsune.cleanup label: --name on docker run,
 # -p or --project-name before the subcommand on docker compose, or name: in a compose file the segment names
 # (-f, any of them) or the default one in its directory. SEGDIR follows a `cd <dir>` segment earlier in the command.
 compose_named() {
@@ -193,7 +193,7 @@ while IFS= read -r seg; do
   case $d in '') ;; /*) SEGDIR=$d ;; *) SEGDIR="$SEGDIR/$d" ;; esac
   if echo "$seg" | grep -qE '(^|[[:space:]])docker[[:space:]]+(container[[:space:]]+)?run([[:space:]]|$)' \
      && ! echo "$seg" | grep -qE -- '--name([[:space:]=]|$)'; then
-    ask "docker run without --name gets a made-up name nobody can clean up by. Name it <project>-<reason or branch slug> (rules/git.md). Run it unnamed anyway?"
+    ask "docker run without --name gets a made-up name nobody can clean up by. Name it <project>-<reason or branch slug>, and for one branch add --label kitsune.cleanup=<project>-<branch slug> (rules/git.md). Run it unnamed anyway?"
   fi
   if echo "$seg" | grep -qE '(^|[[:space:]])docker([[:space:]]+compose|-compose)[[:space:]]+([^[:space:]].*[[:space:]]+)?(up|run)([[:space:]]|$)'; then
     opts=${seg%% up*}; opts=${opts%% run*}             # the global options, before the subcommand
