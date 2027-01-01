@@ -40,7 +40,7 @@ printf 'node_modules/\n' > "$A/.gitignore"; echo '{"name":"a"}' > "$A/package.js
 echo 'export default {}' > "$A/config.js"; echo a > "$A/README.md"; echo k > "$A/id.pem"
 git -C "$A" add -A && git -C "$A" commit -qm init && rm "$A/id.pem"
 mkdir -p "$A/sub" "$A/node_modules/.bin"
-printf '#!/bin/sh\nexit 1\n' > "$A/node_modules/.bin/eslint"; chmod +x "$A/node_modules/.bin/eslint"
+printf '#!/bin/sh\nn=0; while [ "$n" -lt "${ESLINT_STUB_LINES:-0}" ]; do n=$((n + 1)); echo "lint $n"; done\nexit 1\n' > "$A/node_modules/.bin/eslint"; chmod +x "$A/node_modules/.bin/eslint"
 printf 'export const aws = "%s%s"\n' AKIA ABCDEFGHIJKLMNOP >> "$A/config.js"
 printf 'export const t = "%s%s"\n' ghp_ abcdefghijklmnopqrstuvwxyz0123 > "$A/new.js"
 echo 'SECRET=1' > "$A/.env"; : > "$A/.DS_Store"; echo 'export const a = 1' > "$A/app.ts"
@@ -632,15 +632,15 @@ ran_in "D: commit -am, tests fail" "$D/backend"
 reason_has "D: reason names folder and test" "$D" "git commit -am x" "dotnet test failed in backend:" "Failed Probe_fails" 'C:\Dev\tests\X.cs(3,1)'
 # The reason keeps the last 40 lines of an output. Over 40, a line above them says how many were
 # left out: here 50 lines of filler, the failed test and the error line, without the stack frame.
-reason_lacks "D: a short output is not called cut" "$D" "git commit -am x" "lines are left out"
+reason_lacks "D: a short output is not called cut" "$D" "git commit -am x" "left out:"
 export DOTNET_STUB_LINES=50
-reason_has "D: a long output says what was left out" "$D" "git commit -am x" '[the first 12 of 52 lines are left out]' "filler 13" "Failed Probe_fails"
+reason_has "D: a long output says what was left out" "$D" "git commit -am x" '[left out: the first 12 of 52 lines]' "filler 13" "Failed Probe_fails"
 reason_lacks "D: a long output loses its first lines" "$D" "git commit -am x" "filler 12"
 # At the limit: 38 lines of filler make 40 lines, which is whole, and one more makes 41.
 export DOTNET_STUB_LINES=38
-reason_lacks "D: 40 lines are not called cut" "$D" "git commit -am x" "lines are left out"
+reason_lacks "D: 40 lines are not called cut" "$D" "git commit -am x" "left out:"
 export DOTNET_STUB_LINES=39
-reason_has "D: 41 lines lose the first one" "$D" "git commit -am x" '[the first 1 of 41 lines are left out]' "filler 2"
+reason_has "D: 41 lines lose the first one" "$D" "git commit -am x" '[left out: the first 1 of 41 lines]' "filler 2"
 unset DOTNET_STUB_LINES
 echo 'class T { int b; }' > "$D/tools/T.cs"
 expect "D: two solution folders"            "$D" "git commit -am x"                        - - - - deny
@@ -661,6 +661,12 @@ export DOTNET_STUB_EXIT=0
 expect "D: commit -am, tests pass"          "$D" "git commit -am x"                        - - - - allow
 ran_in "D: commit -am, tests pass" "$D/backend"
 unset DOTNET_STUB_EXIT; PATH=$OLD_PATH
+
+# The same line above a long eslint output: A's eslint prints $ESLINT_STUB_LINES lines and fails.
+export ESLINT_STUB_LINES=45
+reason_has "A: a long eslint output says what was left out" "$A" "git commit -am x" "eslint failed:" '[left out: the first 5 of 45 lines]' "lint 6"
+reason_lacks "A: a long eslint output loses its first lines" "$A" "git commit -am x" "lint 5"
+unset ESLINT_STUB_LINES
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
