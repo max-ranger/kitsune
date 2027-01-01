@@ -123,6 +123,36 @@ has "text: the question row" "1 answered by Max, 1 of them timed at 30s in all"
 has "text: the compaction row" "1 completed: 1 auto, largest from 3000 to 500 tokens"
 case $TEXT in *"all "*" sessions"*) bad "one transcript prints no sum" "$TEXT" ;; *) ok ;; esac
 
+# Two questions open at once: the time both waited counts once, and no earlier tool time is taken for it.
+#    0  Max's prompt
+#    1  call A, a long test run (m1)              model 1
+#   31  result A, allowed by config               tools 30
+#   32  calls B and C in one answer (m2)          model 1
+#   42  B starts, Max answered it after 10 s      asked 10
+#   43  result B, while C still waits             asked 1
+#   47  C starts, Max answered it after 15 s      asked 4      15 s in all, not 10 + 15
+#   48  result C                                  tools 1
+#   49  answer, end of turn (m3)                  model 1
+MAX=',"permissionDecision":{"decision":"accept","source":"user_temporary"}'
+{
+  prompt 2027-01-01T10:00:00.000Z "$HUMAN" '"run it"'
+  a 2027-01-01T10:00:01.000Z m1 tool_use "$(use toolu_a Bash '{"command":"npm test"}')" "$(u 1 1 100 0)"
+  res 2027-01-01T10:00:31.000Z toolu_a ',"permissionDecision":{"decision":"accept","source":"config"}' ',"content":"ok"'
+  a 2027-01-01T10:00:32.000Z m2 tool_use "$(use toolu_b Bash '{"command":"gh pr view"}')" "$(u 1 1 200 0)"
+  a 2027-01-01T10:00:32.000Z m2 tool_use "$(use toolu_c Bash '{"command":"gh pr checks"}')" "$(u 1 1 200 0)"
+  started 2027-01-01T10:00:42.000Z toolu_b
+  res 2027-01-01T10:00:43.000Z toolu_b "$MAX" ',"content":"ok"'
+  started 2027-01-01T10:00:47.000Z toolu_c
+  res 2027-01-01T10:00:48.000Z toolu_c "$MAX" ',"content":"ok"'
+  a 2027-01-01T10:00:49.000Z m3 end_turn '{"type":"text","text":"done"}' "$(u 1 1 300 0)"
+} > "$T/overlap.jsonl"
+J=$(bash "$REPLAY" --json "$T/overlap.jsonl")
+is "two waits that overlap count once" 15 "$(r1 .seconds.asked)"
+is "the tool time before the questions stays tool time" 31 "$(r1 .seconds.tools)"
+is "model seconds next to two questions" 3 "$(r1 .seconds.model)"
+is "the parts still add up" 49 "$(r1 '(.seconds | .model + .tools + .asked + .compaction + .idleMax + .idleOther + .interrupted)')"
+is "both questions are counted and timed, their time once" "2 2 15" "$(f '"\(.clicks.count) \(.clicks.timed) \(.clicks.waitSeconds | round)"')"
+
 # A transcript without the fields says so. It never prints a 0 for what it does not know.
 printf '{"type":"user","timestamp":"2027-01-01T10:00:00.000Z","origin":{"kind":"human"},"message":{"content":"hello"}}\n' > "$T/bare.jsonl"
 printf '{"type":"assistant","timestamp":"2027-01-01T10:00:02.000Z","message":{"content":[{"type":"text","text":"hi"}]}}\n' >> "$T/bare.jsonl"

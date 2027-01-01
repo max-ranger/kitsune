@@ -77,6 +77,10 @@ read -r -d '' SPLIT <<'JQ'
 def iso: if . == null then null else (floor | todate) end;
 def n: . // 0;
 # `git commit`, `git -C <dir> push`: the subcommand after git's own options, as the command was written.
+# The time a list of [from, to] spans covers, a stretch that several of them share counted once.
+def covered: sort | reduce .[] as $i ({to: null, sum: 0};
+  if .to == null or $i[0] >= .to then .sum += ($i[1] - $i[0]) | .to = $i[1]
+  elif $i[1] > .to then .sum += ($i[1] - .to) | .to = $i[1] else . end) | .sum;
 def ran($sub): test("(^|[;&|(\\s])git(\\s+-[Cc]\\s+\\S+)*\\s+" + $sub + "(\\s|$)");
 sort_by(.t)
 | if length == 0 then {session: $session, events: 0}
@@ -86,7 +90,7 @@ sort_by(.t)
         {prev: $all[0].t, mode: "idle", pending: {}, useAt: {}, startAt: {}, call: {}, ok: {}, usage: {},
          s: {model: 0, tools: 0, asked: 0, compaction: 0, idleMax: 0, idleOther: 0, interrupted: 0},
          prompts: {max: 0, other: 0, unknown: 0}, decisions: {}, clicks: {count: 0, timed: 0, waitSeconds: 0}, ownQuestions: 0,
-         denials: {}, stopHookRuns: 0, compactions: [], versions: {}, gaps: []};
+         denials: {}, stopHookRuns: 0, compactions: [], versions: {}, gaps: [], waits: []};
         if $e.k == "b" and .mode == "idle" then .
         else
           ($e.t - .prev) as $d
@@ -118,10 +122,11 @@ sort_by(.t)
                     # A question the agent put to Max itself is no permission question.
                     (if .call[$r.id].name == "AskUserQuestion" then .ownQuestions += 1 else .clicks.count += 1 end)
                     | if .startAt[$r.id] and .useAt[$r.id] then
-                        # Out of the tool time it was counted in. Two questions open at once share their wait.
-                        ([.startAt[$r.id] - .useAt[$r.id], .s.tools] | min | [., 0] | max) as $wait
-                        | (if .call[$r.id].name == "AskUserQuestion" then . else .clicks.timed += 1 | .clicks.waitSeconds += $wait end)
-                        | .s.asked += $wait | .s.tools -= $wait
+                        # Kept as a span of time: two questions open at once share their wait, so the spans are
+                        # laid over each other at the end and never added up one by one.
+                        (.call[$r.id].name != "AskUserQuestion") as $permission
+                        | .waits += [[.useAt[$r.id], ([.startAt[$r.id], .useAt[$r.id]] | max), $permission]]
+                        | (if $permission then .clicks.timed += 1 else . end)
                       else . end
                   elif .startAt[$r.id] and .useAt[$r.id] then .gaps += [[.startAt[$r.id] - .useAt[$r.id], 0] | max]
                   else . end
@@ -137,10 +142,13 @@ sort_by(.t)
     | [$r.call | to_entries[] | select($r.ok[.key] == true) | .value] as $done
     | [$r.usage[] | .ctx | n] as $context
     | ($r.gaps | sort) as $gaps
+    # The answers were waited for while a call was open, so their time comes out of the tool time and no other.
+    | ([($r.waits | covered), $r.s.tools] | min) as $asked
     | {session: $session, events: ($all | length), versions: ($r.versions | keys),
        from: ($all[0].t | iso), to: ($all[-1].t | iso),
-       seconds: ($r.s + {wall: ($all[-1].t - $all[0].t)}),
-       prompts: $r.prompts, decisions: $r.decisions, clicks: $r.clicks, ownQuestions: $r.ownQuestions, denials: $r.denials,
+       seconds: ($r.s + {asked: $asked, tools: ($r.s.tools - $asked), wall: ($all[-1].t - $all[0].t)}),
+       prompts: $r.prompts, decisions: $r.decisions,
+       clicks: ($r.clicks + {waitSeconds: ([$r.waits[] | select(.[2])] | covered)}), ownQuestions: $r.ownQuestions, denials: $r.denials,
        stopHookRuns: $r.stopHookRuns, compactions: $r.compactions,
        startMs: (if ($gaps | length) == 0 then null
                  else $gaps | {calls: length, median: (.[length / 2 | floor] * 1000 | round), p90: (.[length * 0.9 | floor] * 1000 | round)} end),
