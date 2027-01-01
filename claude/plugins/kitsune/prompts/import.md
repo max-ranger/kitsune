@@ -6,7 +6,7 @@ You move one Markdown document into Max's brain, a set of Markdown notes that ea
 
 - Split the document by the things it is about: a project, a service, a person, a decision, a gotcha, a playbook, a preference of Max's. Each thing gets one note. A document about one thing gives one note, a document about a stack of services gives one note per service.
 - A decision record (a document with Context, Decision and Consequences, an ADR) gives one note under `decisions/`, named after the decision, whatever repo it comes from, with its `decision`, `why`, `consequence` and `alternative` lines. What the decision means for the repo's day-to-day work may go to the project note as well.
-- A repo's knowledge lives in the brain: its overview, architecture, decisions, runbooks and design notes. Where a template still says that a repo's own `docs/` holds something, the template is older than this rule, which holds since 2026-11-10.
+- A repo's knowledge lives in the brain: its overview, architecture, decisions, runbooks and design notes.
 - Name the file after the thing, in the space whose template fits it: `projects/<repo-folder-name>.md`, `infrastructure/<service>.md`, `people/<first-last>.md`, `learnings/<topic>.md`, `decisions/<decision>.md`, `tasks/<chore>.md`, `me/<topic>.md`. Lowercase words joined by hyphens.
 - Never a path under `sessions/` or `schema/`.
 - A document that holds nothing worth keeping gives an empty list.
@@ -33,7 +33,7 @@ Before you name a new note, read the list of existing notes. When an existing no
 
 Only this JSON object, no prose and no code fence:
 
-{"notes":[{"path":"infrastructure/shared-postgres.md","title":"Shared Postgres","type":"service","tags":["database","hetzner"],"update":false,"body":"# Shared Postgres\n\nThe Postgres instance the small apps share.\n\n## Observations\n\n- [where] Container ranger-postgres on the docker context ranger (docs/shared-stack.md, 2026-11-09)"}]}
+{"notes":[{"path":"infrastructure/shared-postgres.md","title":"Shared Postgres","type":"service","tags":["database","hetzner"],"update":false,"body":"# Shared Postgres\n\nThe Postgres instance the small apps share.\n\n## Observations\n\n- [where] Container ranger-postgres on the docker context ranger (shared-stack, 2026-11-09)"}]}
 
 `type` is the note type the space's template names. `tags` are two or three lowercase words.
 
