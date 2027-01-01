@@ -169,6 +169,70 @@ has "a prompt without an origin is not counted as another's" "1 of Max's, 0 othe
 TEXT=$(bash "$REPLAY" "$T/empty.jsonl"); is "exit code for an empty transcript" 0 $?
 has "an empty transcript" "nothing recorded"
 
+# A forked session: its file starts with copies of the entries it came from, each still naming the session
+# that wrote it. Given both transcripts, each entry counts once, in the order they are given or the other,
+# and each permission question names who asked.
+#   first.jsonl, seconds after 11:00:00
+#      0    Max's prompt
+#      2    call X, git reset (m1)                        model 2
+#      2.5  the security gate asked about call X          a call is open from 2 to 13: 11 s
+#     12    call X starts, Max answered after 10 s        asked 10, of those 11 s
+#     13    result X, allowed by Max                      tools 1, the rest
+#     15    answer, end of turn (m2)                      model 2
+#   fork.jsonl: the six entries above again, then
+#    100    Max's prompt                                  idle before Max 85, when the fork is read alone
+#    103    call Y, a new session (m3)                    model 3
+#    108    call Y starts, Max answered after 5 s         asked 5
+#    109    result Y, allowed by Max, the app's rule      tools 1
+#    110    answer, end of turn (m4)                      model 1
+# Read together: model 4 and 4, asked 10 and 5, tools 1 and 1. The fork's block starts at its first own entry.
+FIRST=',"sessionId":"first"'; FORK=',"sessionId":"fork"'
+ASK='{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"DANGER: reset\\rhard. Confirm?\"}}\n'
+{
+  prompt 2027-01-01T11:00:00.000Z "$HUMAN$FIRST" '"undo it"'
+  printf '{"type":"assistant","timestamp":"2027-01-01T11:00:02.000Z","sessionId":"first","isSidechain":false,"message":{"id":"m1","stop_reason":"tool_use","content":[%s],"usage":%s}}\n' "$(use toolu_x Bash '{"command":"git reset --hard"}')" "$(u 1 1 100 0)"
+  printf '{"type":"attachment","timestamp":"2027-01-01T11:00:02.500Z","sessionId":"first","attachment":{"type":"hook_success","hookEvent":"PreToolUse","hookName":"PreToolUse:Bash","command":"SecurityGate","toolUseID":"toolu_x","stdout":"%s"}}\n' "$ASK"
+  printf '{"type":"call-started","timestamp":"2027-01-01T11:00:12.000Z","sessionId":"first","toolUseId":"toolu_x","name":"Bash"}\n'
+  res 2027-01-01T11:00:13.000Z toolu_x "$MAX$FIRST" ',"content":"ok"'
+  printf '{"type":"assistant","timestamp":"2027-01-01T11:00:15.000Z","sessionId":"first","isSidechain":false,"message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"done"}],"usage":%s}}\n' "$(u 1 1 200 0)"
+} > "$T/first.jsonl"
+{
+  cat "$T/first.jsonl"
+  prompt 2027-01-01T11:01:40.000Z "$HUMAN$FORK" '"and the rest in a session of its own"'
+  printf '{"type":"assistant","timestamp":"2027-01-01T11:01:43.000Z","sessionId":"fork","isSidechain":false,"message":{"id":"m3","stop_reason":"tool_use","content":[%s],"usage":%s}}\n' "$(use toolu_y mcp__ccd_session__start_session '{"title":"the rest"}')" "$(u 1 1 300 0)"
+  printf '{"type":"call-started","timestamp":"2027-01-01T11:01:48.000Z","sessionId":"fork","toolUseId":"toolu_y","name":"mcp__ccd_session__start_session"}\n'
+  res 2027-01-01T11:01:49.000Z toolu_y ',"permissionDecision":{"decision":"accept","source":"user_temporary","reasonCode":"rule:mcpServerPolicy"}'"$FORK" ',"content":"started"'
+  printf '{"type":"assistant","timestamp":"2027-01-01T11:01:50.000Z","sessionId":"fork","isSidechain":false,"message":{"id":"m4","stop_reason":"end_turn","content":[{"type":"text","text":"started"}],"usage":%s}}\n' "$(u 1 1 400 0)"
+} > "$T/fork.jsonl"
+J=$(bash "$REPLAY" --json "$T/fork.jsonl")
+is "the fork read alone holds the whole conversation" "8 85" "$(f '"\(.seconds.model | round) \(.seconds.idleMax | round)"')"
+is "the fork read alone counts both questions" 2 "$(f .clicks.count)"
+J=$(bash "$REPLAY" --json "$T/first.jsonl" "$T/fork.jsonl")
+f2() { printf '%s' "$J" | jq -rs "$1"; }
+is "read together, the first transcript's times" "4 10 1" "$(f2 '.[0].seconds | "\(.model | round) \(.asked | round) \(.tools | round)"')"
+is "read together, the fork counts only its own entries" "4 5 1 0" "$(f2 '.[1].seconds | "\(.model | round) \(.asked | round) \(.tools | round) \(.idleMax | round)"')"
+is "the fork's block starts at its first own entry" "2027-01-01T11:01:40Z" "$(f2 '.[1].from')"
+is "each question is counted once" "1 1" "$(f2 '"\(.[0].clicks.count) \(.[1].clicks.count)"')"
+is "tokens of a copied model call are counted once" "2 2" "$(f2 '"\(.[0].tokens.input) \(.[1].tokens.input)"')"
+is "a hook that asked is named with its reason" '{"SecurityGate: DANGER: reset\rhard. Confirm?":1}' "$(f2 '.[0].causes | tojson')"
+is "a question the app's own rule asked" '{"a rule of the app for this tool":1}' "$(f2 '.[1].causes | tojson')"
+TEXT=$(bash "$REPLAY" "$T/first.jsonl" "$T/fork.jsonl")
+has "text: who asked, a control character in the reason escaped" '    asked by                        1  SecurityGate: DANGER: reset\rhard. Confirm?'
+# The sum alone, which is the text after its heading: the fork's own block would match these rows too.
+TEXT=${TEXT##*all 2 sessions with entries}
+has "the sum counts the model time once" "  waiting on the model              8s"
+has "the sum counts the questions once" "2 answered by Max, 2 of them timed at 15s in all"
+has "the sum names who asked, a hook" '    asked by                        1  SecurityGate: DANGER: reset\rhard. Confirm?'
+has "the sum names who asked, the app's rule" "    asked by                        1  a rule of the app for this tool"
+J=$(bash "$REPLAY" --json "$T/fork.jsonl" "$T/first.jsonl")
+is "the fork given first: the same times for each session" "fork 4 5 1, first 4 10 1" \
+  "$(f2 'map("\(.session) \(.seconds | "\(.model | round) \(.asked | round) \(.tools | round)")") | join(", ")')"
+mkdir "$T/away"; cp "$T/fork.jsonl" "$T/away/fork.jsonl"
+J=$(bash "$REPLAY" --json "$T/away/first.jsonl" "$T/away/fork.jsonl" 2>/dev/null)
+is "a source that cannot be read: its copies still count in the fork" "8 2" "$(f '"\(.seconds.model | round) \(.clicks.count)"')"
+J=$(bash "$REPLAY" --json "$T/one.jsonl")
+is "a question nothing in the transcript explains" '{"not recorded":1}' "$(f '.causes | tojson')"
+
 # Several transcripts: each its block, then the sum. One that cannot be read fails the run and the rest still print.
 TEXT=$(bash "$REPLAY" "$T/one.jsonl" "$T/bare.jsonl" "$T/empty.jsonl" 2>/dev/null); is "exit code for three readable transcripts" 0 $?
 has "the sum names the sessions with entries" "all 2 sessions with entries"
