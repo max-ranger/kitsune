@@ -227,6 +227,11 @@ has "the sum names who asked, the app's rule" "    asked by                     
 J=$(bash "$REPLAY" --json "$T/fork.jsonl" "$T/first.jsonl")
 is "the fork given first: the same times for each session" "fork 4 5 1, first 4 10 1" \
   "$(f2 'map("\(.session) \(.seconds | "\(.model | round) \(.asked | round) \(.tools | round)")") | join(", ")')"
+cp "$T/first.jsonl" "$T/copy.jsonl"
+TEXT=$(bash "$REPLAY" "$T/first.jsonl" "$T/copy.jsonl")
+has "a transcript of copies alone says so" "session copy
+  only copies of entries from another transcript of this run: counted there"
+has "a transcript of copies alone is no session with entries in the sum" "all 1 sessions with entries"
 mkdir "$T/away"; cp "$T/fork.jsonl" "$T/away/fork.jsonl"
 J=$(bash "$REPLAY" --json "$T/away/first.jsonl" "$T/away/fork.jsonl" 2>/dev/null)
 is "a source that cannot be read: its copies still count in the fork" "8 2" "$(f '"\(.seconds.model | round) \(.clicks.count)"')"
