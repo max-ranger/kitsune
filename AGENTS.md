@@ -32,7 +32,6 @@ bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
 bash claude/plugins/kitsune/tests/catalogue.test.sh     # the catalogue, and the frontmatter of every skill and agent under a strict YAML reader, which needs ruby
 bash claude/plugins/kitsune/scripts/catalogue.sh --check # the committed catalogue matches the skills and agents
-bash claude/plugins/kitsune/scripts/router-eval.sh       # by hand, not in test.sh: the router's picks for its fixture prompts, one Haiku call each
 bash claude/plugins/kitsune/scripts/session-replay.sh ~/.claude/projects/<project>/<session id>.jsonl   # by hand: where a session's time went (model, tools and hooks, compaction, the wait for Max), its permission questions, compactions and tokens
 bash claude/plugins/kitsune/scripts/hook-bench.sh        # by hand: the time the hooks hold an ordinary Bash, Edit and Read call, each hook alone and all at once
 bash bootstrap/install.sh --dry-run                      # what the machine setup would change, changes nothing

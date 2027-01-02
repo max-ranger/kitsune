@@ -77,8 +77,8 @@ done < <(ls -t "$BRAIN_DIR"/me/*.md 2>/dev/null)
 [ "${#ME}" -gt 2800 ] && ME="${ME:0:2800}..."
 TEXT+="$ME"
 
-# A run of failed nested model calls (usage.log, one line per call): the router and the retain
-# fail open, so nothing else says that they stopped working. One line, when the newest three or
+# A run of failed nested model calls (usage.log, one line per call): the retain
+# fails open, so nothing else says that it stopped working. One line, when the newest three or
 # more calls of a model all failed: the count, the time of the last one, its cause class and, for
 # an authentication failure, the fix. It reads the newest 200 lines, so a run that fills them is
 # "at least" that long. A run whose last call is over a day old is left out: a model that is no
@@ -104,7 +104,7 @@ ALERT=$(tail -n 200 "$BRAIN_STATE/usage.log" 2>/dev/null | jq -Rrn '
                elif $l.cause == "other" then "an error other than authentication or the time bound"
                else "not recorded" end) + ".")}]
   | .[:4] | select(length > 0)
-  | "⚠️ Kitsune brain: nested model calls keep failing, and a hook whose call fails does nothing (haiku is the router, sonnet the retain). "
+  | "⚠️ Kitsune brain: nested model calls keep failing, and a hook whose call fails does nothing (sonnet runs the retain). "
     + (map(.text) | join(" "))
     + (if any(.[]; .auth) then " Fix for the authentication failure, unless Max signed in after that time: he runs `claude auth login` in a terminal." else "" end)
     + " Nothing else tells Max, so say this in your first answer."' 2>/dev/null | tr -d '\r')

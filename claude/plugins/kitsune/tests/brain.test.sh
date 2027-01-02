@@ -18,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset KITSUNE_INNER CLAUDE_PLUGIN_ROOT KITSUNE_BM KITSUNE_BRAIN_DB KITSUNE_ROUTER
+unset KITSUNE_INNER CLAUDE_PLUGIN_ROOT KITSUNE_BM KITSUNE_BRAIN_DB
 REAL_HOME=$HOME
 export PATH="$T/bin:$HOME/.local/bin:$PATH"
 export BASIC_MEMORY_CONFIG_DIR="$T/bmcfg" KITSUNE_BRAIN="$T/brain"
@@ -39,7 +39,7 @@ lim() { if [ -n "$WIN" ]; then echo "$2"; else echo "$1"; fi; }   # lim <mac ms>
 skip_win() { [ -n "$WIN" ] || return 1; SKIPPED=$((${SKIPPED:-0} + 1)); echo "SKIP  $1 (Windows: $2)"; }
 
 # The fake claude: call n writes argv.n (one argument per line), prompt.n and env.n, then
-# answers with extract.json, triage.json, router.json, import-shipped.txt, import-<document name>.json
+# answers with extract.json, triage.json, import-shipped.txt, import-<document name>.json
 # or default.json by the prompt's first line.
 # FAKE_SLEEP makes it hang past a bound, FAKE_FAIL makes it answer with an authentication error,
 # FAKE_EXIT makes it end with that exit code after its answer.
@@ -64,7 +64,6 @@ fi
 case $prompt in
   "# Retain: extract"*) f=$FAKE/extract.json ;;
   "# Retain: triage"*) f=$FAKE/triage.json ;;
-  "# Router"*) f=$FAKE/router.json ;;
   "# Import a shipped feature"*) f=$FAKE/import-shipped.txt ;;
   "# Import"*) src=$(printf '%s\n' "$prompt" | sed -n 's/^Source file: //p' | head -1); f=$FAKE/import-$(basename "$src" .md).json ;;
   *) f=$FAKE/default.json ;;
@@ -552,95 +551,14 @@ pnote people/wibblon.md "Trondak" "Unrelated plain text."
 FILE_Q='trondak wibblon kraddle wumpet frobian glorpish'
 ok "F2 a note with one prompt word in its title and another in its file name is kept below the share" "unit brain_search_fast '$FILE_Q' 6 floor | grep -qF 'people/wibblon.md'"
 
-# ── R20: the router ──
-LONG='poke holes in my plan to move the shared database to a new host this week'
-router_said() { printf '%s' "$CTX" | grep -c '<kitsune_router>'; }
-answer() { jq -nc --arg s "$1" --arg w "$2" --argjson c "$3" '{skill:$s,why:$w,confidence:$c}' > "$FAKE/router.json"; }
-answer kitsune:grill "the prompt asks to stress-test a plan" 0.9
-C0=$(calls); T0=$(now_ms)
-hook brain-prompt.sh "$(prompt_in rt1 "$LONG")"
-T1=$(now_ms); N=$(calls)
-ok "R20 a twelve-word prompt calls the model once" "[ $RC -eq 0 ] && [ $N -eq $((C0 + 1)) ]"
-ok "R17 R20 the router runs on haiku" "grep -A1 -x -- --model '$FAKE/argv.$N' | grep -qx haiku"
-ok "R20 the model gets the catalogue" "grep -qF '| \`kitsune:feature\` | skill | yes |' '$FAKE/prompt.$N' && grep -qF '| \`impeccable:impeccable\` |' '$FAKE/prompt.$N'"
-ok "R20 the model gets the prompt" "grep -qF '$LONG' '$FAKE/prompt.$N'"
-ok "R20 the line is injected in its wrapper" "printf '%s' \"\$CTX\" | grep -qxF \"<kitsune_router>Kitsune's router read this prompt against the skill catalogue and suggests invoking kitsune:grill first (the prompt asks to stress-test a plan). The user's own words win over this suggestion.</kitsune_router>\""
-ok "R11 R20 the router line is not inside the brain block" "! printf '%s' \"\$CTX\" | awk '/<kitsune_brain>/,/<\\/kitsune_brain>/' | grep -q kitsune_router"
-ok "R20 the hook stays fast with an instant model ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt $(lim 3000 6000) ]"
-hook brain-prompt.sh "$(prompt_in rt2 'why does the supabase pooler break prepared statements when migrations run against it in production')"
-ok "R20 recall and router come as two blocks in one context" "framed \"\$(printf '%s' \"\$CTX\" | sed -n '/<kitsune_brain>/,/<\\/kitsune_brain>/p')\" && printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md' && [ \$(router_said) -eq 1 ] && [ \"\$(printf '%s' \"\$CTX\" | tail -1 | cut -c1-16)\" = '<kitsune_router>' ]"
-answer grill "a bare name" 0.8
-hook brain-prompt.sh "$(prompt_in rt3 "$LONG")"
-ok "R20 a bare skill name is matched to its catalogue name" "printf '%s' \"\$CTX\" | grep -q 'suggests invoking kitsune:grill first (a bare name)'"
-answer kitsune:grill "not sure" 0.5
-hook brain-prompt.sh "$(prompt_in rt4 "$LONG")"
-ok "R20 confidence under 0.7 injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
-answer kitsune:made-up "a guess" 0.95
-hook brain-prompt.sh "$(prompt_in rt5 "$LONG")"
-ok "R20 a skill not in the catalogue injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
-answer kitsune:queue "only Max starts it" 0.95
-hook brain-prompt.sh "$(prompt_in rt6 "$LONG")"
-ok "R20 a skill the model may not invoke injects nothing" "[ \$(router_said) -eq 0 ]"
-answer kitsune:builder "an agent" 0.95
-hook brain-prompt.sh "$(prompt_in rt7 "$LONG")"
-ok "R20 an agent is not suggested as a skill" "[ \$(router_said) -eq 0 ]"
-answer none "no skill fits" 0.9
-hook brain-prompt.sh "$(prompt_in rt8 "$LONG")"
-ok "R20 none injects nothing" "[ \$(router_said) -eq 0 ]"
-echo 'not json at all' > "$FAKE/router.json"
-hook brain-prompt.sh "$(prompt_in rt9 "$LONG")"
-ok "R20 an answer that is not JSON injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
-answer kitsune:grill "the prompt asks to stress-test a plan" 0.9
-C0=$(calls); KITSUNE_ROUTER=off hook brain-prompt.sh "$(prompt_in rt10 "$LONG")"
-ok "R20 KITSUNE_ROUTER=off makes no model call" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ] && [ \$(router_said) -eq 0 ]"
-C0=$(calls); hook brain-prompt.sh "$(prompt_in rt11 'please poke holes in my plan to move the database now')"
-ok "R20 an eleven-word prompt makes no model call" "[ \$(calls) -eq $C0 ]"
-C0=$(calls); hook brain-prompt.sh "$(prompt_in rt12 "/kitsune:grill $LONG")"
-ok "R20 a slash command makes no model call" "[ \$(calls) -eq $C0 ] && [ -z \"\$OUT\" ]"
-T0=$(now_ms); FAKE_SLEEP=30 hook brain-prompt.sh "$(prompt_in rt13 "$LONG")"; T1=$(now_ms)
-ok "R20 a model past the bound injects nothing" "[ $RC -eq 0 ] && [ \$(router_said) -eq 0 ]"
-ok "R20 the hook returns soon after the six-second bound ($((T1 - T0)) ms)" "[ $((T1 - T0)) -lt $(lim 7500 12000) ]"
-ok "R20 the cut is logged" "grep -q 'model haiku: cut at the 6s bound' '$B/.kitsune/brain.log'"
-
-# The router eval (scripts/router-eval.sh): every fixture goes through the same router. The
-# stand-in model names kitsune:grill for every prompt, so of the four fixtures the first is
-# right, the second a false pick, the third right through its second name, the fourth wrong.
-answer kitsune:grill "always the same" 0.9
-printf '# a comment\nkitsune:grill\t%s\nnone\t%s\n\nkitsune:pr|kitsune:grill\t%s\nkitsune:pr\t%s\n' "$LONG" "$LONG" "$LONG" "$LONG" > "$T/router-fix.tsv"
-C0=$(calls); EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null); ERC=$?
-ok "router eval calls the model once per fixture and exits 0" "[ $ERC -eq 0 ] && [ \$(calls) -eq $((C0 + 4)) ]"
-ok "router eval counts right, false pick and wrong" "printf '%s' \"\$EVAL\" | grep -qF '2 of 4 right. False picks (a skill where none was expected): 1. Misses (none where a skill was expected): 0. Wrong skill: 1. Slower than the six seconds of the hook: 0.'"
-ok "router eval prints one line per fixture with its verdict" "[ \$(printf '%s\n' \"\$EVAL\" | grep -cE '^(right|false pick|wrong|miss) ') -eq 4 ] && printf '%s\n' \"\$EVAL\" | grep -qE '^false pick +want none +got kitsune:grill '"
-answer none "nothing fits" 0.9
-EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null)
-ok "router eval counts a miss when the router names no skill" "printf '%s' \"\$EVAL\" | grep -qF '1 of 4 right. False picks (a skill where none was expected): 0. Misses (none where a skill was expected): 3. Wrong skill: 0.'"
-bash "$SCRIPTS/router-eval.sh" "$T/no-such-file.tsv" >/dev/null 2>&1
-ok "router eval without its fixture file exits 1" "[ $? -eq 1 ]"
-# A model that gives no answer the router can read is an error line, not an answer of none:
-# the two fixtures that expect none must not count as right.
-echo 'not json at all' > "$FAKE/router.json"
-EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null); ERC=$?
-ok "router eval counts a call without an answer as an error and keeps it out of the score" "[ \$(printf '%s\n' \"\$EVAL\" | grep -cE '^error +want .* got no answer ') -eq 4 ] && printf '%s' \"\$EVAL\" | grep -qF '0 of 0 right.' && printf '%s' \"\$EVAL\" | grep -qF 'No answer from the model: 4.'"
-ok "router eval exits 1 when no call was answered" "[ $ERC -eq 1 ]"
-# The eval has its own bound, above the hook's six seconds: an answer after seven seconds
-# still counts, and is counted as slower than the hook.
-answer kitsune:grill "slow but right" 0.9
-printf 'kitsune:grill\t%s\n' "$LONG" > "$T/router-one.tsv"
-EVAL=$(FAKE_SLEEP=7 KITSUNE_ROUTER_EVAL_BOUND=10 bash "$SCRIPTS/router-eval.sh" "$T/router-one.tsv" 2>/dev/null); ERC=$?
-ok "router eval waits past the hook's bound and counts the slow call" "[ $ERC -eq 0 ] && printf '%s' \"\$EVAL\" | grep -qF '1 of 1 right.' && printf '%s' \"\$EVAL\" | grep -qF 'Slower than the six seconds of the hook: 1. No answer from the model: 0.'"
-# A broken setup or a broken fixture file must not look like a result.
-EVAL=$(TMPDIR="$T/no-such-dir" bash "$SCRIPTS/router-eval.sh" "$T/router-fix.tsv" 2>/dev/null); ERC=$?
-ok "router eval without a temp folder for the router's input gives only error lines and exits 1" "[ $ERC -eq 1 ] && [ \$(printf '%s\n' \"\$EVAL\" | grep -cE '^error ') -eq 4 ]"
-printf 'kitsune:grill    spaces instead of a tab between the expected name and the prompt of twelve words\n' > "$T/router-bad.tsv"
-C0=$(calls); bash "$SCRIPTS/router-eval.sh" "$T/router-bad.tsv" >/dev/null 2>&1
-ok "router eval with no fixture line exits 1 and calls no model" "[ $? -eq 1 ] && [ \$(calls) -eq $C0 ]"
-printf 'kitsune:grill\t%s\nkitsune:grill\t%s' "$LONG" "$LONG" > "$T/router-nonl.tsv"
-C0=$(calls); EVAL=$(bash "$SCRIPTS/router-eval.sh" "$T/router-nonl.tsv" 2>/dev/null)
-ok "router eval runs a last line that has no newline" "[ \$(calls) -eq $((C0 + 2)) ] && printf '%s' \"\$EVAL\" | grep -qF '2 of 2 right.'"
-answer none "nothing fits" 0.9   # the tests below get no router line, as before this block
-ok "router eval fixtures: every line is one expected name and one prompt of twelve words or more" "[ -z \"\$(awk -F'\t' '!/^#/ && NF && (NF != 2 || split(\$2, a, \" \") < 12)' '$HERE/fixtures/router-eval.tsv')\" ]"
-SKILLS_OK=$(awk -F' [|] ' '$2 == "skill" && $3 == "yes" { n = $1; gsub(/^[|] `|`$/, "", n); print n }' "$HERE/../references/catalogue.md")
-ok "router eval fixtures: every expected name is none or a skill of the catalogue" "[ -z \"\$(grep -v -e '^#' -e '^\$' '$HERE/fixtures/router-eval.tsv' | cut -f1 | tr '|' '\n' | grep -vx none | grep -vxF \"\$SKILLS_OK\")\" ]"
+# ── No router: a prompt starts no nested model call ──
+# The router that read a prompt of twelve words or more on Haiku is gone. A long prompt gets its
+# recall and nothing else, and no claude starts.
+TWELVE='poke holes in my plan to move the shared database to a new host this week'
+C0=$(calls); hook brain-prompt.sh "$(prompt_in rt1 "$TWELVE")"
+ok "a prompt of twelve words or more starts no nested model call" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ]"
+C0=$(calls); hook brain-prompt.sh "$(prompt_in rt2 'why does the supabase pooler break prepared statements when migrations run against it in production')"
+ok "a long prompt still gets its recall, as one block and without a model call" "framed \"\$CTX\" && printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md' && [ \$(calls) -eq $C0 ]"
 
 # ── R9: recall on failure ──
 hook brain-failure.sh "$(jq -nc --arg d "$DEMO" '{session_id:"f1",cwd:$d,hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_input:{command:"ls *.xyz"},error:"zsh: no matches found: *.xyz"}')"
