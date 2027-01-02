@@ -283,6 +283,177 @@ expect "a heredoc whose second line names develop" "$S" "cat > /tmp/f.md <<'EOF'
 run git branch -D feat/x after the merge
 never run git branch -D develop
 EOF"                                                                                       ask - - - -
+# The body of a heredoc with a quoted delimiter that python reads is a script of python's, never a command
+# of the shell's: the text checks leave it out, as the parser does.
+expect "a python edit that mentions branch -D" "$S" "python3 - <<'EOF'
+s = open('a.md').read().replace('git branch -D', 'git update-ref -d')
+EOF"                                                                                       allow - - - -
+expect "a python edit that mentions reset and clean" "$S" "cd /tmp && python3 -I - <<'PY' | tail -3
+text = 'git reset --hard and git clean -fd ask first'
+PY"                                                                                        allow - - - -
+expect "tee <<-\"EOF\" of a file's text"      "$S" "tee notes.md <<-\"EOF\"
+	git reset --hard discards work
+	EOF"                                                                                   ask - - - -
+expect "python <<-\"EOF\" with tabs"          "$S" "python3 - <<-\"EOF\"
+	print('git reset --hard discards work')
+	EOF"                                                                                   allow - - - -
+# Only python as the first word of its command, and only a delimiter written 'WORD' or "WORD".
+expect "env python is not read as python"   "$S" "env python - <<'EOF'
+print('git branch -D main')
+EOF"                                                                                       ask - - - -
+expect "exec -a python3 bash runs bash"     "$S" "exec -a python3 bash <<'EOF'
+git reset --hard
+EOF"                                                                                       ask - - - -
+expect "NAME=value python3 is not read as python" "$S" "PYTHONPATH=x python3 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       ask - - - -
+expect "python in ( ) is not read as python" "$S" "(cd /tmp && python3 - <<'EOF'
+print('git reset --hard')
+EOF
+)"                                                                                         ask - - - -
+expect "python after a pipe is not read as python" "$S" "echo x | python3 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       ask - - - -
+expect "python <<\\EOF counts as not quoted" "$S" "python3 - <<\\EOF
+print('git branch -D main')
+EOF"                                                                                       ask - - - -
+expect "python <<\$'EOF' counts as not quoted" "$S" "python3 - <<\$'EOF'
+print('git branch -D main')
+EOF"                                                                                       ask - - - -
+expect "a quoted fd word does not quote the delimiter" "$S" "python3 - '2'<<EOF
+print('\$(git reset --hard)')
+EOF"                                                                                       ask - - - -
+# What follows the heredoc is read as before.
+expect "a quoted command after a python heredoc" "$S" "python3 - <<'EOF'
+print(1)
+EOF
+ssh host 'git reset --hard'"                                                               ask - - - -
+expect "a real reset after a cat heredoc"   "$S" "cat > /tmp/f.md <<'EOF'
+notes
+EOF
+git reset --hard"                                                                          ask - - - -
+# Every other heredoc is read as before: a delimiter without quotes lets the shell run what stands in \$( ),
+# and any other reader may hand the body to a shell. cat and tee are such readers: what they write can run
+# later in the same command.
+expect "python <<EOF without quotes"        "$S" "python3 - <<EOF
+print('\$(git reset --hard)')
+EOF"                                                                                       ask - - - -
+expect "python <<EOF after a quoted word"   "$S" "python3 'a.py' <<EOF
+print('\$(git reset --hard)')
+EOF"                                                                                       ask - - - -
+expect "ssh host <<'EOF'"                   "$S" "ssh host <<'EOF'
+git reset --hard
+EOF"                                                                                       ask - - - -
+expect "sudo tee <<'EOF'"                   "$S" "sudo tee /etc/motd <<'EOF'
+git branch -D main
+EOF"                                                                                       ask - - - -
+expect "cat <<'EOF' | ssh host"             "$S" "cat <<'EOF' | ssh host sh
+git clean -fd
+EOF"                                                                                       ask - - - -
+expect "a script written and run in one command" "$S" "cat > s.sh <<'EOF' && bash s.sh
+git reset --hard
+EOF"                                                                                       ask - - - -
+expect "( cat <<'EOF' ) | bash"             "$S" "(cat <<'EOF'
+git reset --hard
+EOF
+) | bash"                                                                                  ask - - - -
+expect "two python scripts on one line"     "$S" "python3 - <<'A'; python3 -I - <<'B'
+print('git reset --hard')
+A
+print('git clean -fd')
+B"                                                                                         allow - - - -
+# Only the words \`python3 -\`, with -I or not: a script file or -c makes the body data of that script's.
+expect "python with a script file"          "$S" "python3 a.py <<'EOF'
+git reset --hard
+EOF"                                                                                       ask - - - -
+expect "python -c reading the body"         "$S" "python3 -c 'import sys' <<'EOF'
+git reset --hard
+EOF"                                                                                       ask - - - -
+expect "python on the line after a pipe"    "$S" "cat x |
+python3 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       ask - - - -
+expect "python on the line after ( )"       "$S" "(cd /tmp && ls)
+python3 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       allow - - - -
+expect "python after a single &"            "$S" "sleep 1 & python3 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       ask - - - -
+# Inside \${ } the shell reads no heredoc, and the next line is a command.
+expect "a heredoc operator inside \${ }"     "$S" "echo \${x:-a ; python3 - <<'E'
+} ; ssh host 'git clean -fd'
+E"                                                                                         ask - - - -
+expect "a heredoc operator inside \"\${ }\"" "$S" "echo \"\${x:-\" ; python3 - <<'E' ; echo \"}\"
+git reset --hard
+E"                                                                                         ask - - - -
+expect "a heredoc operator inside \$[ ]"     "$S" "echo \$[ 1 || python3 - << \"2\" ; 0 ]
+git reset --hard
+2"                                                                                         ask - - - -
+# Only a \${ in front of the script counts: after it, or in its text, it changes nothing.
+expect "\${ } after a python script"         "$S" "python3 - <<'PY'
+print('git branch -D main')
+PY
+echo \"\${HOME}\""                                                                         allow - - - -
+expect "\${ } in the text of a python script" "$S" "python3 - <<'PY'
+print('\${x} git reset --hard')
+PY"                                                                                        allow - - - -
+expect "\${ } in the first of two python scripts" "$S" "python3 - <<'A'; python3 - <<'B'
+print('\${x} git reset --hard')
+A
+print('git clean -fd')
+B"                                                                                         allow - - - -
+expect "a delimiter that ends at a carriage return" "$S" "python3 - <<'EOF'$(printf '\r')\$'\\x41'
+print(1)
+EOF
+ssh host 'git reset --hard'"                                                               ask - - - -
+expect "a delimiter longer than the rule allows" "$S" "python3 - <<'$(printf 'A%.0s' $(seq 1 198))'\$'\\x42'
+print(1)
+$(printf 'A%.0s' $(seq 1 198))B
+ssh host 'git reset --hard'"                                                               ask - - - -
+# The places are counted in bytes: letters of more than one byte in front of a heredoc move nothing.
+expect "umlauts in front of a python heredoc" "$S" "echo 'Grüße 🦊 äöü'; python3 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       allow - - - -
+expect "umlauts, a heredoc, then a quoted reset" "$S" "echo 'Grüße 🦊 äöü'; python3 - <<'EOF'
+print('ö')
+EOF
+ssh host 'git reset --hard'"                                                               ask - - - -
+expect "python3.12 is no named reader"      "$S" "python3.12 - <<'EOF'
+print('git reset --hard')
+EOF"                                                                                       ask - - - -
+expect "a python here-string"               "$S" "python3 - <<< \"print('git reset --hard')\"" ask - - - -
+expect "a heredoc inside \$( ) is read"      "$S" "echo \"\$(cat <<'EOF'
+git reset --hard
+EOF
+)\""                                                                                       ask - - - -
+# A heredoc belongs to the command that names it, also when more of the line follows.
+expect "bash <<EOF && more runs a force push" "$S" "bash <<'EOF' && echo done
+git -C '$R' push --force
+EOF"                                                                                       deny - - - -
+expect "python <<A && bash <<B: B is a script" "$S" "python3 - <<'A' && bash <<'B'
+print('git -C $R push --force')
+A
+git reset --hard
+B"                                                                                         ask - - - -
+# A body another command reads may be passed on to a shell: it is read as that shell's script, as before.
+expect "cat <<EOF | bash runs a force push" "$S" "cat <<'EOF' | bash
+git -C '$R' push --force
+EOF"                                                                                       deny - - - -
+expect "{ cat <<EOF; } | bash runs a force push" "$S" "{ cat <<'EOF'; } | bash
+git -C '$R' push --force
+EOF"                                                                                       deny - - - -
+expect "tee <<EOF | bash -s runs a force push" "$S" "tee log <<'EOF' | bash -s
+git -C '$R' push --force
+EOF"                                                                                       deny - - - -
+expect "python <<EOF | bash: the body is read as before" "$S" "python3 - <<'EOF' | bash
+git -C '$R' push --force
+EOF"                                                                                       deny - - - -
+expect "cat <<A; bash <<B: B runs a force push" "$S" "cat <<'A'; bash <<'B'
+text
+A
+git -C '$R' push --force
+B"                                                                                         deny - - - -
 # The other branch commands pass, as before.
 expect "checkout a branch"                  "$S" "git checkout develop"                    allow - - - -
 expect "checkout -b"                        "$S" "git checkout -b feat/x"                  allow - - - -

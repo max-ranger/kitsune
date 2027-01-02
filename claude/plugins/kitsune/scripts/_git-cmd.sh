@@ -14,7 +14,8 @@
 # Understood: quoting ('…', "…", $'…', \), comments, ; && || | & and newlines,
 # ( ) subshells, $( ) ` ` <( ) substitutions (parsed as commands of their own),
 # heredoc and here-string bodies (data, unless a shell reads its script from them:
-# `bash <<'EOF'`), redirections, NAME=value prefixes, the wrappers
+# `bash <<'EOF'`; a heredoc is its own command's, also when more of the line follows:
+# `bash <<'EOF' && echo done`), redirections, NAME=value prefixes, the wrappers
 # env/command/builtin/exec/nohup/time, `bash|sh|zsh -c '…'` and `eval …` (parsed
 # again), cd/pushd (followed through the command, undone when a subshell
 # closes), and git's global options before the subcommand: -C (cumulative, as
@@ -45,13 +46,28 @@ _GC_US=$'\x1f'                               # terminates each stored argument
 _GC_SPECIAL=$' \t\n\'"\\\\$`;&|()<>'         # ends a run of plain word text
 _GC_DQ=$'"\\\\$`'                            # ends a run of text inside "…"
 
+# A heredoc delimiter that counts as quoted, so the shell expands nothing in the body: 'WORD' or "WORD" as
+# written, and nothing else. Any other spelling (\WORD, $'…', a quote inside a word) counts as not quoted.
+# The word ends at a blank, a newline, one of ; & | ) or the end of the command. The lengths are bounded so
+# that a match is far shorter than the 200 characters it is tried on, and its end is never the cut.
+_GC_HQ="^[[:blank:]]{0,8}('[A-Za-z0-9_]{1,40}'|\"[A-Za-z0-9_]{1,40}\")([[:blank:];&|)"$'\n'"]|\$)"
+
+# _gc_python <word>...: the command is python reading its script from stdin, in the one spelling that counts:
+# `python -` or `python3 -`, with -I before the dash or not, and no other word.
+_gc_python() {
+  case ${1-} in python|python3) shift ;; *) return 1 ;; esac
+  [ "${1-}" = -I ] && shift
+  [ $# -eq 1 ] && [ "$1" = - ]
+}
+
 # Finish the current word of _gc_tok: a redirection target is dropped, a heredoc
 # delimiter is queued, anything else becomes a W token.
 _gc_end() {
   [ "$inw" = 1 ] || return 0
   case $pend in
     r) ;;
-    h|H) hd+=("$pend$w") ;;
+    # D: the command names a heredoc here, with 1 when its delimiter is quoted as _GC_HQ says
+    h|H) hd+=("$pend$w"); [ "$emit" = 1 ] && _T+=("D$hq") ;;
     b) [ "$emit" = 1 ] && _T+=("H$w") ;;        # here-string: a body, like a heredoc
     *) [ "$emit" = 1 ] && _T+=("W$w") ;;
   esac
@@ -101,11 +117,12 @@ _gc_sub() {
 
 # _gc_tok <string> <pos> <emit>: tokenize from <pos>. With emit=1, append to the
 # caller's _T: "W<word>" (quotes removed), "O<operator>", "S<substitution>",
-# "H<heredoc or here-string body>".
+# "H<heredoc or here-string body>", "D<0|1>" where a command names a heredoc and
+# "P<offset> <length>" in front of a heredoc's H, its place in <string>.
 # With emit=0 it only scans a $( … ): it stops after the `)` that closes it and
 # leaves that position in _P.
 _gc_tok() {
-  local s=$1 i=$2 emit=$3 n=${#1} c rest pre j d t blen w='' inw=0 pend='' depth=0 _R
+  local s=$1 i=$2 emit=$3 n=${#1} c rest pre j d t blen w='' hq=0 inw=0 pend='' depth=0 _R
   local -a hd=()
   while [ "$i" -lt "$n" ]; do
     c=${s:i:1}
@@ -124,7 +141,7 @@ _gc_tok() {
               "$(printf '\t')*$(printf '%s' "$d" | sed 's/[][\.*^$+?(){}|/]/\\&/g')")
           fi
           if [ -n "$pre" ]; then blen=${pre%%:*}; rest=${pre#*:}; i=$((i + blen + ${#rest} + 1)); else i=$n; fi
-          [ "$emit" = 1 ] && _T+=("H${s:j:blen}")
+          [ "$emit" = 1 ] && _T+=("P$j $blen" "H${s:j:blen}")
         done
         hd=(); _gc_op ';' ;;
       '#')
@@ -189,10 +206,10 @@ _gc_tok() {
         if [ "$inw" = 1 ] && [[ $w =~ ^[0-9]+$ ]]; then w=''; inw=0; else _gc_end; fi  # 2>: an fd
         case ${s:i:3} in
           '<<<') pend=b; i=$((i + 3)) ;;
-          '<<-') pend=H; i=$((i + 3)) ;;
+          '<<-') pend=H; i=$((i + 3)); hq=0; [[ ${s:i:200} =~ $_GC_HQ ]] && hq=1 ;;
           *)
             case ${s:i:2} in
-              '<<') pend=h; i=$((i + 2)) ;;
+              '<<') pend=h; i=$((i + 2)); hq=0; [[ ${s:i:200} =~ $_GC_HQ ]] && hq=1 ;;
               '<('|'>(') _gc_capture ;;
               '>>'|'>&'|'<&'|'<>'|'>|') pend=r; i=$((i + 2)) ;;
               *) pend=r; i=$((i + 1)) ;;
@@ -319,6 +336,7 @@ _gc_simple() {
         shift
       done
       if [ $# -eq 0 ]; then                  # script on stdin: its heredoc / here-string
+        kind=shell
         for b in "${bodies[@]}"; do _gc_cmd "$b" "$dir" $((depth + 1)) "$known"; done
       fi ;;
     eval) _gc_cmd "$*" "$dir" $((depth + 1)) "$known" ;;
@@ -335,17 +353,57 @@ _gc_simple() {
 # <dir>; known=0 when <dir> is only the fallback for a path not known here.
 _gc_cmd() {
   [ "$3" -gt 8 ] && return 0
-  local dir=$2 depth=$3 known=${4:-1} t top
-  local -a _T=() words=() stack=() bodies=()
+  local dir=$2 depth=$3 known=${4:-1} t top kind prevop='' pos='' k o
+  # decl: per heredoc the current command names, whether its delimiter is quoted. bpos: the places of those
+  # whose body came already. owners: for the heredocs of commands that ended earlier on the line, whose body
+  # comes after the line, what reads each: s<known><dir> a shell, d data, o anything else.
+  local -a _T=() words=() stack=() bodies=() decl=() bpos=() owners=()
   _gc_tok "$1" 0 1
   for t in "${_T[@]}" 'O;'; do
     case $t in
       W*) words+=("${t:1}") ;;
       S*) _gc_cmd "${t:1}" "$dir" $((depth + 1)) "$known" ;;
-      H*) bodies+=("${t:1}") ;;
+      D*) decl+=("${t:1}") ;;
+      P*) pos=${t:1} ;;
+      H*)
+        if [ -z "$pos" ]; then bodies+=("${t:1}")            # a here-string: the current command's
+        elif [ ${#owners[@]} -gt 0 ]; then                    # a heredoc of a command that ended earlier
+          o=${owners[0]}; owners=("${owners[@]:1}")
+          case $o in
+            s*) _gc_cmd "${t:1}" "${o:2}" $((depth + 1)) "${o:1:1}" ;;
+            # Any other reader may pass the body on (`cat <<'EOF' | bash`): it also goes to the line's last
+            # command, which reads it as its script when it is a shell.
+            d) [ "$depth" = 0 ] && GC_DATA+=("$pos"); bodies+=("${t:1}") ;;
+            *) bodies+=("${t:1}") ;;
+          esac
+        else bodies+=("${t:1}"); bpos+=("$pos")
+        fi
+        pos='' ;;
       O*)
+        kind=other
         [ ${#words[@]} -gt 0 ] && _gc_simple "${words[@]}"
-        words=(); bodies=()
+        # A heredoc of python's is a script no shell reads (gc_loose). Only in one shape: the command's words
+        # are exactly `python3 -` (_gc_python: no wrapper, NAME=value, keyword, script file or -c), it stands
+        # in no ( ), and it starts the command line or follows ; a newline, && or ||. cat and tee are not named:
+        # what they write may run later in the same command.
+        if [ "$kind" = other ] && [ ${#stack[@]} -eq 0 ] && [ ${#words[@]} -gt 0 ]; then
+          case $prevop in ''|'O;'|'O&&'|'O||') _gc_python "${words[@]}" && kind=python ;; esac
+        fi
+        # A line break right after a pipe ends no command: what follows is still after the pipe.
+        [ ${#words[@]} -eq 0 ] && [ "$prevop" = 'O|' ] || prevop=$t
+        k=0
+        while [ "$k" -lt ${#decl[@]} ]; do
+          o=o
+          case $kind in
+            shell) o="s$known$dir" ;;
+            python) [ "${decl[k]}" = 1 ] && o=d ;;
+          esac
+          if [ "$k" -ge ${#bpos[@]} ]; then owners+=("$o")    # its body comes after the line
+          elif [ "$o" = d ] && [ "$depth" = 0 ]; then GC_DATA+=("${bpos[k]}")
+          fi
+          k=$((k + 1))
+        done
+        words=(); bodies=(); decl=(); bpos=()
         case $t in
           'O(') stack+=("$known$dir") ;;           # known (one digit), then the dir
           'O)')
@@ -365,11 +423,33 @@ _gc_cmd() {
 # GC_HOOKSPATH (1 when the invocation sets core.hooksPath for itself with -c or
 # --config-env, else 0), GC_VIA (the command it stands behind that the parser does not
 # read through, or empty) and GC_ENV (the names set for it that git reads its config,
-# repo or programs from, joined with ", ", or empty).
+# repo or programs from, joined with ", ", or empty). GC_DATA holds "<offset> <length>"
+# for each part of <command> that gc_loose leaves out.
 gc_parse() {
   local LC_ALL=C                             # byte offsets: no per-access UTF-8 scan
   GC_N=0; GC_SUB=(); GC_DIR=(); GC_KNOWN=(); GC_GITDIR=(); GC_WT=(); GC_ARGS=(); GC_HOOKSPATH=(); GC_VIA=(); GC_ENV=()
+  GC_DATA=()
   case $1 in *git*) _gc_cmd "$1" "${2:-$PWD}" 0 1 ;; esac
+}
+
+# gc_loose <command>: GC_LOOSE = the command gc_parse read, for a check that looks for a command in its
+# text. It is the whole text but for what no shell reads: the body of a heredoc that `python3 -` reads
+# (_gc_python), when its delimiter is quoted as _GC_HQ says (so the shell runs no $( ) in it) and it stands
+# in the command itself (not inside a $( ) or a bash -c).
+# Every other text stays: a quoted argument (`ssh host 'git reset --hard'`), a here-string, any other
+# reader's heredoc. The places are in ascending order, as the tokenizer met them.
+# A body stays, and every body after it, where the text in front of it holds ${ or $[: inside such an
+# expansion the shell reads no heredoc where the tokenizer reads one, and what looks like a body is a command.
+gc_loose() {
+  local LC_ALL=C p at=0
+  GC_LOOSE=''
+  for p in "${GC_DATA[@]}"; do
+    GC_LOOSE+=${1:at:${p%% *}-at}
+    at=${p%% *}
+    case $GC_LOOSE in *'${'*|*'$['*) break ;; esac
+    at=$((at + ${p##* }))
+  done
+  GC_LOOSE+=${1:at}
 }
 
 # gc_find <subcommand>: the indices of the invocations that run it, one per line.
