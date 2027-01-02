@@ -50,8 +50,8 @@ def tsn: (.[0:19] + "Z" | fromdateiso8601) + ((.[20:23] | tonumber? // 0) / 1000
 | select($t != null)
 # A session that was resumed or forked starts its file with copies of the entries it came from, and each copy
 # still names the session that wrote it. Where that session's transcript is read too, the copy is left out here.
-| select((.sessionId? | type) != "string" or .sessionId == $own or ($given[.sessionId] | not))
-| if .type == "assistant" then
+| if (.sessionId? | type) == "string" and .sessionId != $own and ($given[.sessionId] // false) then {k: "z"}
+  elif .type == "assistant" then
     {t: $t, k: "a", v: .version, id: .message.id, stop: .message.stop_reason,
      use: [.message.content[]? | select(.type? == "tool_use") | {id, name, cmd: ((.input.command? // "") | tostring | .[0:2000])}],
      u: (.message.usage? // null | if type == "object" then
@@ -101,8 +101,9 @@ def covered: sort | reduce .[] as $i ({to: null, sum: 0};
   if .to == null or $i[0] >= .to then .sum += ($i[1] - $i[0]) | .to = $i[1]
   elif $i[1] > .to then .sum += ($i[1] - .to) | .to = $i[1] else . end) | .sum;
 def ran($sub): test("(^|[;&|(\\s])git(\\s+-[Cc]\\s+\\S+)*\\s+" + $sub + "(\\s|$)");
-sort_by(.t)
-| if length == 0 then {session: $session, events: 0}
+(map(select(.k == "z")) | length) as $copies
+| map(select(.k != "z")) | sort_by(.t)
+| if length == 0 then {session: $session, events: 0, copies: $copies}
   else
     . as $all
     | reduce .[] as $e (
@@ -209,7 +210,9 @@ def clicks: "\(.count) answered by Max" + (if .count == 0 then ""
 # Who asked each permission question, the most frequent first: one row each.
 def asked_by: to_entries | sort_by(-.value, .key)[] | row("  asked by"; "\(.value)  \(.key | shown)");
 def block:
-  if .events == 0 then "session \(.session | shown)\n  no entry this script reads: nothing recorded"
+  if .events == 0 then "session \(.session | shown)\n  " + (if (.copies // 0) > 0
+      then "only copies of entries from another transcript of this run: counted there"
+      else "no entry this script reads: nothing recorded" end)
   else
     "session \(.session | shown)",
     row("Claude Code"; .versions | if length == 0 then "not recorded" else map(shown) | join(", ") end),
