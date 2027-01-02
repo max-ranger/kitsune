@@ -19,6 +19,8 @@ run bash $P/tests/own-send-back.test.sh
 run bash $P/tests/vendor-pstack.test.sh
 run bash $P/tests/vendor-gstack.test.sh
 run bash $P/tests/install-dotnet.test.sh
+run bash $P/tests/instruction-load.test.sh
+run bash $P/scripts/instruction-load.sh --check 4000
 run bash $P/tests/catalogue.test.sh
 run bash $P/scripts/catalogue.sh --check
 if command -v bm >/dev/null 2>&1 || [ -x "$HOME/.local/bin/bm" ]; then run bash $P/tests/brain.test.sh; else echo "== skip brain (Basic Memory's bm not installed)"; fi

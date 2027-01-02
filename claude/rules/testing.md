@@ -1,3 +1,15 @@
+---
+paths:
+  - "**/*.test.*"
+  - "**/*.spec.*"
+  - "**/*_test.*"
+  - "**/*Tests.cs"
+  - "**/tests/**"
+  - "**/test/**"
+  - "**/__tests__/**"
+  - "**/e2e/**"
+---
+
 # Tests worth keeping
 
 The verify gate proves tests ran. These rules decide whether they were worth writing.

@@ -1,3 +1,11 @@
+---
+paths:
+  - "**/docs/**"
+  - "**/AGENTS.md"
+  - "**/CLAUDE.md"
+  - "**/.claude/skills/verify-*/**"
+---
+
 # Project docs and the SDLC artifacts
 
 One rule: knowledge lives in the brain (`rules/brain.md`), the knowledge of each repo included. A repo keeps in git only what agents and reviewers need next to the code:

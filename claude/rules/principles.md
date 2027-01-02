@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/references/pstack/**"
+  - "**/references/pstack-names.md"
+---
+
 # Principles
 
 pstack's 24 principles, copied unchanged from `cursor/plugins` (MIT, pinned in the kitsune plugin's `references/NOTICE.md`). The index below says when each one applies. The text between the marker lines is upstream's and is never edited here.

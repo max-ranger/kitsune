@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/references/pstack/**"
+  - "**/references/pstack-names.md"
+---
+
 # pstack's playbooks
 
 Short checklists for one kind of coding work each, copied unchanged from `cursor/plugins` (MIT, pinned in the kitsune plugin's `references/NOTICE.md`). The index below says which one fits. The text of a playbook is upstream's and is never edited.

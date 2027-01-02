@@ -63,7 +63,7 @@ The report. Its first line is `Reader: <name>`, the text's file name without `.m
 
 Edit nothing, stage nothing, commit nothing.
 
-Principles. The index in `~/.claude/rules/principles.md` loads with your rules. When a principle explains a fault you report, read its file and name it in the finding. A change that only fails to follow a principle is no finding, neither blocking nor a nit.
+Principles. The index in `~/.claude/rules/principles.md` says when each of pstack's principles applies. When it is not in your context, read that file before you judge the change, and go on without it when the file does not exist. When a principle explains a fault you report, read its file and name it in the finding. A change that only fails to follow a principle is no finding, neither blocking nor a nit.
 
 Playbooks. pstack's playbooks are byte copies under `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/poteto-mode/playbooks/`, and `${CLAUDE_PLUGIN_ROOT}/references/pstack-names.md` says how they read here. Treat them as the principles: when a playbook explains a fault you report, read its file and name it in the finding. A change that only fails to follow a playbook is no finding, neither blocking nor a nit. pstack's skills, byte copies under `${CLAUDE_PLUGIN_ROOT}/references/pstack/skills/`, are read the same way: a change that only fails to follow one is no finding, neither blocking nor a nit.
 
