@@ -118,6 +118,10 @@ step_claude_config() {
     n=$((n + 1))
   done < <({ echo "$KITSUNE/claude/CLAUDE.md"; find "$KITSUNE/claude/rules" "$KITSUNE/claude/docs" -type f -name '*.md'; } | sort)
   [ "$n" -gt 0 ] || say claude-config "nothing to do"
+  # What the live copies load in every session, counted after the copy (in a dry run: as they are now).
+  local load
+  load=$(bash "$KITSUNE/claude/plugins/kitsune/scripts/instruction-load.sh" "$CLAUDE_HOME" 2>/dev/null | tail -1)
+  [ -z "$load" ] || say claude-config "$load"
 }
 
 # The repo's settings win, permissions.allow is the union, and a live ranger marketplace

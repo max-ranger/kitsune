@@ -62,3 +62,27 @@ Workspace: `~/Code`, flat by project, with `ranger-ecosystem/` the only group.
 non-repo folder, files meant to be kept go to `~/.claude/output/YYYY-MM-DD-<slug>/`.
 Throwaway intermediates go to the session scratchpad or `$TMPDIR`. Never write loose files
 into `~` or the top level of `~/.claude`.
+
+## Library
+
+Methods for one kind of work each, copied from pstack. None of it loads by itself. When the work fits an
+entry below, read its index, then the one file the index names. No entry is required reading, and a small
+change needs none. A rule, a repo's `AGENTS.md`, a gate, a skill's own steps and an agent's own file
+outrank the library wherever they differ.
+
+- **Playbooks** (`~/.claude/rules/pstack-playbooks.md`): bug fix, performance issue, hillclimb on one
+  number, runtime forensics, trace forensics, investigation without a code change, feature, refactoring,
+  prototype, visual parity, multi-phase plan, autonomous run, pause for another session, session pickup,
+  authoring a skill.
+- **Skills** (`~/.claude/rules/pstack-skills.md`): architect (code whose shape is open), figure-it-out
+  (work that fits no playbook), why (why the code is the way it is), tdd (a failing test first),
+  blast-radius (before a change to a schema, stored data, a login or shared code: what it could break
+  outside its diff), interrogate (stress-test a change or a design), in-your-own-words (an unclear
+  goal), ketchup (catch Max up after a long run), bro (say the last message again in plain words),
+  correct (a mistake corrected twice), create or maintain a verification skill, TypeScript best
+  practices.
+- **Principles** (`~/.claude/rules/principles.md`): 24 principles for an open decision on design,
+  architecture, verification or delegation.
+
+Rules that load with the files they are about: `testing.md` with test files, `docs.md` with `docs/`,
+`AGENTS.md` and `CLAUDE.md`, and one rule per stack.

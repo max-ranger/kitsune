@@ -419,7 +419,7 @@ check "value bar: its section comes first, with the block in it" \
   "## Value bar, before a test is written|<!-- gstack:begin test-audit/SKILL.md 80-87 -->|<!-- gstack:end -->|## Gate before writing the test body" \
   "$(grep -E '^(## |<!-- gstack:)' "$GOOD_TESTS" | head -4 | paste -sd '|' -)"
 each "value bar" "$GOOD_TESTS" <<'EOF'
-The value bar below is gstack's and is for the author of a test. The rest of this file is distilled from obra/superpowers `skills/test-driven-development/writing-good-tests.md` (MIT) and is the checklist the verifier and the author run. The always-on rules are in `~/.claude/rules/testing.md`.
+The value bar below is gstack's and is for the author of a test. The rest of this file is distilled from obra/superpowers `skills/test-driven-development/writing-good-tests.md` (MIT) and is the checklist the verifier and the author run. The rules that load with a test file are in `~/.claude/rules/testing.md`.
 Here the bar decides whether and how a new test is written, and it never removes a test that exists.
 A requirement of the spec keeps its test or its acceptance step, whatever the four answers are.
 For such a test the bar decides its shape, a row in an existing test or a test at the real boundary.
@@ -523,7 +523,7 @@ README.md%pull requests for at most three changes tied to evidence and put throu
 README.md%`references/gstack/` holds gstack's review checklist, eight of its specialist texts and its licence as byte copies, and `references/gstack-names.md` says how they read here.
 README.md%`references/contract-map.md`, `references/guidance-levels.md` and the first section of `references/writing-good-tests.md` each hold one pinned range of gstack's between marker lines, `claude/rules/evidence.md` holds two, as `references/gstack-names.md` does, and `references/gstack/licenses/` holds the licence of skill-diet, which one of them is adapted from.
 README.md%The same script checks the copies and the ranges when it is given that folder and those five files.
-README.md%`principles.md` (pstack's index of its 24 principles), `evidence.md` (gstack's passages on evidence for a claim and on gates),
+README.md%`writing.md`, `evidence.md` (gstack's passages on evidence for a claim and on gates).
 README.md%- `references/gstack/` and seven marked blocks in five files (`references/gstack-names.md`, `references/contract-map.md`, `references/writing-good-tests.md`, `references/guidance-levels.md` and `claude/rules/evidence.md`): gstack from [garrytan/gstack](https://github.com/garrytan/gstack) (MIT, Copyright (c) 2026 Garry Tan, pinned `aedf1bd`), verbatim. gstack adapted the levels and the edit ladder in `references/guidance-levels.md` from [nicobailon/skill-diet](https://github.com/nicobailon/skill-diet) (MIT, Copyright (c) 2026 Nico Bailon).
 AGENTS.md%bash claude/plugins/kitsune/tests/vendor-gstack.test.sh # the vendoring script on a second source and with several host files, the check on the repo's copies of gstack's texts, and the text that wires the readers into the reviewer and the pipeline and the passages into the rule file, the verifier, the builder and the retro
 AGENTS.md%gstack's pinned ranges stand between marker lines in five host files, which the notice (`references/NOTICE.md`) names, and `check` gets all five after the folder.

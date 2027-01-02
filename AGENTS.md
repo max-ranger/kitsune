@@ -30,6 +30,8 @@ bash claude/plugins/kitsune/tests/vendor-gstack.test.sh # the vendoring script o
 bash claude/plugins/kitsune/tests/install-dotnet.test.sh # the .NET SDK install against a stub curl and a throwaway HOME
 bash claude/plugins/kitsune/tests/format-on-save.test.sh # needs the .NET SDK
 bash claude/plugins/kitsune/tests/brain.test.sh          # the brain hooks, the import, the bootstrap dry run; needs bm
+bash claude/plugins/kitsune/tests/instruction-load.test.sh # the count of the words that load in every session, the five rules that load with files, and the installer's line after its copy
+bash claude/plugins/kitsune/scripts/instruction-load.sh  # the words of the global guide and each rule, always on or with matching files; test.sh runs it with --check 4000
 bash claude/plugins/kitsune/tests/catalogue.test.sh     # the catalogue, and the frontmatter of every skill and agent under a strict YAML reader, which needs ruby
 bash claude/plugins/kitsune/scripts/catalogue.sh --check # the committed catalogue matches the skills and agents
 bash claude/plugins/kitsune/scripts/session-replay.sh ~/.claude/projects/<project>/<session id>.jsonl   # by hand: where a session's time went (model, tools and hooks, compaction, the wait for Max), its permission questions, compactions and tokens

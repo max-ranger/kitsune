@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/references/pstack/**"
+  - "**/references/pstack-names.md"
+---
+
 # pstack's skills
 
 pstack's skills, as far as Kitsune took them: each is a short method for one kind of work, copied unchanged from `cursor/plugins` (MIT, pinned in the kitsune plugin's `references/NOTICE.md`). The index below says which one fits. The text of a skill is upstream's and is never edited.

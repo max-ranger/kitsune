@@ -1,6 +1,6 @@
 # Writing good tests
 
-The value bar below is gstack's and is for the author of a test. The rest of this file is distilled from obra/superpowers `skills/test-driven-development/writing-good-tests.md` (MIT) and is the checklist the verifier and the author run. The always-on rules are in `~/.claude/rules/testing.md`.
+The value bar below is gstack's and is for the author of a test. The rest of this file is distilled from obra/superpowers `skills/test-driven-development/writing-good-tests.md` (MIT) and is the checklist the verifier and the author run. The rules that load with a test file are in `~/.claude/rules/testing.md`.
 
 ## Value bar, before a test is written
 

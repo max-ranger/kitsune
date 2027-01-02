@@ -118,7 +118,12 @@ session-pickup|Taking over
 trace-forensics|capture
 visual-parity|look the same
 EOF
-check "playbooks: the index rule opens with its heading, so no path filter stands before it" "# pstack's playbooks" "$(head -1 "$INDEX" 2>/dev/null)"
+# The three indexes of pstack's texts load with a file of the library, not in every session: each opens
+# with the same path filter, and the global CLAUDE.md names them in its Library section.
+LIBRARY_FILTER='--- paths: - "**/references/pstack/**" - "**/references/pstack-names.md" ---'
+opens() { head -7 "$1" 2>/dev/null | grep . | sed 's/^ *//' | paste -sd ' ' -; }
+check "playbooks: the index rule opens with the path filter of the library, then its heading" "$LIBRARY_FILTER # pstack's playbooks" "$(opens "$INDEX")"
+check "principles: the index rule opens with the path filter of the library, then its heading" "$LIBRARY_FILTER # Principles" "$(opens "$REPO/claude/rules/principles.md")"
 check "playbooks: the index rule holds no marked block" 0 "$(grep -cF 'pstack:begin' "$INDEX" 2>/dev/null)"
 holds() { check "$1" yes "$(grep -qF -e "$3" "$2" && echo yes)"; }  # holds <label> <file> <words>: one line of the file has the words
 # The folders are literals: a pointer is looked up by its last part, so a wrong folder in front of it would not show there.
@@ -380,7 +385,7 @@ check "skills: the index rule has a line for these skills and no other" 13 "$(se
 for file in skills/typescript-best-practices/references/patterns.md docs/harness/claude-code.md; do
   check "skills: $file is copied" yes "$([ -f "$COPIES/$file" ] && echo yes)"
 done
-check "skills: the index rule opens with its heading, so no path filter stands before it" "# pstack's skills" "$(head -1 "$SKILLS" 2>/dev/null)"
+check "skills: the index rule opens with the path filter of the library, then its heading" "$LIBRARY_FILTER # pstack's skills" "$(opens "$SKILLS")"
 check "skills: the index rule holds no marked block" 0 "$(grep -cF 'pstack:begin' "$SKILLS" 2>/dev/null)"
 while IFS= read -r words; do holds "skills: the index rule says: $words" "$SKILLS" "$words"; done <<'EOF'
 Each skill is one file under `~/Code/kitsune/claude/plugins/kitsune/references/pstack/`
