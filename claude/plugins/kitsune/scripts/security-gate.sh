@@ -24,6 +24,10 @@ ask()  { [ -n "$ASK" ] || ASK="$1"; }
 C="$HOOK_COMMAND"
 # Every git invocation in the command, with the repo it targets (git -C, cd …&&).
 gc_parse "$C" "$HOOK_CWD"
+# The command without the heredoc bodies no shell reads (a python script): what the text
+# matches for git's destructive commands read. Every other check reads the whole command.
+gc_loose "$C"
+T=$GC_LOOSE
 
 # ── Git push protections ──
 # A bare force push is denied. A push to main is asked in a repo without a develop branch. In a repo with one,
@@ -89,7 +93,8 @@ fi
 # ── Git destructive (ask first) ──
 # Each also keeps its loose text match from before the parser: an ask costs one
 # confirmation, and the match covers quoted text the parser keeps as data
-# (`ssh host 'git reset --hard'`, `watch 'git clean -fd'`).
+# (`ssh host 'git reset --hard'`, `watch 'git clean -fd'`). It reads T, so not a python
+# script in a heredoc: in two months of sessions every ask on such a body was a mention, none a command.
 RESET="git reset --hard discards uncommitted work. Confirm?"
 CLEAN="git clean -f permanently deletes untracked files. Confirm?"
 BRANCH_D="git branch -D on main, master or develop, or on a name that is not readable before it runs (a variable, a substitution, xargs). Confirm?"
@@ -138,7 +143,7 @@ branch_d_text_asks() {
       read -r -a words <<< "-D$names"
       branch_d_names_ask "${words[@]}" && return 0
     done
-  done <<< "$C"
+  done <<< "$T"
   [ "$found" = 0 ]
 }
 for i in $(gc_find reset); do gc_flag_all "$i" '' --hard && ask "$RESET"; done
@@ -150,11 +155,11 @@ for i in $(gc_find branch); do
     branch_d_asks "$i" && ask "$BRANCH_D"
   fi
 done
-echo "$C" | grep -qE 'git[[:space:]]+reset[[:space:]]+--hard' && ask "$RESET"
-echo "$C" | grep -qE 'git[[:space:]]+clean[[:space:]]+-[a-zA-Z]*f' && ask "$CLEAN"
+echo "$T" | grep -qE 'git[[:space:]]+reset[[:space:]]+--hard' && ask "$RESET"
+echo "$T" | grep -qE 'git[[:space:]]+clean[[:space:]]+-[a-zA-Z]*f' && ask "$CLEAN"
 # The loose match stays for a command in which the parser read no forced delete of its own, so quoted text
 # (`ssh host 'git branch -D main'`) asks as before. Where it read one, the names decided above.
-[ "$FORCED" = 0 ] && echo "$C" | grep -qE "$BRANCH_D_TEXT" && branch_d_text_asks && ask "$BRANCH_D"
+[ "$FORCED" = 0 ] && echo "$T" | grep -qE "$BRANCH_D_TEXT" && branch_d_text_asks && ask "$BRANCH_D"
 
 # ── SQL destructive ──
 echo "$C" | grep -qiE 'DROP[[:space:]]+(TABLE|DATABASE|SCHEMA)[[:space:]]' && deny "DROP TABLE/DATABASE/SCHEMA blocked."
