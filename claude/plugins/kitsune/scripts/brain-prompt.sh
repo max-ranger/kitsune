@@ -1,5 +1,5 @@
 #!/bin/bash
-# UserPromptSubmit: the recall (R8), then the router (R20).
+# UserPromptSubmit: the recall (R8). No model call: the router that read a long prompt on Haiku is gone.
 # Recall: a prompt of five words or more that is not a slash command brings up to six
 # notes found by search on the prompt, each as title, path and up to three matching
 # lines. A note injected in this session is not injected again for ten prompts. No model call.
@@ -41,26 +41,5 @@ $(brain_hits "$HITS")" 5000 framing-short)
     ;;
 esac
 
-# Router (R20): a prompt of twelve words or more that is not a slash command is read on
-# Haiku against the catalogue. One model-invocable skill named with confidence 0.7 or more
-# gives one <kitsune_router> line. Anything else, an error or the six-second bound: nothing.
-ROUTER=""
-case $PROMPT in
-  /*) ;;
-  *)
-    if [ "${KITSUNE_ROUTER:-}" != off ] && [ "$WORDS" -ge 12 ]; then
-      IFS=$'\t' read -r PICK WHY < <(brain_route "$PROMPT")
-      if [ -n "${PICK:-}" ]; then
-        ROUTER="<kitsune_router>Kitsune's router read this prompt against the skill catalogue and suggests invoking $PICK first${WHY:+ ($WHY)}. The user's own words win over this suggestion.</kitsune_router>"
-        brain_log "router: $PICK"
-      fi
-    fi
-    ;;
-esac
-
-CONTEXT="$RECALL"
-[ -n "$ROUTER" ] && CONTEXT="${CONTEXT:+$CONTEXT
-
-}$ROUTER"
-brain_inject UserPromptSubmit "$CONTEXT"
+brain_inject UserPromptSubmit "$RECALL"
 exit 0

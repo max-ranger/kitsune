@@ -153,8 +153,9 @@ brain_inject() {
     '{continue:true,suppressOutput:true,hookSpecificOutput:{hookEventName:$e,additionalContext:$t}}'
 }
 
-# brain_strip: removes injected blocks (<kitsune_brain>, <kitsune_router>, <system-reminder>)
-# and the bash-mode and local-command output blocks from stdin, so nothing the harness
+# brain_strip: removes injected blocks (<kitsune_brain>, <system-reminder> and the <kitsune_router> block of
+# the router that is gone, since old transcripts still hold it) and the bash-mode and local-command output
+# blocks from stdin, so nothing the harness
 # injected and nothing Max did not say reaches the model.
 brain_strip() {
   perl -0777 -pe 's{<kitsune_brain>.*?</kitsune_brain>}{}gs; s{<kitsune_router>.*?</kitsune_router>}{}gs; s{<system-reminder>.*?</system-reminder>}{}gs; s{<(bash-input|bash-stdout|bash-stderr|local-command-stdout)>.*?</\1>}{}gs'
@@ -199,7 +200,7 @@ brain_usage() {
 # session persistence, one turn, KITSUNE_INNER=1 as a second guard. Runs from the temp
 # folder so no project's CLAUDE.md is read. CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 keeps
 # the update check and the telemetry out of the call: measured on Claude Code 2.1.312, they held
-# a Haiku call for 3 to 5 s before the request went out, past the router's 6 s bound every time.
+# a Haiku call for 3 to 5 s before the request went out.
 # Prints the answer text, nothing on error or timeout. Each call adds one line to usage.log, a
 # failed one and one that found no claude too.
 brain_model() {
@@ -370,36 +371,4 @@ brain_has_relations() {
 # brain_body <file>: the note without its frontmatter.
 brain_body() {
   awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$1" 2>/dev/null
-}
-
-# brain_route <prompt> [seconds]: the router (R20). Reads the prompt on Haiku against the
-# catalogue and prints "<skill><tab><why>" when the answer names one skill the model may
-# invoke, by its catalogue name or by a bare name that only one catalogue name ends in, with
-# a confidence of 0.7 or more. Anything else, an error or the bound (six seconds unless the
-# caller gives one): nothing. It returns 1 when the model gave no answer it could read (not
-# reached, an error, the bound, no JSON, no catalogue, no temp file), so the eval can tell
-# that from an answer of none.
-# The prompt hook and the router eval both call it.
-brain_route() {
-  local prompt=$1 secs=${2:-6} catalogue="$BRAIN_SCRIPTS/../references/catalogue.md" rin answer skills pick why match
-  [ -f "$catalogue" ] || return 1
-  rin=$(mktemp "${TMPDIR:-/tmp}/kitsune-router.XXXXXX") || return 1
-  { printf '## Catalogue\n\n'; cat "$catalogue"; printf '\n## Prompt\n\n%s\n' "${prompt:0:4000}"; } > "$rin"
-  answer=$(brain_model haiku "$BRAIN_PROMPTS/router.md" "$rin" "$secs" | brain_json)
-  rm -f "$rin"
-  [ -n "$answer" ] || return 1
-  # The skills the model may invoke, by their catalogue name.
-  skills=$(awk -F' [|] ' '$2 == "skill" && $3 == "yes" { n = $1; gsub(/^[|] `|`$/, "", n); print n }' "$catalogue")
-  IFS=$'\t' read -r pick why < <(printf '%s' "$answer" | jq -r '
-    select(type == "object" and ((.confidence | tonumber? // 0) >= 0.7) and (.skill | type == "string"))
-    | [(.skill | ltrimstr("/")), ((.why // "") | tostring | gsub("[\\s<>]+"; " ") | .[:200])] | @tsv' 2>/dev/null)
-  [ -n "${pick:-}" ] && [ "$pick" != none ] || return 0
-  if ! printf '%s\n' "$skills" | grep -qxF -- "$pick"; then
-    # A bare name counts when exactly one catalogue name ends in :<name>.
-    match=$(printf '%s\n' "$skills" | grep -F -- ":$pick" | awk -v p=":$pick" 'substr($0, length($0) - length(p) + 1) == p')
-    [ "$(printf '%s' "$match" | grep -c .)" -eq 1 ] || return 0
-    pick=$match
-  fi
-  why=$(printf '%s' "${why:-}" | sed 's/^ *//; s/ *$//')
-  printf '%s\t%s' "$pick" "$why"
 }
