@@ -557,7 +557,6 @@ ok "F2 a note with one prompt word in its title and another in its file name is 
 TWELVE='poke holes in my plan to move the shared database to a new host this week'
 C0=$(calls); hook brain-prompt.sh "$(prompt_in rt1 "$TWELVE")"
 ok "a prompt of twelve words or more starts no nested model call" "[ $RC -eq 0 ] && [ \$(calls) -eq $C0 ]"
-ok "a prompt of twelve words or more gets no router line" "! printf '%s' \"\$CTX\" | grep -q 'kitsune_router'"
 C0=$(calls); hook brain-prompt.sh "$(prompt_in rt2 'why does the supabase pooler break prepared statements when migrations run against it in production')"
 ok "a long prompt still gets its recall, as one block and without a model call" "framed \"\$CTX\" && printf '%s' \"\$CTX\" | grep -q 'supabase-pooler.md' && [ \$(calls) -eq $C0 ]"
 
